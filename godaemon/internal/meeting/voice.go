@@ -13,7 +13,7 @@ const (
 	SpeakCalled = "called"
 	SpeakFree   = "free"
 
-	callWait    = time.Second
+	callWait    = 1500 * time.Millisecond
 	restWait    = 200 * time.Millisecond
 	restPause   = 1200 * time.Millisecond
 	restLongest = 30 * time.Second
@@ -22,6 +22,9 @@ const (
 	lateCaption = 300 * time.Millisecond
 	matchWait   = 1500 * time.Millisecond
 	answerStale = 10 * time.Second
+
+	followUpWindow = 15 * time.Second
+	followUpCap    = 60 * time.Second
 
 	frameTime   = 20 * time.Millisecond
 	heldFrames  = 100
@@ -49,18 +52,60 @@ const (
 	whyUncalled = "not_called"
 	whyOff      = "off"
 	whyNotice   = "notice"
+
+	whyFollowUpWindow = "follow_up_window"
+	whyPresentation   = "presentation"
+	whyQA             = "qa"
 )
 
-type spoken struct {
-	onset, end time.Time
-	frames     int
-	why        string
+const (
+	presentingPhase = "presenting"
+	qaPhase         = "qa"
+)
+
+const (
+	answerPlayed  = "played"
+	answerPartly  = "partly"
+	answerDropped = "dropped"
+)
+
+func (s voiceState) String() string {
+	switch s {
+	case holding:
+		return "holding"
+	case playing:
+		return "playing"
+	case dropping:
+	}
+	return "dropping"
+}
+
+type take struct {
+	onset, end    time.Time
+	in, out       int
+	queued        int
+	why           string
+	heldFor       time.Duration
+	decided, done bool
+	gen           int
+	answer        *answer
 }
 
 type answer struct {
-	heard bool
-	turn  int
-	end   time.Time
+	heard       bool
+	turn        int
+	end         time.Time
+	id          uint64
+	onset       time.Time
+	disposition string
+	reason      string
+	inFrames    int
+	outFrames   int
+}
+
+type piece struct {
+	frame Frame
+	take  *take
 }
 
 type waitingCaption struct {
@@ -72,7 +117,7 @@ type voice struct {
 	name     nameMatcher
 	mode     string
 	state    voiceState
-	held     []Frame
+	held     []piece
 	sure     int
 	quiet    int
 	lead     []Frame
@@ -85,7 +130,9 @@ type voice struct {
 	hushed   bool
 	muting   bool
 	why      string
-	spoken   spoken
+	current  *take
+	draining []*take
+	ids      uint64
 	turn     int
 	turnAt   int
 	loud     int
@@ -94,6 +141,12 @@ type voice struct {
 	answers  []*answer
 	fresh    bool
 	waiting  []waitingCaption
+
+	presentation string
+	followUntil  time.Time
+	followCap    time.Time
+	admitted     time.Time
+	gen          int
 }
 
 func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff, fresh: true} }
@@ -112,8 +165,10 @@ func (v *voice) set(mode string, now time.Time) {
 		return
 	}
 	v.mode = mode
+	v.clearFollowUp()
 	switch mode {
 	case SpeakOff:
+		v.discard(v.held)
 		v.state, v.held, v.sure, v.lead, v.named = dropping, nil, 0, nil, false
 	case SpeakFree:
 		if v.fresh {
@@ -138,12 +193,112 @@ func (v *voice) restart(now time.Time) {
 }
 
 func (v *voice) play(why string) {
-	v.state, v.why, v.named, v.turnAt = playing, why, false, v.turn
+	v.state, v.why, v.named, v.turnAt, v.admitted = playing, why, false, v.turn, time.Time{}
 }
 
 func (v *voice) drop() {
-	v.state, v.named, v.turnAt = dropping, false, v.turn
+	v.state, v.named, v.turnAt, v.admitted = dropping, false, v.turn, time.Time{}
+	v.truncate()
+}
+
+func (v *voice) truncate() {
+	v.discard(v.held[v.sure:])
 	v.held = v.held[:v.sure]
+}
+
+func (v *voice) discard(pieces []piece) {
+	for _, p := range pieces {
+		v.unqueue(p)
+	}
+}
+
+func (v *voice) unqueue(p piece) {
+	t := p.take
+	if t == nil || !audible(&p.frame) {
+		return
+	}
+	t.queued--
+	if t.done && t.queued <= 0 {
+		v.draining = slices.DeleteFunc(v.draining, func(o *take) bool { return o == t })
+		v.report(t)
+	}
+}
+
+func (v *voice) clearFollowUp() {
+	v.followUntil, v.followCap, v.admitted = time.Time{}, time.Time{}, time.Time{}
+	v.gen++
+}
+
+func (v *voice) end(now time.Time) {
+	open := v.followOpen(now) || v.presentation != ""
+	continuing := v.rest
+	v.turn++
+	v.rest, v.named = false, false
+	switch v.why {
+	case whyFollowUpWindow, whyPresentation, whyQA:
+	case whyFollowUp:
+		if !open {
+			return
+		}
+	default:
+		return
+	}
+	if v.state == holding && !continuing {
+		v.discard(v.held[:v.sure])
+		v.held, v.sure = v.held[v.sure:], 0
+		return
+	}
+	v.discard(v.held)
+	v.state, v.held, v.sure = dropping, nil, 0
+}
+
+func (v *voice) followOpen(now time.Time) bool {
+	return !v.followUntil.IsZero() && now.Before(v.followUntil)
+}
+
+func (v *voice) renew(t *take, now time.Time) {
+	if t == nil || t.gen != v.gen || v.mode != SpeakCalled || v.fresh || v.presentation != "" || now.Before(v.admitted) {
+		return
+	}
+	switch t.why {
+	case whyCalled, whyFollowUpWindow:
+	case whyFollowUp:
+		if !v.followOpen(now) {
+			return
+		}
+	default:
+		return
+	}
+	until := now.Add(followUpWindow)
+	if !v.followCap.IsZero() && until.After(v.followCap) {
+		until = v.followCap
+	}
+	if until.After(now) {
+		v.followUntil = until
+	}
+}
+
+func (v *voice) presented() string {
+	if v.presentation == qaPhase {
+		return whyQA
+	}
+	return whyPresentation
+}
+
+func (v *voice) present(phase string) {
+	if v.presentation == phase {
+		return
+	}
+	v.presentation = phase
+	if phase == "" {
+		v.turn++
+		v.rest = false
+		return
+	}
+	v.clearFollowUp()
+	if v.mode == SpeakCalled && v.state == holding {
+		v.play(v.presented())
+	}
 }
 
 func (v *voice) begin(now time.Time) {
@@ -160,8 +315,11 @@ func (v *voice) begin(now time.Time) {
 	rest := v.state == playing && v.turn == v.turnAt && pause < restLongest
 	v.flush()
 	v.onset, v.loud, v.noted = now, 0, false
+	v.current = &take{onset: now, gen: v.gen}
 	v.sure = len(v.held)
-	v.held = append(v.held, v.lead...)
+	for _, f := range v.lead {
+		v.push(f)
+	}
 	v.lead = nil
 	v.muting = v.mode == SpeakCalled && (v.hushed && !(rest && pause < restPause) || v.muting && pause < restPause)
 	switch {
@@ -170,9 +328,14 @@ func (v *voice) begin(now time.Time) {
 	case v.mode == SpeakFree && !v.fresh:
 		v.play(whyFree)
 	case v.muting:
-		v.state, v.turnAt, v.held = dropping, v.turn, v.held[:v.sure]
+		v.state, v.turnAt = dropping, v.turn
+		v.truncate()
+	case v.mode == SpeakCalled && v.presentation != "" && !v.fresh:
+		v.play(v.presented())
 	case v.named:
 		v.play(whyCalled)
+	case now.Before(v.admitted):
+		v.play(whyFollowUpWindow)
 	default:
 		v.state, v.rest, v.late, v.until = holding, rest, pause >= restPause, now.Add(callWait)
 		if rest && pause < restPause {
@@ -192,11 +355,11 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 		}
 		v.lastLoud = now
 		v.loud++
-		if v.spoken.frames == 0 {
-			v.spoken.onset = now
+		if v.current == nil {
+			v.current = &take{onset: now, gen: v.gen}
 		}
-		v.spoken.end = now
-		v.spoken.frames++
+		v.current.end = now
+		v.current.in++
 	}
 	if v.state == holding && !now.Before(v.until) {
 		if v.rest {
@@ -212,23 +375,33 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 	v.note(now)
 	v.tally(now)
 	if v.state == dropping && v.mode == SpeakFree && !v.fresh {
+		if v.current != nil && audible(in) {
+			v.current.out++
+		}
 		return *in
 	}
 	if v.state == dropping {
 		v.lead = append(v.lead, *in)
 		v.lead = v.lead[max(0, len(v.lead)-leadFrames):]
 	} else {
-		v.held = append(v.held, *in)
+		v.push(*in)
 		if len(v.held)-v.sure > heldFrames {
+			v.unqueue(v.held[v.sure])
 			v.held = slices.Delete(v.held, v.sure, v.sure+1)
 		}
 	}
 	for (v.state == playing || v.sure > 0) && len(v.held) > 0 {
-		out = v.held[0]
+		p := v.held[0]
+		out = p.frame
 		v.held = v.held[1:]
 		v.sure = max(0, v.sure-1)
 		if audible(&out) {
 			v.quiet = 0
+			if p.take != nil {
+				p.take.out++
+				v.renew(p.take, now)
+				v.unqueue(p)
+			}
 			break
 		}
 		if v.quiet++; v.quiet <= calmFrames || len(v.held) == 0 {
@@ -238,9 +411,20 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 	return out
 }
 
+func (v *voice) push(f Frame) {
+	if v.current != nil && audible(&f) {
+		v.current.queued++
+	}
+	v.held = append(v.held, piece{f, v.current})
+}
+
 func (v *voice) tally(now time.Time) {
-	if v.spoken.frames == 0 {
+	t := v.current
+	if t == nil {
 		return
+	}
+	if !t.decided && v.state != holding {
+		t.decided, t.heldFor = true, now.Sub(t.onset)
 	}
 	if now.Sub(v.lastLoud) >= restPause && v.state != holding {
 		v.flush()
@@ -248,26 +432,86 @@ func (v *voice) tally(now time.Time) {
 	}
 	switch {
 	case v.state == playing:
-		v.spoken.why = v.why
-	case v.spoken.why != "":
+		t.why = v.why
+	case t.why != "":
 	case v.mode == SpeakOff:
-		v.spoken.why = whyOff
+		t.why = whyOff
 	case v.muting:
-		v.spoken.why = whyNotice
+		t.why = whyNotice
 	}
 }
 
 func (v *voice) flush() {
-	said := v.spoken
-	v.spoken = spoken{}
-	if said.frames < loudFrames {
+	t := v.current
+	v.current = nil
+	if t == nil {
 		return
 	}
-	played := said.why == whyCalled || said.why == whyFollowUp || said.why == whyFree
-	if said.why == "" {
-		said.why = whyUncalled
+	t.done = true
+	if t.queued > 0 {
+		v.draining = append(v.draining, t)
+		return
 	}
-	slog.Info("meeting: answer", "played", played, "reason", said.why, "duration_ms", (said.end.Sub(said.onset) + frameTime).Milliseconds())
+	v.report(t)
+}
+
+func (v *voice) finish() {
+	v.flush()
+	for _, t := range v.draining {
+		v.report(t)
+	}
+	v.draining = nil
+}
+
+func disposition(in, out int) string {
+	switch {
+	case out == 0:
+		return answerDropped
+	case out < in:
+		return answerPartly
+	}
+	return answerPlayed
+}
+
+func (v *voice) report(t *take) {
+	if a := t.answer; a != nil {
+		if a.onset.IsZero() || t.onset.Before(a.onset) {
+			a.onset = t.onset
+		}
+		a.inFrames += t.in
+		a.outFrames += t.out
+		a.reason = t.why
+		a.disposition = disposition(a.inFrames, a.outFrames)
+	}
+	if t.in < loudFrames {
+		return
+	}
+	why := t.why
+	played := slices.Contains([]string{whyCalled, whyFollowUp, whyFree, whyFollowUpWindow, whyPresentation, whyQA}, why)
+	if why == "" {
+		why = whyUncalled
+	}
+	slog.Info("meeting: answer", "played", played, "reason", why, "duration_ms", (t.end.Sub(t.onset) + frameTime).Milliseconds(),
+		"in_frames", t.in, "out_frames", t.out, "held_ms", t.heldFor.Milliseconds(), "disposition", disposition(t.in, t.out))
+}
+
+var bareAcks = []string{"嗯", "好的", "好", "對", "对", "是的", "是", "了解", "收到", "謝謝", "谢谢", "感謝", "感谢", "沒事", "没事", "沒問題", "没问题", "喔", "哦", "啊", "okay", "ok", "thankyou", "thanks", "gotit", "yes", "yeah", "yep", "sure", "alright", "uhhuh", "mm", "hmm"}
+
+func isBareAck(text string) bool {
+	rest := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, text)
+	for rest != "" {
+		i := slices.IndexFunc(bareAcks, func(a string) bool { return strings.HasPrefix(rest, a) })
+		if i < 0 {
+			return false
+		}
+		rest = rest[len(bareAcks[i]):]
+	}
+	return true
 }
 
 func calledBesideIntro(m nameMatcher, name, text string) bool {
@@ -305,10 +549,14 @@ func (v *voice) note(now time.Time) {
 	if !v.noted {
 		v.noted = true
 		if v.last == nil || v.last.turn != v.turnAt || v.last.heard != heard {
-			v.last = &answer{heard: heard, turn: v.turnAt}
+			v.ids++
+			v.last = &answer{heard: heard, turn: v.turnAt, id: v.ids}
 			v.answers = append(v.answers, v.last)
 			v.answers = v.answers[max(0, len(v.answers)-keptAnswers):]
 		}
+	}
+	if v.current != nil {
+		v.current.answer = v.last
 	}
 	if v.lastLoud.Equal(now) {
 		v.last.end = now
@@ -316,7 +564,7 @@ func (v *voice) note(now time.Time) {
 }
 
 func (v *voice) user(text string, now time.Time) {
-	if v.state == playing && now.Sub(v.onset) < lateCaption {
+	if v.state == playing && v.why == whyCalled && now.Sub(v.onset) < lateCaption {
 		return
 	}
 	v.turn++
@@ -326,7 +574,21 @@ func (v *voice) user(text string, now time.Time) {
 			v.loud = notCounted
 		}
 	}
-	v.named = v.mode != SpeakOff && (v.named || v.name.in(text))
+	called := v.name.in(text)
+	v.named = v.mode != SpeakOff && (v.named || called)
+	if v.mode == SpeakCalled {
+		switch {
+		case called:
+			v.followCap, v.admitted = time.Time{}, time.Time{}
+		case v.presentation == "" && v.followOpen(now) && !isBareAck(text):
+			if v.followCap.IsZero() {
+				v.followCap = now.Add(followUpCap)
+			}
+			if now.Before(v.followCap) {
+				v.admitted, v.followUntil = now.Add(followUpWindow), time.Time{}
+			}
+		}
+	}
 	if v.state != holding {
 		return
 	}
@@ -334,8 +596,16 @@ func (v *voice) user(text string, now time.Time) {
 		v.play(whyFree)
 		return
 	}
+	if v.presentation != "" {
+		v.play(v.presented())
+		return
+	}
 	if v.named {
 		v.play(whyCalled)
+		return
+	}
+	if now.Before(v.admitted) {
+		v.play(whyFollowUpWindow)
 		return
 	}
 	v.rest = false

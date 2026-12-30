@@ -48,7 +48,7 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
           timer = null
           overdue = true
           settleHint()
-        }, waitMs)
+        }, waitMs + (msg.greeting_ms ?? 0))
       }
       settleTone(msg.state)
     },

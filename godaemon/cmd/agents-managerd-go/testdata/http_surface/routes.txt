@@ -215,6 +215,7 @@ POST /api/identities access=user+bot child=refused group=hostidentity bot=user_o
 POST /api/judge/collision-check access=user+bot child=refused group=misc-writes bot=any_bot
 POST /api/meeting/gates access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/leave access=user child=refused group=ai-text bot=user_only
+POST /api/meeting/presentation access=user child=refused group=ai-text bot=user_only
 POST /api/mem/processes/kill access=user+bot child=refused group=misc-writes bot=user_or_agm
 POST /api/messages/{id}/translate access=user+bot child=refused group=ai-text bot=user_only
 POST /api/messages/{id}/translate-report access=user+bot child=refused group=ai-text bot=user_only

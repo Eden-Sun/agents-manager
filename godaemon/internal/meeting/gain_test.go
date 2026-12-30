@@ -202,8 +202,8 @@ func TestSpeakGateDecisionsAndAnswerLogDoNotChangeWithGain(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"played=false reason=not_called duration_ms=1000",
-		"played=true reason=called duration_ms=1000",
+		"played=false reason=not_called duration_ms=1000 in_frames=50 out_frames=0 held_ms=1500 disposition=dropped",
+		"played=true reason=called duration_ms=1000 in_frames=50 out_frames=50 held_ms=0 disposition=played",
 	}
 	if strings.Join(a0, "\n") != strings.Join(want, "\n") || strings.Join(a6, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("answers differ by gain: 0=%q +6=%q", a0, a6)

@@ -35,6 +35,7 @@ type tick struct {
 	End      time.Time `json:"end"`
 	Auto     bool      `json:"auto"`
 	Role     string    `json:"role,omitempty"`
+	Silent   bool      `json:"silent,omitempty"`
 	Joined   bool      `json:"joined"`
 	Notified bool      `json:"notified"`
 }
@@ -286,11 +287,12 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		return s.replaceUpcoming(r.Context(), bot, b.Meetings)
 	}
 	var body struct {
-		Auto *bool   `json:"auto"`
-		Role *string `json:"role"`
+		Auto   *bool   `json:"auto"`
+		Role   *string `json:"role"`
+		Silent *bool   `json:"silent"`
 	}
 	isPut := r.Method == http.MethodPut
-	if isPut && (!decode(w, r, &body) || (body.Auto == nil && body.Role == nil)) {
+	if isPut && (!decode(w, r, &body) || (body.Auto == nil && body.Role == nil && body.Silent == nil)) {
 		return nil, ErrInvalid
 	}
 	if body.Role != nil && *body.Role != "a" && *body.Role != "b" {
@@ -333,6 +335,12 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		t.Start, t.End = v.Start, v.End
 		if body.Auto != nil {
 			t.Auto = *body.Auto
+			if body.Silent == nil {
+				t.Silent = false
+			}
+		}
+		if body.Silent != nil {
+			t.Silent = *body.Silent
 		}
 		if body.Role != nil {
 			if *body.Role == "b" {
@@ -410,9 +418,10 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 			appointment
 			Auto      bool   `json:"auto"`
 			Role      string `json:"role"`
+			Silent    bool   `json:"silent,omitempty"`
 			AutoBotID string `json:"auto_bot_id,omitempty"`
 			Failure   string `json:"failure,omitempty"`
-		}{v, t.Auto, t.roleID(), autoBot, a.failures[k]})
+		}{v, t.Auto, t.roleID(), t.Silent, autoBot, a.failures[k]})
 	}
 	out := map[string]any{"meetings": items, "valid_until": a.until}
 	if replacedBot != "" {
@@ -463,18 +472,21 @@ func (s *Service) openApproved(r *session, call Call) error {
 	defer r.gateMu.Unlock()
 	s.mu.Lock()
 	approved := s.agenda.due(r.view.BotID, r.upcoming, time.Now())
+	silent := s.agenda.ticks[r.view.BotID+"/"+r.upcoming].Silent
 	s.mu.Unlock()
 	if !approved || !s.cfg.Entry(r.ctx, r.view.BotID) {
 		return coded{"meeting_not_due"}
 	}
 	j := s.cfg.Joiner
 	seen := j.State()
-	if !bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, true, true, seen.Closings) }) {
+	if !silent && !bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, true, true, seen.Closings) }) {
 		return coded{"connection_lost"}
 	}
-	v := s.applyPage(r, j.State(), &Press{Listen: true, Speak: SpeakCalled})
-	if !v.Listen || v.Speak != SpeakCalled {
-		return coded{"connection_lost"}
+	if !silent {
+		v := s.applyPage(r, j.State(), &Press{Listen: true, Speak: SpeakCalled})
+		if !v.Listen || v.Speak != SpeakCalled {
+			return coded{"connection_lost"}
+		}
 	}
 	s.mu.Lock()
 	if r.ctx.Err() != nil || !s.agenda.due(r.view.BotID, r.upcoming, time.Now()) {

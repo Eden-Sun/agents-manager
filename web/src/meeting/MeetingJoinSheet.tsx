@@ -28,6 +28,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
   const [roleId, setRoleId] = useState<MeetingRoleId>(loadSavedRole)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [silent, setSilent] = useState(false)
 
   const prepared = useRef(false)
   const activeRole = roles.find((r) => r.id === roleId) ?? roles[0]
@@ -67,7 +68,9 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
   const submitLabel = selectedItem
     ? selectedIsRunning
-      ? t('加入')
+      ? silent
+        ? t('靜音加入')
+        : t('加入並聆聽，點名才發言')
       : t('{time} 自動加入', { time: selectedTime })
     : t('加入')
 
@@ -76,7 +79,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!selectedItem) return
-    const res = await update(selectedItem, true, roleId)
+    const res = await update(selectedItem, true, roleId, silent)
     if (res.ok) setSelectedId(null)
   }
 
@@ -190,6 +193,13 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
           ) : null}
         </div>
       </div>
+
+      {selectedItem ? (
+        <label className="mtg-silent">
+          <input type="checkbox" data-k="meeting-join-silent" checked={silent} onChange={(e) => setSilent(e.target.checked)} />
+          <span>{t('靜音加入（先不開啟聽取與發言）')}</span>
+        </label>
+      ) : null}
 
       <p className="mtg-note" data-k="meeting-self-note">
         {t('{name}就是這個 Bot 本人，聽到的要求會真的去做。會議中的任何人都能向它提出要求。', { name })}

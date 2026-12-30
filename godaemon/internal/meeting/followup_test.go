@@ -58,7 +58,7 @@ func TestFollowUpsOfACalledAnswer(t *testing.T) {
 			s.user("那下一個呢")
 			s.quiet(900 * ms)
 			s.sound(2, second)
-			s.heard(lengths{1: second})
+			s.heard(lengths{1: second, 2: second})
 		},
 	} {
 		t.Run(name, func(t *testing.T) { play(newScene(t, SpeakCalled)) })

@@ -3,6 +3,7 @@ package voicecall
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 )
 
@@ -18,7 +19,7 @@ const (
 )
 
 type Cuer interface {
-	Cued(callID string, from, to time.Time)
+	Cued(callID string, from, to time.Time, userAt func() time.Time)
 }
 
 type micProver interface {
@@ -52,6 +53,7 @@ func (c *Call) prepareGreeting() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.gate.load(frames)
+	c.changeLocked(func(v *View) { v.GreetingMS = (time.Duration(len(frames)) * frameTime).Milliseconds() })
 	c.syncGreetingLocked()
 }
 
@@ -120,11 +122,20 @@ func (c *Call) cueWritten(proven bool) {
 	nothing := over && c.gate.proven == 0
 	c.mu.Unlock()
 	if t, ok := c.s.Talk.(Cuer); ok && complete {
-		t.Cued(c.ID, from, now.Add(frameTime))
+		t.Cued(c.ID, from, now.Add(frameTime), c.userNearCue)
 	}
 	if nothing {
 		c.logConnect()
 	}
+}
+
+func (c *Call) userNearCue() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.gate.before.IsZero() && c.timing.first.Sub(c.gate.before) <= cueBefore {
+		return c.gate.before
+	}
+	return c.gate.after
 }
 
 func (c *Call) userVoiceLocked(frame []byte, now time.Time) {
@@ -161,8 +172,12 @@ func (c *Call) logConnect() {
 		c.timing.logTimer.Stop()
 		c.timing.logTimer = nil
 	}
+	var cue []any
+	if n := len(c.gate.frames); n > 0 {
+		cue = []any{"cue_frames", n, "cue_proven", c.gate.proven, "cue_overlap", c.gate.overlap}
+	}
 	c.mu.Unlock()
 	if result != "" {
-		slog.Info("voice call connect", append([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs()...)...)
+		slog.Info("voice call connect", slices.Concat([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs(), cue)...)
 	}
 }

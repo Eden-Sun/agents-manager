@@ -80,6 +80,25 @@ func TestEachWorkModeRoundHasItsOwnIdWithTheKeepWarmPrefix(t *testing.T) {
 	}
 }
 
+func TestWorkModeSendsTheOkPingToAnAdvisorAndAnyUpdatesToAPrimaryInTheSameProject(t *testing.T) {
+	for _, kind := range []string{"claude", "codex"} {
+		e := newEnv(t)
+		adv, _ := e.advisor("a", kind)
+		prim, _ := e.bot("p1", "claude", "idle")
+		e.turn(prim, "t-p1", "", "completed", isoAt(epoch), isoAt(epoch))
+		e.workMode(1)
+		e.clock.Advance(58 * time.Minute)
+		e.s.Sweep(e.ctx)
+		texts := map[string]string{}
+		for _, p := range e.turns.prompts {
+			texts[string(p.BotID)] = p.Text
+		}
+		if len(e.turns.prompts) != 2 || len(e.turns.compacts) != 0 || texts[adv.ID] != WorkModeKeepWarmText || texts[prim.ID] != KeepWarmText {
+			t.Fatal(kind, e.turns.prompts, e.turns.compacts)
+		}
+	}
+}
+
 func TestWorkModeStopsWhenItShould(t *testing.T) {
 	cases := map[string]func(e *env, bot db.Bot){
 		"skip": func(e *env, bot db.Bot) {

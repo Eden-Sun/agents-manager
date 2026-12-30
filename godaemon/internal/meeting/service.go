@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,6 +64,10 @@ type Meeting struct {
 	AloneUntil   *time.Time `json:"alone_until"`
 	Reconnecting bool       `json:"reconnecting"`
 	Error        *Problem   `json:"error,omitempty"`
+
+	Presentation  string     `json:"presentation,omitempty"`
+	QAUntil       *time.Time `json:"qa_until,omitempty"`
+	FollowUpUntil *time.Time `json:"follow_up_until,omitempty"`
 }
 
 type MeetingSlots interface {
@@ -102,28 +107,32 @@ type Service struct {
 }
 
 type session struct {
-	upcoming   string
-	style      string
-	view       Meeting
-	ctx        context.Context
-	cancel     context.CancelFunc
-	done       chan struct{}
-	timer      *time.Timer
-	captions   []Caption
-	epoch      uint64
-	call       Call
-	heard      []heard
-	closings   uint64
-	voice      *voice
-	gateMu     sync.Mutex
-	names      nameMatcher
-	speakers   *calltalk.SpeakerTimeline
-	spkMu      sync.Mutex
-	pendingSpk []SpeakerEvent
-	spkSink    speakerSink
-	lastUserAt time.Time
-	spkNoTiles bool
-	outGain    *gainStage
+	upcoming    string
+	style       string
+	view        Meeting
+	ctx         context.Context
+	cancel      context.CancelFunc
+	done        chan struct{}
+	timer       *time.Timer
+	captions    []Caption
+	epoch       uint64
+	call        Call
+	heard       []heard
+	closings    uint64
+	voice       *voice
+	gateMu      sync.Mutex
+	names       nameMatcher
+	speakers    *calltalk.SpeakerTimeline
+	spkMu       sync.Mutex
+	pendingSpk  []SpeakerEvent
+	spkSink     speakerSink
+	lastUserAt  time.Time
+	spkNoTiles  bool
+	outGain     *gainStage
+	startCalled bool
+	pressed     bool
+	qaTimer     *time.Timer
+	followTimer *time.Timer
 }
 
 func (s *Service) gainDB() int {
@@ -291,7 +300,7 @@ func (c credentials) hide(text string) string { return entry.Hide(text, c.link, 
 func (s *Service) Start(ctx context.Context, bot, link, password string) (Meeting, error) {
 	return s.start(ctx, bot, link, password, "", "")
 }
-func (s *Service) start(ctx context.Context, bot, link, password, upcoming, roleID string) (Meeting, error) {
+func (s *Service) start(ctx context.Context, bot, link, password, upcoming, roleID string, called ...bool) (Meeting, error) {
 	if !s.cfg.Entry(ctx, bot) {
 		return Meeting{}, ErrNotEntry
 	}
@@ -397,6 +406,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 	}
 	r := s.begin(targetBot, name, style, sounds)
 	r.upcoming, r.view.Title = upcoming, title
+	r.startCalled = upcoming == "" && slices.Contains(called, true)
 	r.timer = time.AfterFunc(longest, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -415,6 +425,8 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 		return
 	}
 	s.tellJudged(r, true)
+	before := r.view
+	s.closeTalk(r)
 	r.view.Listen, r.view.Speak, r.view.AloneUntil, r.view.Reconnecting, r.view.Ready = false, SpeakOff, nil, false, false
 	r.hear(false)
 	r.voice.set(SpeakOff, time.Now())
@@ -429,6 +441,7 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	if r.timer != nil {
 		r.timer.Stop()
 	}
+	logGate(r, before, "leave", false)
 	r.cancel()
 	s.publish(r)
 }

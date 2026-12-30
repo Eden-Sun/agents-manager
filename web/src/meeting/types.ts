@@ -37,6 +37,9 @@ export interface Meeting {
   alone_until: string | null
   error?: MeetingError | null
   end_reason?: string | null
+  presentation?: 'presenting' | 'qa'
+  qa_until?: string | null
+  follow_up_until?: string | null
 }
 
 export interface MeetingCaption {
@@ -87,6 +90,9 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
       : typeof raw.leave_reason === 'string' && raw.leave_reason
         ? raw.leave_reason
         : null
+  const presentation = raw.presentation === 'presenting' || raw.presentation === 'qa' ? raw.presentation : undefined
+  const qaUntil = typeof raw.qa_until === 'string' && raw.qa_until ? raw.qa_until : null
+  const followUpUntil = typeof raw.follow_up_until === 'string' && raw.follow_up_until ? raw.follow_up_until : null
   let error: MeetingError | null | undefined
   if (isRec(raw.error)) {
     error = {
@@ -109,6 +115,9 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     ...(title !== undefined ? { title } : {}),
     ...(met !== undefined ? { met } : {}),
     ...(reconnecting ? { reconnecting: true } : {}),
+    ...(presentation ? { presentation } : {}),
+    ...(qaUntil ? { qa_until: qaUntil } : {}),
+    ...(followUpUntil ? { follow_up_until: followUpUntil } : {}),
     joined_at: joinedAt,
     alone_until: aloneUntil,
     ...(error !== undefined ? { error } : {}),
@@ -134,6 +143,11 @@ export function isMeetingLive(state: MeetingState | null | undefined): boolean {
 
 export function isMeetingPreparing(meeting: Meeting | null | undefined): boolean {
   return meeting?.state === 'joining' || (meeting?.state === 'in_meeting' && !meeting.ready)
+}
+
+export function meetingAnswerSeconds(meeting: Pick<Meeting, 'qa_until' | 'follow_up_until'> | null | undefined, now: number): number {
+  const until = Math.max(Date.parse(meeting?.qa_until ?? '') || 0, Date.parse(meeting?.follow_up_until ?? '') || 0)
+  return until > now ? Math.max(1, Math.round((until - now) / 1000)) : 0
 }
 
 export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0, joinedInSession = false): boolean {

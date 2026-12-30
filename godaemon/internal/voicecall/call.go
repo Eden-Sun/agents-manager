@@ -11,12 +11,13 @@ import (
 )
 
 type View struct {
-	Type      string `json:"type"`
-	CallID    string `json:"call_id"`
-	State     string `json:"state"`
-	Muted     bool   `json:"muted"`
-	Attention bool   `json:"attention"`
-	Greeting  string `json:"greeting,omitempty"`
+	Type       string `json:"type"`
+	CallID     string `json:"call_id"`
+	State      string `json:"state"`
+	Muted      bool   `json:"muted"`
+	Attention  bool   `json:"attention"`
+	Greeting   string `json:"greeting,omitempty"`
+	GreetingMS int64  `json:"greeting_ms,omitempty"`
 }
 
 type Notice struct {
@@ -439,7 +440,7 @@ func (c *Call) connected(end ending, ok bool) {
 		c.timing.listenedAt = time.Now()
 	}
 	if later {
-		c.timing.logTimer = time.AfterFunc(greetLogWait, c.logConnect)
+		c.timing.logTimer = time.AfterFunc(greetLogWait+time.Duration(len(c.gate.frames))*frameTime, c.logConnect)
 	}
 	c.mu.Unlock()
 	if !later {

@@ -897,3 +897,29 @@
     padding-block: 6px;
   }
 }
+
+.mtg-talk-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.mtg-talk-btn,
+.mtg-present-start {
+  min-height: 36px;
+}
+
+.mtg-present-start {
+  align-self: center;
+}
+
+.mtg-silent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: 4px 0;
+}
