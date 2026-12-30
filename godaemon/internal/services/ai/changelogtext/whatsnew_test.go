@@ -243,6 +243,35 @@ func TestWhatsNewCapReachedReturnsRefused(t *testing.T) {
 	})
 }
 
+func TestWhatsNewBusyIsNotRateLimit(t *testing.T) {
+	onBed(t, func(t *testing.T, b *bed) {
+		b.script(func(_ context.Context, _ claudeapi.Request) (claudeapi.Outcome, *claudeapi.Usage, *claudeapi.Error) {
+			return claudeapi.Outcome{
+				Model:      "claude-haiku-5-5",
+				StopReason: "end_turn",
+				Text:       `{"items":["Busy then fine"]}`,
+				Usage:      goodUsage(),
+			}, nil, nil
+		})
+		foreign := &whatsNewCall{done: make(chan struct{})}
+		b.svc.whatsNewInFlight = map[string]*whatsNewCall{"otherfp": foreign}
+
+		items, refused, ok := b.svc.SummarizeWhatsNew(context.Background(), "6666666aaaaaaa", "7777777bbbbbbb", "en", []string{"feat: busy"}, false)
+		if ok || items != nil || refused != WhatsNewRefusedBusy {
+			t.Fatalf("call while another translation runs = (%#v, %q, %v), want (nil, %q, false)", items, refused, ok, WhatsNewRefusedBusy)
+		}
+		b.wantSent(0, "busy must not call API")
+
+		delete(b.svc.whatsNewInFlight, "otherfp")
+		close(foreign.done)
+		items, refused, ok = b.svc.SummarizeWhatsNew(context.Background(), "6666666aaaaaaa", "7777777bbbbbbb", "en", []string{"feat: busy"}, false)
+		if !ok || refused != "" || len(items) != 1 {
+			t.Fatalf("retry after busy = (%#v, %q, %v), want summary", items, refused, ok)
+		}
+		b.wantSent(1, "retry after busy must call API once")
+	})
+}
+
 func TestWhatsNewWaitTimeoutAndHostilePromptSanitization(t *testing.T) {
 	onBed(t, func(t *testing.T, b *bed) {
 		b.svc.WhatsNewWaitTimeout = 30 * time.Millisecond
