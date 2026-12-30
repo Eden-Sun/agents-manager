@@ -2,7 +2,7 @@ import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, click, fakeApi, mount, settle, setupDom, teardownDom, typeInto, unmountAll } from '../testing/domHarness'
+import { act, click, fakeApi, mount, setDesktopPointerForTest, settle, setupDom, teardownDom, typeInto, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { ApiError } from '../api/types'
 import { resetVoiceCallForTest, useVoiceCallStore } from '../store/voiceCall'
@@ -409,6 +409,70 @@ test('both meeting controls require confirmation', async () => {
   assert.equal(useMeetingStore.getState().sheetOpen, false)
   assert.equal(useMeetingStore.getState().meeting, null)
   assert.equal(document.querySelector('[data-k="meeting-dismiss"]'), null)
+})
+
+test('desktop meeting leave leaves at once once, and becoming desktop closes the dialog', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  let leaveCalls = 0
+  const endedMeeting: Meeting = {
+    id: 'm-desk',
+    bot_id: 'b1',
+    state: 'ended',
+    ready: false,
+    participants: null,
+    listen: false,
+    speak: 'off',
+    joined_at: null,
+    alone_until: null,
+    end_reason: 'left_by_user',
+  }
+  setMeetingApiForTest(
+    makeFakeApi({
+      leave: async () => {
+        leaveCalls += 1
+        return endedMeeting
+      },
+    }),
+  )
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-desk',
+        bot_id: 'b1',
+        state: 'in_meeting',
+        ready: true,
+        participants: 2,
+        listen: false,
+        speak: 'off',
+        alone_until: null,
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+  try {
+    const sheet = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
+    await click(sheet)
+    await settle()
+    assert.ok(document.querySelector('.confirm-dialog'), 'phone-sized pointer asks first')
+    assert.equal(leaveCalls, 0)
+    setDesktopPointerForTest(true)
+    await settle()
+    assert.equal(document.querySelector('.confirm-dialog'), null, 'becoming desktop closes the dialog')
+    assert.equal(leaveCalls, 0)
+    await act(async () => {
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+    })
+    await settle()
+    assert.equal(leaveCalls, 1, 'desktop click leaves once even when clicked twice')
+    assert.equal(document.querySelector('.confirm-dialog'), null, 'desktop leaves without a dialog')
+    await new Promise((resolve) => setTimeout(resolve, 600))
+  } finally {
+    setDesktopPointerForTest(false)
+  }
 })
 
 test('retry after failure and joining again after the end open the join sheet, and an old meeting never replaces it', async () => {
