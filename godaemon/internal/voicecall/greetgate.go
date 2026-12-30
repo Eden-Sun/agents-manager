@@ -40,11 +40,15 @@ type greetGate struct {
 	after     time.Time
 	overlap   int
 	counted   int
+	dropped   bool
 }
 
 func (g *greetGate) load(frames [][]byte) { g.frames = frames }
 
 func (g *greetGate) cancel() {
+	if g.phase == greetEligible || g.phase == greetPlaying && g.next < len(g.frames) {
+		g.dropped = true
+	}
 	switch g.phase {
 	case greetEligible:
 		g.phase = greetCancelled

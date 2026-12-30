@@ -34,7 +34,6 @@ type greetTiming struct {
 	botLogged  bool
 	first      time.Time
 	logDue     bool
-	cueDropped bool
 	logTimer   *time.Timer
 }
 
@@ -45,9 +44,6 @@ func (c *Call) syncGreetingLocked() {
 }
 
 func (c *Call) cancelGreetingLocked() {
-	if c.gate.phase == greetEligible || c.gate.phase == greetPlaying {
-		c.timing.cueDropped = true
-	}
 	c.gate.cancel()
 	c.syncGreetingLocked()
 }
@@ -93,7 +89,7 @@ func (w *cueWatch) heard(screen string, sent bool) bool {
 
 func (c *Call) noteCue(screen string, sent bool) {
 	c.mu.Lock()
-	over, due := c.result == "" || c.timing.cueDropped, c.timing.logDue
+	over, due := c.result == "" || c.gate.dropped, c.timing.logDue
 	c.mu.Unlock()
 	if over {
 		c.cue = nil

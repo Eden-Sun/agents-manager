@@ -931,10 +931,21 @@ func TestALaterIdenticalSentenceIsNotTheCue(t *testing.T) {
 	const said = "\n⏺ hello\n\nUser (voice): 請跟使用者打個招呼。\n"
 	for name, c := range map[string]struct {
 		frames int
-		end    func(b *fakeBots, a *fakeAudio)
+		end    func(b *fakeBots, a *fakeAudio, c *Call, l *Link)
 	}{
-		"logged":    {frames: 3, end: func(_ *fakeBots, a *fakeAudio) { answer(a) }},
-		"cancelled": {frames: 200, end: func(b *fakeBots, _ *fakeAudio) { b.set(func(b *fakeBots) { b.line = "✔ Call · speaking" }) }},
+		"logged": {frames: 3, end: func(_ *fakeBots, a *fakeAudio, _ *Call, _ *Link) { answer(a) }},
+		"cancelled": {frames: 200, end: func(b *fakeBots, _ *fakeAudio, _ *Call, _ *Link) {
+			b.set(func(b *fakeBots) { b.line = "✔ Call · speaking" })
+		}},
+		"spoken over": {frames: 200, end: func(_ *fakeBots, _ *fakeAudio, c *Call, l *Link) {
+			say(c, l, userVoicePeak, userVoicePeak, userVoicePeak)
+			c.mu.Lock()
+			proven, dropped := c.gate.proven, c.gate.dropped
+			c.mu.Unlock()
+			if proven == 0 || !dropped {
+				t.Error("the user did not interrupt the cue", proven, dropped)
+			}
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBots()
@@ -942,7 +953,7 @@ func TestALaterIdenticalSentenceIsNotTheCue(t *testing.T) {
 			call, l := dial(t, s)
 			decided(t, l)
 			time.Sleep(3 * frameTime)
-			c.end(b, a)
+			c.end(b, a, call, l)
 			time.Sleep(100 * time.Millisecond)
 			b.set(func(b *fakeBots) { b.page += said })
 			time.Sleep(100 * time.Millisecond)
