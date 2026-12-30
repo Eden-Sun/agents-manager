@@ -2023,9 +2023,10 @@ test('a share press that opens a menu shows the choices, fails after 10 seconds,
   }) as typeof window.clearInterval
   try {
     let sharingNow = false
+    let endedNow: string | null = null
     setMeetingApiForTest(makeFakeApi({
       slides: async (cmd) => {
-        if (cmd === 'state') return { sharing: sharingNow, page: 1, pages: 2, error: false }
+        if (cmd === 'state') return { sharing: sharingNow, page: 1, pages: 2, error: false, ended: endedNow }
         if (cmd === 'share') return { ok: true }
         if (cmd === 'buttons') return ['分享畫面', '其他分享']
         return true
@@ -2066,6 +2067,15 @@ test('a share press that opens a menu shows the choices, fails after 10 seconds,
     await settle()
     assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('第 1 / 2 頁'))
     assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
+    sharingNow = false
+    endedNow = 'stopped_by_page'
+    tick()
+    await settle()
+    assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('會議頁面停止了分享'))
+    endedNow = 'replaced'
+    tick()
+    await settle()
+    assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('共 2 頁'))
     await unmountAll()
   } finally {
     window.setInterval = realSetInterval

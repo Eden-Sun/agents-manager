@@ -9,6 +9,7 @@ interface SlideState {
   page: number
   pages: number
   error: boolean
+  ended: string | null
 }
 
 const ERROR_CODES = new Set([
@@ -75,12 +76,13 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     try {
       const r = await api().slides('state')
       if (r && typeof r === 'object') {
-        const m = r as { sharing?: unknown; page?: unknown; pages?: unknown; error?: unknown }
+        const m = r as { sharing?: unknown; page?: unknown; pages?: unknown; error?: unknown; ended?: unknown }
         const next: SlideState = {
           sharing: m.sharing === true,
           page: typeof m.page === 'number' && m.page > 0 ? m.page : 1,
           pages: typeof m.pages === 'number' ? m.pages : 0,
           error: m.error === true,
+          ended: typeof m.ended === 'string' ? m.ended : null,
         }
         setState(next)
         if (pendingShare.current && !next.sharing) {
@@ -306,9 +308,11 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       ? failText('load_failed')
       : sharing
         ? t('第 {n} / {m} 頁', { n: page, m: pages })
-        : pages > 0
-          ? t('共 {m} 頁', { m: pages })
-          : t('尚未分享')
+        : state?.ended === 'stopped_by_page' || state?.ended === 'detached'
+          ? t('會議頁面停止了分享')
+          : pages > 0
+            ? t('共 {m} 頁', { m: pages })
+            : t('尚未分享')
 
   return (
     <div className="mtg-slides" data-k="meeting-slides">

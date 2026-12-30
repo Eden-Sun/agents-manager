@@ -280,6 +280,12 @@ func (s *session) fromPage(payload string) {
 		s.end(CodeAlone)
 		return
 	}
+	if rest, ok := strings.CutPrefix(payload, "slides:"); ok {
+		if s.j.cfg.SlidesEvent != nil {
+			s.j.cfg.SlidesEvent(rest)
+		}
+		return
+	}
 	if payload == "lost" {
 		s.mu.Lock()
 		s.blocked = true

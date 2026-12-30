@@ -179,7 +179,7 @@ func TestSlidesRouteOnValidatesCommands(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
 		t.Fatalf("share with label: status %d body %s", w.Code, w.Body.String())
 	}
-	if got := strings.Join(f.slideCmds, ","); got != "state,page:1,share:"+slideLabel {
+	if got := strings.Join(f.slideCmds, ","); got != "state,state,page:1,share:"+slideLabel {
 		t.Fatalf("joiner commands after share: %v", f.slideCmds)
 	}
 	f.slideCmds = nil
