@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/calltalk"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -72,7 +71,7 @@ type Meeting struct {
 	JoinedAt     *time.Time `json:"joined_at"`
 	AloneUntil   *time.Time `json:"alone_until"`
 	Reconnecting bool       `json:"reconnecting"`
-	SlideTrial   bool       `json:"slide_trial,omitempty"`
+	Slides       bool       `json:"slides,omitempty"`
 	Error        *Problem   `json:"error,omitempty"`
 
 	Presentation  string     `json:"presentation,omitempty"`
@@ -86,22 +85,22 @@ type MeetingSlots interface {
 }
 
 type Config struct {
-	Working    func(context.Context, string) bool
-	Notify     func(string, string)
-	Notices    Notices
-	Name       func() (name string, sounds []string)
-	Style      func() string
-	Role       func(id string) (name, style string, sounds []string, ok bool)
-	Phone      Phone
-	Joiner     Joiner
-	Calls      MeetingSlots
-	Dir        string
-	GainDB     func() int
-	Entry      func(context.Context, string) bool
-	Lead       func(context.Context, string) bool
-	Eligible   func(context.Context, string) bool
-	Emit       func(context.Context, string, any) error
-	SlideTrial bool
+	Working  func(context.Context, string) bool
+	Notify   func(string, string)
+	Notices  Notices
+	Name     func() (name string, sounds []string)
+	Style    func() string
+	Role     func(id string) (name, style string, sounds []string, ok bool)
+	Phone    Phone
+	Joiner   Joiner
+	Calls    MeetingSlots
+	Dir      string
+	GainDB   func() int
+	Entry    func(context.Context, string) bool
+	Lead     func(context.Context, string) bool
+	Eligible func(context.Context, string) bool
+	Emit     func(context.Context, string, any) error
+	Slides   bool
 
 	LeadMinutes func() int
 	NotifyGuest func(bot, id string, atLead bool)
@@ -150,7 +149,8 @@ type session struct {
 	qaTimer     *time.Timer
 	followTimer *time.Timer
 
-	marks []marked
+	marks  []marked
+	slides *slidePages
 
 	repeatTurn  uint64
 	repeatTimer *time.Timer
@@ -264,7 +264,7 @@ func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
 func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
-	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name, SlideTrial: s.cfg.SlideTrial}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB())}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name, Slides: s.cfg.Slides}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB()), slides: newSlidePages()}
 	s.current = r
 	return r
 }
@@ -477,32 +477,6 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	logGate(r, before, "leave", false)
 	r.cancel()
 	s.publish(r)
-}
-
-func (s *Service) Slides(ctx context.Context, cmd string, label string) (any, error) {
-	if !s.cfg.SlideTrial {
-		return nil, ErrInvalid
-	}
-	switch cmd {
-	case "next", "previous", "stop", "buttons", "state":
-	case "share":
-		if label == "" || utf8.RuneCountInString(label) > 200 {
-			return nil, ErrInvalid
-		}
-	default:
-		return nil, ErrInvalid
-	}
-	s.mu.Lock()
-	r := s.current
-	state := ""
-	if r != nil {
-		state = r.view.State
-	}
-	s.mu.Unlock()
-	if r == nil || state == Ended || state == Failed {
-		return nil, ErrState
-	}
-	return s.cfg.Joiner.Slides(ctx, cmd, label)
 }
 
 func (s *Service) Leave() (Meeting, error) {

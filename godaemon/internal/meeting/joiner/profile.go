@@ -29,8 +29,8 @@ type pageProfile struct {
 	SpeakerSelf     string `json:"speakerSelf"`
 	SpeakerDebounce int64  `json:"speakerDebounce"`
 	SpeakerGrace    int64  `json:"speakerGrace"`
-	SlideTrial      bool   `json:"slideTrial"`
-	SlideToken      string `json:"slideToken,omitempty"`
+	Slides          bool   `json:"slides"`
+	SlidesToken     string `json:"slidesToken,omitempty"`
 	Silence         int64  `json:"silence"`
 	Alone           int64  `json:"alone"`
 	InitialWait     int64  `json:"initialWait"`

@@ -498,7 +498,7 @@ func (s *session) Slides(ctx context.Context, cmd string, label string) (any, er
 	}
 	var raw json.RawMessage
 	cmdJSON, _ := json.Marshal(cmd)
-	tokenJSON, _ := json.Marshal(s.j.profile.SlideToken)
+	tokenJSON, _ := json.Marshal(s.j.profile.SlidesToken)
 	labelJSON, _ := json.Marshal(label)
 	js := fmt.Sprintf("__am.slides(%s,%s,%s)", cmdJSON, tokenJSON, labelJSON)
 	if err := s.eval(js, &raw); err != nil {
@@ -509,6 +509,28 @@ func (s *session) Slides(ctx context.Context, cmd string, label string) (any, er
 		return nil, err
 	}
 	return out, nil
+}
+
+func (s *session) ShowSlide(ctx context.Context, page int, jpeg []byte) (bool, error) {
+	s.mu.Lock()
+	reason := s.reason
+	s.mu.Unlock()
+	if reason != "" {
+		return false, ErrEnded
+	}
+	payload, err := json.Marshal(map[string]any{"n": page, "b64": base64.StdEncoding.EncodeToString(jpeg)})
+	if err != nil {
+		return false, err
+	}
+	cmdJSON, _ := json.Marshal("page")
+	tokenJSON, _ := json.Marshal(s.j.profile.SlidesToken)
+	labelJSON, _ := json.Marshal(string(payload))
+	js := fmt.Sprintf("__am.slides(%s,%s,%s)", cmdJSON, tokenJSON, labelJSON)
+	var loaded bool
+	if err := s.eval(js, &loaded); err != nil {
+		return false, err
+	}
+	return loaded, nil
 }
 
 func (s *session) closeGates() {

@@ -29,6 +29,9 @@ func init() {
 		"/api/meeting/gates",
 		"/api/meeting/leave",
 		"/api/meeting/slides",
+		"/api/meeting/slides/pages/begin",
+		"/api/meeting/slides/pages/finish",
+		"/api/meeting/slides/pages/{n}",
 		"/api/meeting/presentation",
 		"/api/meeting/repeat",
 	} {

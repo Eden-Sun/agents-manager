@@ -1,4 +1,15 @@
 (p => {
+  'use strict';
+  const N = {
+    Generator: window.MediaStreamTrackGenerator,
+    OffCanvas: window.OffscreenCanvas,
+    VFrame: window.VideoFrame,
+    Stream: window.MediaStream,
+    Bitmap: window.createImageBitmap ? window.createImageBitmap.bind(window) : null,
+    setInterval: window.setInterval.bind(window),
+    clearInterval: window.clearInterval.bind(window),
+    now: performance.now.bind(performance),
+  };
   const denied = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
   const legacy = (c, ok, bad) => { bad && bad(new DOMException('Permission denied', 'NotAllowedError')) };
   const media = window.MediaDevices && MediaDevices.prototype;
@@ -234,28 +245,31 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   }
 
   let slides = null;
-  if (p.slideTrial) {
-    const slideCanvas = new OffscreenCanvas(1280, 720);
-    const sg = slideCanvas.getContext('2d');
-    let slideNo = 1, slideFrames = 0, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
+  if (p.slides) {
+    let slideCanvas = null, sg = null;
+    let slideNo = 1, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
     let slideWriter = null, slideTs = 0, pumping = false;
-    const drawSlide = () => {
-      sg.fillStyle = slideNo === 1 ? '#1d4ed8' : '#b45309';
-      sg.fillRect(0, 0, 1280, 720);
-      sg.fillStyle = '#ffffff';
-      sg.font = '700 420px sans-serif';
-      sg.textAlign = 'center';
-      sg.textBaseline = 'middle';
-      sg.fillText(String(slideNo), 640, 340);
-      slideFrames++;
-      sg.font = '28px sans-serif';
-      sg.fillText('frame ' + slideFrames, 640, 672);
+    let slideBitmap = null, slideLoadError = false;
+    const ensureCanvas = () => {
+      if (!slideCanvas) {
+        slideCanvas = new N.OffCanvas(1280, 720);
+        sg = slideCanvas.getContext('2d');
+      }
     };
-    drawSlide();
+    const drawSlide = () => {
+      ensureCanvas();
+      sg.fillStyle = '#ffffff';
+      sg.fillRect(0, 0, 1280, 720);
+      if (slideBitmap) {
+        const scale = Math.min(1280 / slideBitmap.width, 720 / slideBitmap.height);
+        const dw = Math.max(1, Math.round(slideBitmap.width * scale)), dh = Math.max(1, Math.round(slideBitmap.height * scale));
+        sg.drawImage(slideBitmap, Math.round((1280 - dw) / 2), Math.round((720 - dh) / 2), dw, dh);
+      }
+    };
     const pumpFrame = async () => {
-      if (!slideWriter || pumping) return;
+      if (!slideWriter || pumping || !slideCanvas) return;
       pumping = true;
-      const vf = new VideoFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
+      const vf = new N.VFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
       slideTs += 200000;
       try {
         await slideWriter.write(vf);
@@ -265,29 +279,30 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       }
     };
     stopSlides = () => {
-      if (slideTimer) { clearInterval(slideTimer); slideTimer = null }
+      if (slideTimer) { N.clearInterval(slideTimer); slideTimer = null }
       if (slideWriter) { const w = slideWriter; slideWriter = null; try { w.releaseLock() } catch {} }
       if (slideTrack) { const t = slideTrack; slideTrack = null; try { t.stop() } catch {} }
       slideStream = null;
       slideTs = 0;
-      sg.clearRect(0, 0, 1280, 720);
+      if (sg) sg.clearRect(0, 0, 1280, 720);
     };
     media.getDisplayMedia = async () => {
-      if (expired || !armedUntil || performance.now() > armedUntil) return denied();
+      if (expired || !armedUntil || N.now() > armedUntil) return denied();
       armedUntil = 0;
       if (slideStream && slideTrack && slideTrack.readyState === 'ended') stopSlides();
       if (!slideStream) {
-        if (typeof MediaStreamTrackGenerator === 'undefined') return denied();
-        slideTrack = new MediaStreamTrackGenerator({ kind: 'video' });
+        if (typeof N.Generator === 'undefined') return denied();
+        slideTrack = new N.Generator({ kind: 'video' });
         slideWriter = slideTrack.writable.getWriter();
         try { slideTrack.contentHint = 'detail' } catch {}
-        slideStream = new MediaStream([slideTrack]);
+        slideStream = new N.Stream([slideTrack]);
         const freshTrack = slideTrack;
         slideTrack.addEventListener('ended', () => { if (slideTrack === freshTrack) stopSlides(); });
         slideNo = 1;
+        slideBitmap = null;
         drawSlide();
         void pumpFrame();
-        slideTimer = setInterval(() => {
+        slideTimer = N.setInterval(() => {
           if (slideTrack && slideTrack.readyState === 'ended') { stopSlides(); return }
           drawSlide();
           void pumpFrame();
@@ -299,26 +314,47 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     const labelOf = e => norm(e.getAttribute('aria-label') || e.textContent || e.title || '');
     const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
     const shareCandidates = () => buttons().filter(e => !isRec(e) && shareRe.test(labelOf(e)));
-    const sharePress = label => {
-      const want = norm(label || '');
-      if (!want) return { ok: false, reason: 'not_found' };
-      const found = shareCandidates().filter(e => labelOf(e) === want);
-      if (!found.length) return { ok: false, reason: 'not_found' };
-      if (found.length > 1) return { ok: false, reason: 'not_unique' };
-      const e = found[0];
-      if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled' };
-      armedUntil = performance.now() + 30000;
+    const pressEl = e => {
+      armedUntil = N.now() + 30000;
       e.click();
       return { ok: true };
     };
+    const sharePress = label => {
+      const want = norm(label || '');
+      const all = shareCandidates();
+      if (!want) {
+        if (!all.length) return { ok: false, reason: 'not_found', buttons: [] };
+        if (all.length > 1) return { ok: false, reason: 'multiple', buttons: all.map(labelOf) };
+        const e = all[0];
+        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf) };
+        return pressEl(e);
+      }
+      const found = all.filter(e => labelOf(e) === want);
+      if (!found.length) return { ok: false, reason: 'not_found', buttons: all.map(labelOf) };
+      if (found.length > 1) return { ok: false, reason: 'not_unique', buttons: all.map(labelOf) };
+      const e = found[0];
+      if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf) };
+      return pressEl(e);
+    };
     slides = (cmd, token, label) => {
-      if (token !== p.slideToken || expired) return false;
+      if (token !== p.slidesToken || expired) return false;
       if (cmd === 'stop') { armedUntil = 0; stopSlides(); return true }
-      if (cmd === 'next') { if (slideNo < 2) slideNo++; drawSlide(); return true }
-      if (cmd === 'previous') { if (slideNo > 1) slideNo--; drawSlide(); return true }
       if (cmd === 'share') return sharePress(label);
       if (cmd === 'buttons') return shareCandidates().map(labelOf);
-      if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended' && pcs.some(pc => { try { return pc.getSenders().some(x => x.track === slideTrack) } catch { return false } }), slide: slideNo };
+      if (cmd === 'page') {
+        let parsed = null;
+        try { parsed = JSON.parse(label || ''); } catch { return false }
+        if (!parsed || !N.Bitmap) return false;
+        const bytes = Uint8Array.from(atob(parsed.b64 || ''), c => c.charCodeAt(0));
+        return N.Bitmap(new Blob([bytes], { type: 'image/jpeg' })).then(bmp => {
+          slideBitmap = bmp;
+          slideNo = parsed.n || slideNo;
+          slideLoadError = false;
+          drawSlide();
+          return true;
+        }).catch(() => { slideLoadError = true; return false });
+      }
+      if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended' && pcs.some(pc => { try { return pc.getSenders().some(x => x.track === slideTrack) } catch { return false } }), slide: slideNo, error: slideLoadError };
       return false;
     };
   }

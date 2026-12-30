@@ -116,7 +116,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		v, err = s.Gates(Press{b.MeetingID, b.Gate, *b.Listen, *b.Speak})
 	case "POST /api/meeting/slides":
-		if !s.cfg.SlideTrial {
+		if !s.cfg.Slides {
 			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 			return
 		}
@@ -133,6 +133,47 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		respond(w, http.StatusOK, map[string]any{"result": result})
+		return
+	case "POST /api/meeting/slides/pages/begin":
+		if !s.cfg.Slides {
+			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+			return
+		}
+		if slideErr := s.BeginSlidesPages(); slideErr != nil {
+			err = slideErr
+			break
+		}
+		respond(w, http.StatusOK, map[string]any{"result": true})
+		return
+	case "POST /api/meeting/slides/pages/finish":
+		if !s.cfg.Slides {
+			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+			return
+		}
+		count, slideErr := s.FinishSlidesPages(r.Context())
+		if slideErr != nil {
+			err = slideErr
+			break
+		}
+		respond(w, http.StatusOK, map[string]any{"pages": count})
+		return
+	case "POST /api/meeting/slides/pages/{n}":
+		if !s.cfg.Slides {
+			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+			return
+		}
+		body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSlidePageBytes+4096))
+		n, convErr := strconv.Atoi(r.PathValue("n"))
+		if readErr != nil || convErr != nil {
+			err = ErrInvalid
+			break
+		}
+		if slideErr := s.PutSlidesPage(n, body); slideErr != nil {
+			err = slideErr
+			break
+		}
+		respond(w, http.StatusOK, map[string]any{"result": true})
+		return
 	case "POST /api/meeting/presentation":
 		var b struct {
 			Action    string `json:"action"`

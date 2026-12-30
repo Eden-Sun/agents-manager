@@ -82,6 +82,7 @@ type Joiner interface {
 	Steps() []any
 	SetGates(ctx context.Context, listen, speak bool, seen uint64) error
 	Slides(ctx context.Context, cmd string, label string) (any, error)
+	ShowSlide(ctx context.Context, page int, jpeg []byte) (bool, error)
 	Participants() <-chan PageState
 	State() PageState
 	Leave(ctx context.Context, meetingID string) error
