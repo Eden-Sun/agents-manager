@@ -371,7 +371,12 @@
   flex-wrap: wrap;
 }
 
-.mtg-slides-row .btn,
+.mtg-slides-row .btn {
+  flex: 0 1 auto;
+  min-height: 44px;
+  padding: 6px 14px;
+}
+
 .mtg-slides-panel .btn {
   min-height: 44px;
 }
