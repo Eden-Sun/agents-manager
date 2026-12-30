@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const (
@@ -12,7 +14,7 @@ const (
 	GreetSent    = "sent"
 	GreetSkipped = "skipped"
 
-	greetLead    = 200 * time.Millisecond
+	greetLead    = 50 * time.Millisecond
 	greetLogWait = 8 * time.Second
 
 	botSoundPeak = 200
@@ -31,6 +33,7 @@ type greetTiming struct {
 	botHeard   bool
 	botLogged  bool
 	first      time.Time
+	logDue     bool
 	logTimer   *time.Timer
 }
 
@@ -57,6 +60,50 @@ func (c *Call) prepareGreeting() {
 	c.syncGreetingLocked()
 }
 
+type cueWatch struct {
+	talk heardTalk
+	old  map[*heardLine]bool
+}
+
+func watchCue(screen string) *cueWatch {
+	w := &cueWatch{old: map[*heardLine]bool{}}
+	w.talk.next(readTalk(screen))
+	for _, r := range w.talk.shown {
+		w.old[r.line] = true
+	}
+	return w
+}
+
+func (w *cueWatch) heard(screen string, sent bool) bool {
+	w.talk.next(readTalk(screen))
+	if !sent {
+		for _, r := range w.talk.shown {
+			w.old[r.line] = true
+		}
+		return false
+	}
+	return slices.ContainsFunc(w.talk.shown, func(r talkRow) bool {
+		return r.line != nil && !w.old[r.line] && r.Who == WhoUser && introline.IsCue(r.Text)
+	})
+}
+
+func (c *Call) noteCue(screen string, sent bool) {
+	c.mu.Lock()
+	over, due := c.result == "" || c.gate.dropped, c.timing.logDue
+	c.mu.Unlock()
+	if over {
+		c.cue = nil
+	}
+	if c.cue != nil && screen != "" && c.cue.heard(screen, sent) {
+		c.trace.mark(stepCueCaption)
+		c.cue = nil
+	}
+	if due {
+		c.logConnect()
+		c.cue = nil
+	}
+}
+
 func (c *Call) greet(ctx context.Context, dev Device) (ending, bool) {
 	if c.gate.frames == nil {
 		return ending{}, false
@@ -71,6 +118,12 @@ func (c *Call) greet(ctx context.Context, dev Device) (ending, bool) {
 		return end, true
 	}
 	call := readCall(screen)
+	if screen != "" {
+		c.cue = watchCue(screen)
+	}
+	if call.shown && call.state == StateSpeaking {
+		c.trace.mark(stepSpeaking)
+	}
 	c.mu.Lock()
 	clear := call.shown && call.state == StateListening && !call.muted &&
 		!c.phoneMuted && !c.screenMuted && !c.held && c.awayAt.IsZero() && c.link != nil
@@ -160,7 +213,9 @@ func (c *Call) botSound(frame []byte) {
 	started := c.gate.proven > 0
 	c.mu.Unlock()
 	if first && started {
-		c.logConnect()
+		c.mu.Lock()
+		c.timing.logDue = true
+		c.mu.Unlock()
 	}
 }
 
