@@ -42,7 +42,7 @@ var messages = map[string]string{
 	CodeLeftover:       "上一場會議的瀏覽器關不掉 / The browser of an earlier meeting could not be closed",
 	CodePageFailed:     "會議頁面無法載入 / The meeting page did not load",
 	CodeFormChanged:    "會議頁面沒有預期的表單 / The meeting page does not show the expected form",
-	CodeRefused:        "會議頁面停在表單，密碼可能錯誤 / The meeting page stayed at its form; the password is probably wrong",
+	CodeRefused:        "加入遭拒，請確認會議是否開放訪客、密碼是否正確，或是否卡在等候室 / Join refused: check whether guest access is open, the password is correct, or a waiting room requires approval",
 	CodeNoAudio:        "會議頁面沒有建立語音連線 / The meeting page opened no audio connection",
 	CodeCancelled:      "已取消加入 / Joining was cancelled",
 	CodeInsecure:       "會議頁面轉到非 https 的網址 / The meeting page led to an address without https",
@@ -271,10 +271,10 @@ func (j *Joiner) start(ctx context.Context) (*session, error) {
 }
 
 func (j *Joiner) open(ctx context.Context, link, password string) (*session, error) {
-	return j.openAs(ctx, "", link, password)
+	return j.openAs(ctx, "", link, password, time.Time{})
 }
 
-func (j *Joiner) openAs(ctx context.Context, name, link, password string) (*session, error) {
+func (j *Joiner) openAs(ctx context.Context, name, link, password string, startAt time.Time) (*session, error) {
 	start := time.Now()
 	if !entry.Link(link) {
 		return nil, failure(CodeBadLink, "")
@@ -297,6 +297,7 @@ func (j *Joiner) openAs(ctx context.Context, name, link, password string) (*sess
 	if err != nil {
 		return nil, err
 	}
+	s.startAt = startAt
 	if fail := s.join(ctx, link, password, j.participantFor(name)); fail != nil {
 		if ctx.Err() != nil {
 			fail = failure(CodeCancelled, "")

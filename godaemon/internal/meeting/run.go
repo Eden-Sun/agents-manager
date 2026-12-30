@@ -69,7 +69,11 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 			defer s.failOnPanic(r)
 			j := s.cfg.Joiner
 			var err error
-			if nj, ok := j.(interface {
+			if aj, ok := j.(interface {
+				JoinAt(context.Context, string, string, string, string, time.Time) error
+			}); ok {
+				err = aj.JoinAt(r.ctx, r.view.ID, r.view.Name, c.link, c.password, r.startAt)
+			} else if nj, ok := j.(interface {
 				JoinAs(context.Context, string, string, string, string) error
 			}); ok {
 				err = nj.JoinAs(r.ctx, r.view.ID, r.view.Name, c.link, c.password)

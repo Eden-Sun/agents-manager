@@ -19,7 +19,7 @@ var (
 	ownedFlatKeys     = map[string]map[string]bool{
 		"agents":     {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true, "projects": true},
 		"updates":    {"auto": true},
-		"meeting":    {"name": true, "name_sounds": true, "project": true, "roles": true},
+		"meeting":    {"lead_minutes": true, "name": true, "name_sounds": true, "output_gain_db": true, "project": true, "roles": true},
 		"codex":      {"instant_interrupt": true, "stop_hook": true},
 		"claude":     {"exclude_dynamic_system_prompt": true},
 		"turbo":      {"enabled": true, "skip_identities": true},
