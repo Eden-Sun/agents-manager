@@ -6,6 +6,11 @@
     VFrame: window.VideoFrame,
     Stream: window.MediaStream,
     Bitmap: window.createImageBitmap ? window.createImageBitmap.bind(window) : null,
+    Blob: window.Blob,
+    Atob: window.atob.bind(window),
+    ParseJSON: JSON.parse.bind(JSON),
+    Uint8ArrayFrom: Uint8Array.from.bind(Uint8Array),
+    Event: window.Event,
     setInterval: window.setInterval.bind(window),
     clearInterval: window.clearInterval.bind(window),
     now: performance.now.bind(performance),
@@ -281,7 +286,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     stopSlides = () => {
       if (slideTimer) { N.clearInterval(slideTimer); slideTimer = null }
       if (slideWriter) { const w = slideWriter; slideWriter = null; try { w.releaseLock() } catch {} }
-      if (slideTrack) { const t = slideTrack; slideTrack = null; try { t.stop() } catch {} }
+      if (slideTrack) { const t = slideTrack; slideTrack = null; try { t.stop() } catch {} try { t.dispatchEvent(new N.Event('ended')) } catch {} }
       slideStream = null;
       slideTs = 0;
       if (sg) sg.clearRect(0, 0, 1280, 720);
@@ -299,7 +304,6 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         const freshTrack = slideTrack;
         slideTrack.addEventListener('ended', () => { if (slideTrack === freshTrack) stopSlides(); });
         slideNo = 1;
-        slideBitmap = null;
         drawSlide();
         void pumpFrame();
         slideTimer = N.setInterval(() => {
@@ -343,10 +347,10 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       if (cmd === 'buttons') return shareCandidates().map(labelOf);
       if (cmd === 'page') {
         let parsed = null;
-        try { parsed = JSON.parse(label || ''); } catch { return false }
+        try { parsed = N.ParseJSON(label || ''); } catch { return false }
         if (!parsed || !N.Bitmap) return false;
-        const bytes = Uint8Array.from(atob(parsed.b64 || ''), c => c.charCodeAt(0));
-        return N.Bitmap(new Blob([bytes], { type: 'image/jpeg' })).then(bmp => {
+        const bytes = N.Uint8ArrayFrom(N.Atob(parsed.b64 || ''), c => c.charCodeAt(0));
+        return N.Bitmap(new N.Blob([bytes], { type: 'image/jpeg' })).then(bmp => {
           slideBitmap = bmp;
           slideNo = parsed.n || slideNo;
           slideLoadError = false;

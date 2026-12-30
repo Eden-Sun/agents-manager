@@ -515,3 +515,54 @@ func TestSlidesShareWithoutLabel(t *testing.T) {
 	}
 	waitFor(t, 20*time.Second, "video track after auto-press", func() bool { return videoTracks(t, r) >= 1 })
 }
+
+func TestSlidesLateAskKeepsFirstPage(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; document.getElementById('sharelate').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "延遲分享")); !ok {
+		t.Fatalf("late share press: reason=%q", reason)
+	}
+	waitFor(t, 20*time.Second, "video track from late ask", func() bool { return videoTracks(t, r) >= 1 })
+	waitFor(t, 10*time.Second, "first page kept after late ask", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesMenuAskKeepsFirstPage(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; document.getElementById('sharemenu').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "選單分享")); !ok {
+		t.Fatalf("menu press: reason=%q", reason)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, "選單裡的分享")); !ok {
+		t.Fatalf("menu item press: reason=%q", reason)
+	}
+	waitFor(t, 20*time.Second, "video track from menu item", func() bool { return videoTracks(t, r) >= 1 })
+	waitFor(t, 10*time.Second, "first page kept after menu ask", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesStopFiresEnded(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("share: %q", reason)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	waitFor(t, 20*time.Second, "video track on the other page", func() bool { return videoTracks(t, r) >= 1 })
+	if out := slideCmd(t, s, "stop"); out != true {
+		t.Fatalf("stop: %v", out)
+	}
+	waitFor(t, 10*time.Second, "ended fired and sender removed", func() bool {
+		var done bool
+		return s.eval("window.__endedFired === true && !window.__shareSender", &done) == nil && done
+	})
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("second share after stop: %q", reason)
+	}
+	waitFor(t, 20*time.Second, "second video track after stop", func() bool { return videoTracks(t, r) >= 2 })
+}

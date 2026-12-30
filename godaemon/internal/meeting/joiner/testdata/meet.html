@@ -31,6 +31,9 @@
   <button type="button" id="recaria" aria-label="停止錄音" hidden>分享畫面</button>
   <button type="button" id="rectitle" aria-label="分享畫面" title="停止錄音" hidden>●</button>
   <button type="button" id="sharetitle" title="分享畫面" style="width:10px;height:10px" hidden></button>
+  <button type="button" id="sharelate" hidden>延遲分享</button>
+  <button type="button" id="sharemenu" hidden>選單分享</button>
+  <button type="button" id="sharemenuitem" hidden>選單裡的分享</button>
   <button type="button">靜音</button>
   <button type="button" id="leave" aria-label="離開"><svg width="10" height="10"></svg></button>
 </main>
@@ -46,6 +49,9 @@ if (mode === 'slides') {
   $('recaria').onclick = () => { window.__recPressed = 'aria' };
   $('rectitle').onclick = () => { window.__recPressed = 'title' };
   $('sharetitle').onclick = () => { window.__share().catch(() => {}) };
+  $('sharelate').onclick = () => { setTimeout(() => { window.__share().catch(() => {}) }, 1500) };
+  $('sharemenu').onclick = () => { $('sharemenuitem').hidden = false };
+  $('sharemenuitem').onclick = () => { window.__share().catch(() => {}) };
   window.__freshPc = async () => {
     try { pc && pc.close() } catch {}
     pc = new RTCPeerConnection();
@@ -60,6 +66,7 @@ if (mode === 'slides') {
     window.__shareStream = st;
     window.__shareTrack = st.getVideoTracks()[0];
     window.__shareSender = pc.addTrack(window.__shareTrack, st);
+    window.__shareTrack.addEventListener('ended', () => { window.__endedFired = true; if (window.__shareSender) { pc.removeTrack(window.__shareSender); window.__shareSender = null } });
     const o = await pc.createOffer(); await pc.setLocalDescription(o);
     post('send?to=other', { offer: { type: o.type, sdp: o.sdp } });
     return true;
