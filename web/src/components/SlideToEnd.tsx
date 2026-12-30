@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { suppressClicksBriefly } from '../lib/clickSuppress'
 import { useT } from '../lib/i18n'
 import { DESKTOP_POINTER_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 
@@ -18,15 +19,6 @@ type Track = {
   width: number
   height: number
   mode: 'drag' | 'hint' | 'return' | 'keyboard'
-}
-
-function suppressClicksBriefly() {
-  const block = (e: MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }
-  window.addEventListener('click', block, true)
-  setTimeout(() => window.removeEventListener('click', block, true), 500)
 }
 
 function suppressReleaseClick() {
