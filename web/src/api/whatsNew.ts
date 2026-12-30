@@ -2,7 +2,7 @@ import { rawTransport } from './index'
 import type { Lang } from '../lib/i18n'
 
 export type WhatsNewSource = 'summary' | 'fallback' | 'empty'
-export type WhatsNewRetryRefused = 'attempts_cap' | 'rate_limit' | 'disabled'
+export type WhatsNewRetryRefused = 'attempts_cap' | 'rate_limit' | 'busy' | 'disabled'
 
 export interface DeployWhatsNew {
   from: string
@@ -102,7 +102,7 @@ function mockData(mode: MockWhatsNewMode, lang: Lang): DeployWhatsNew {
 }
 
 function parseRetryRefused(v: unknown): WhatsNewRetryRefused | undefined {
-  return v === 'attempts_cap' || v === 'rate_limit' || v === 'disabled' ? v : undefined
+  return v === 'attempts_cap' || v === 'rate_limit' || v === 'busy' || v === 'disabled' ? v : undefined
 }
 
 function toWhatsNew(raw: unknown): DeployWhatsNew | null {
