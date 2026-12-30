@@ -3,6 +3,7 @@ package voicecall
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 )
 
@@ -171,8 +172,12 @@ func (c *Call) logConnect() {
 		c.timing.logTimer.Stop()
 		c.timing.logTimer = nil
 	}
+	var cue []any
+	if n := len(c.gate.frames); n > 0 {
+		cue = []any{"cue_frames", n, "cue_proven", c.gate.proven, "cue_overlap", c.gate.overlap}
+	}
 	c.mu.Unlock()
 	if result != "" {
-		slog.Info("voice call connect", append([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs()...)...)
+		slog.Info("voice call connect", slices.Concat([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs(), cue)...)
 	}
 }

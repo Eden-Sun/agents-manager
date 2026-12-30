@@ -107,6 +107,7 @@ func (r *Recorder) Ended(callID string, at time.Time) {
 	s.mu.Lock()
 	end := stamp(at)
 	s.rec.EndedAt, s.until, s.unsaved = &end, at, true
+	s.markCuesLocked()
 	if s.speakers != nil {
 		s.speakers.CloseAll(at)
 		s.rec.markSpeakers(s.speakers)
@@ -139,7 +140,7 @@ func (r *Recorder) Cued(callID string, from, to time.Time, userAt func() time.Ti
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cues = append(s.cues, span{from: from, to: to, userAt: userAt})
-	s.unsaved = s.rec.markCues(s.cues) || s.unsaved
+	s.markCuesLocked()
 }
 
 func (r *Recorder) SpeakerStart(callID, name string, at time.Time) {
@@ -254,10 +255,12 @@ func (s *session) follow(ctx context.Context) {
 				idle = 0
 			}
 			if idle >= idleReads || !s.r.Now().Before(giveUp) {
+				s.markCues()
 				s.settle(ctx)
 				return
 			}
 		}
+		s.markCues()
 		if !s.save(ctx) {
 			return
 		}
@@ -276,6 +279,16 @@ func (s *session) follow(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+func (s *session) markCues() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.markCuesLocked()
+}
+
+func (s *session) markCuesLocked() {
+	s.unsaved = s.rec.markCues(s.cues, s.r.Now(), !s.until.IsZero()) || s.unsaved
 }
 
 func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
@@ -305,7 +318,6 @@ func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
 	defer s.mu.Unlock()
 	added := s.rec.add(lines, s.until, got.Skew)
 	introsChanged := s.rec.markIntros(s.intros)
-	introsChanged = s.rec.markCues(s.cues) || introsChanged
 	speakersChanged := s.rec.markSpeakers(s.speakers)
 	if introsChanged || speakersChanged || added {
 		s.unsaved = true

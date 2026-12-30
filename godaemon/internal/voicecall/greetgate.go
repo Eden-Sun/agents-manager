@@ -38,6 +38,7 @@ type greetGate struct {
 	loud      [2]time.Time
 	before    time.Time
 	after     time.Time
+	overlap   int
 }
 
 func (g *greetGate) load(frames [][]byte) { g.frames = frames }
@@ -63,6 +64,9 @@ func (g *greetGate) heard(frame []byte, now time.Time) {
 		g.before = now
 	case greetPlaying:
 		g.ambiguous = true
+		if g.next >= len(g.frames) {
+			g.overlap++
+		}
 	case greetFinished:
 		if g.after.IsZero() {
 			g.after = now
@@ -96,6 +100,7 @@ func (g *greetGate) mix(user []byte, now time.Time) ([]byte, bool) {
 	gain := cueGain
 	if now.Before(g.duckUntil) || framePeak(user) >= userMaybePeak {
 		g.ambiguous, gain = true, cueDuck
+		g.overlap++
 	}
 	return mixCue(user, cue, gain), true
 }

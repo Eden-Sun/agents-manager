@@ -3,9 +3,12 @@ package voicecall
 import (
 	"context"
 	"encoding/binary"
+	"log/slog"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -609,5 +612,72 @@ func TestSoundJustBeforeTheCueCountsForItsLine(t *testing.T) {
 	<-talk.cued
 	if at := talk.userAt(); at.Before(before) || at.After(before.Add(frameTime)) {
 		t.Fatal(at)
+	}
+}
+
+type logBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) line() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, line := range strings.Split(l.b.String(), "\n") {
+		if strings.Contains(line, "voice call connect") && strings.Contains(line, "cue_frames=20 ") {
+			return line
+		}
+	}
+	return ""
+}
+
+func TestTheConnectLineSaysWhyACueWasNotClean(t *testing.T) {
+	for name, c := range map[string]struct {
+		deaf  bool
+		sound int
+		want  *regexp.Regexp
+	}{
+		"clean":      {want: regexp.MustCompile(`cue_frames=20 cue_proven=20 cue_overlap=0\b`)},
+		"overlapped": {sound: userMaybePeak, want: regexp.MustCompile(`cue_frames=20 cue_proven=20 cue_overlap=[1-9]`)},
+		"not proven": {deaf: true, want: regexp.MustCompile(`cue_frames=20 cue_proven=0 cue_overlap=0\b`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logged := &logBuffer{}
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+			defer slog.SetDefault(old)
+			s, a, _ := greeter(newBots(), 20)
+			call, l := dial(t, s)
+			waitState(t, l, func(v View) bool { return v.State == StateListening })
+			a.dev.mu.Lock()
+			a.dev.deafMic = c.deaf
+			a.dev.mu.Unlock()
+			if c.sound != 0 {
+				waitCue(t, a.dev)
+				say(call, l, c.sound)
+			}
+			for end := time.Now().Add(3 * time.Second); cues(a.dev) < 20; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("the cue did not finish")
+				}
+			}
+			time.Sleep(5 * frameTime)
+			call.End(EndHangup, "")
+			<-call.done
+			for end := time.Now().Add(3 * time.Second); logged.line() == ""; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("no connect line")
+				}
+			}
+			if got := logged.line(); !c.want.MatchString(got) {
+				t.Fatal(got)
+			}
+		})
 	}
 }
