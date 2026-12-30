@@ -80,6 +80,7 @@ type fake struct {
 	changes          chan PageState
 	leaves, bad      atomic.Int32
 	gates            [2]bool
+	slideCmds        []string
 	alone            time.Time
 	reading, setting atomic.Pointer[func()]
 	closings         atomic.Uint64
@@ -130,6 +131,10 @@ func (f *fake) SetGates(_ context.Context, l, s bool, seen uint64) error {
 	}
 	f.gates = [2]bool{l, s}
 	return nil
+}
+func (f *fake) Slides(_ context.Context, cmd string) (any, error) {
+	f.slideCmds = append(f.slideCmds, cmd)
+	return true, nil
 }
 func (f *fake) Participants() <-chan PageState { return f.changes }
 func (f *fake) State() PageState {

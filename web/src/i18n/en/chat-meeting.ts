@@ -1,7 +1,16 @@
 import type { Dict } from '../../lib/i18n/types'
 
 const dict: Dict = {
+  '投影片試驗': 'Slide trial',
+  '開始分享試驗投影片': 'Start sharing trial slides',
+  '上一頁': 'Previous page',
+  '下一頁': 'Next page',
+  '停止分享': 'Stop sharing',
+  '尚未分享': 'Not sharing yet',
+  '第 {n} 頁': 'Page {n}',
+  '投影片試驗操作失敗': 'Slide trial action failed',
   '沒有權限執行這項會議操作。': 'You do not have permission for this meeting action.',
+  '找不到這項會議操作。': 'This meeting action was not found.',
   'Bot 在 90 秒後仍忙碌，無法接通語音。': 'The bot was still working after 90 seconds. Audio could not connect.',
   '尚未核准或未到加入時間。': 'Not approved or not yet due.',
   '自動加入': 'Auto-join',

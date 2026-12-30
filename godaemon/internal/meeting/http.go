@@ -114,6 +114,23 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		v, err = s.Gates(Press{b.MeetingID, b.Gate, *b.Listen, *b.Speak})
+	case "POST /api/meeting/slides":
+		if !s.cfg.SlideTrial {
+			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+			return
+		}
+		var body struct {
+			Command string `json:"command"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		result, slideErr := s.Slides(r.Context(), body.Command)
+		if slideErr != nil {
+			err = slideErr
+			break
+		}
+		respond(w, http.StatusOK, map[string]any{"result": result})
 	case "POST /api/meeting/leave":
 		v, err = s.Leave()
 	default:

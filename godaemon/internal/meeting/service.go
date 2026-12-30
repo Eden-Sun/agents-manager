@@ -62,6 +62,7 @@ type Meeting struct {
 	JoinedAt     *time.Time `json:"joined_at"`
 	AloneUntil   *time.Time `json:"alone_until"`
 	Reconnecting bool       `json:"reconnecting"`
+	SlideTrial   bool       `json:"slide_trial,omitempty"`
 	Error        *Problem   `json:"error,omitempty"`
 }
 
@@ -70,20 +71,21 @@ type MeetingSlots interface {
 }
 
 type Config struct {
-	Working  func(context.Context, string) bool
-	Notify   func(string, string)
-	Notices  Notices
-	Name     func() (name string, sounds []string)
-	Style    func() string
-	Role     func(id string) (name, style string, sounds []string, ok bool)
-	Phone    Phone
-	Joiner   Joiner
-	Calls    MeetingSlots
-	Dir      string
-	Entry    func(context.Context, string) bool
-	Lead     func(context.Context, string) bool
-	Eligible func(context.Context, string) bool
-	Emit     func(context.Context, string, any) error
+	Working    func(context.Context, string) bool
+	Notify     func(string, string)
+	Notices    Notices
+	Name       func() (name string, sounds []string)
+	Style      func() string
+	Role       func(id string) (name, style string, sounds []string, ok bool)
+	Phone      Phone
+	Joiner     Joiner
+	Calls      MeetingSlots
+	Dir        string
+	Entry      func(context.Context, string) bool
+	Lead       func(context.Context, string) bool
+	Eligible   func(context.Context, string) bool
+	Emit       func(context.Context, string, any) error
+	SlideTrial bool
 }
 
 type Service struct {
@@ -215,7 +217,7 @@ func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
 func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
-	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name, SlideTrial: s.cfg.SlideTrial}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.current = r
 	return r
 }
@@ -422,6 +424,24 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	}
 	r.cancel()
 	s.publish(r)
+}
+
+func (s *Service) Slides(ctx context.Context, cmd string) (any, error) {
+	if !s.cfg.SlideTrial {
+		return nil, ErrInvalid
+	}
+	switch cmd {
+	case "arm", "next", "previous", "stop", "share", "buttons", "state":
+	default:
+		return nil, ErrInvalid
+	}
+	s.mu.Lock()
+	r := s.current
+	s.mu.Unlock()
+	if r == nil || r.view.State == Ended || r.view.State == Failed {
+		return nil, ErrState
+	}
+	return s.cfg.Joiner.Slides(ctx, cmd)
 }
 
 func (s *Service) Leave() (Meeting, error) {

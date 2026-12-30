@@ -4,6 +4,7 @@
   "consent": "我同意本通話錄音並產生逐句稿",
   "join": "加入",
   "leave": "離開",
+  "share": "",
   "count": "成員（(\\d+) ?人）",
   "recording": "錄音|錄影|录音|录像|record",
   "language": "zh-TW",

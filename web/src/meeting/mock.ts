@@ -12,6 +12,7 @@ type MeetingListener = (frame: { type: 'meeting'; data: Meeting } | { type: 'mee
 const listeners = new Set<MeetingListener>()
 let current: Meeting | null = null
 let captions: MeetingCaption[] = []
+const slideMock = { armed: false, sharing: false, slide: 1 }
 const timers = new Set<ReturnType<typeof setTimeout>>()
 
 function clearTimers(): void {
@@ -41,6 +42,9 @@ export function resetMockMeeting(): void {
   clearTimers()
   current = null
   captions = []
+  slideMock.armed = false
+  slideMock.sharing = false
+  slideMock.slide = 1
 }
 
 export function pushMockMeetingState(m: Meeting | null, nextCaptions?: MeetingCaption[]): void {
@@ -107,5 +111,36 @@ export const mockMeetingClient: MeetingApiClient = {
 
   async captions(after) {
     return captions.filter((c) => c.seq > after)
+  },
+  async slides(command) {
+    if (!current?.slide_trial) {
+      throw new ApiError(404, { error: 'not_found' }, '404')
+    }
+    switch (command) {
+      case 'arm':
+        slideMock.armed = true
+        return true
+      case 'share':
+        if (!slideMock.armed) return false
+        slideMock.armed = false
+        slideMock.sharing = true
+        return true
+      case 'next':
+        if (slideMock.slide < 2) slideMock.slide++
+        return true
+      case 'previous':
+        if (slideMock.slide > 1) slideMock.slide--
+        return true
+      case 'stop':
+        slideMock.armed = false
+        slideMock.sharing = false
+        return true
+      case 'state':
+        return { sharing: slideMock.sharing, slide: slideMock.slide }
+      case 'buttons':
+        return ['分享畫面']
+      default:
+        return false
+    }
   },
 }

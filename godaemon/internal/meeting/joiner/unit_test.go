@@ -58,8 +58,11 @@ func TestTheProfileCannotNameARecordingControl(t *testing.T) {
 }
 
 func TestThereIsOneWayToClickAndNoRawInput(t *testing.T) {
-	if n := strings.Count(pageJS, ".click("); n != 1 {
-		t.Errorf("%d clicks in the page script, want the one behind the fixed list", n)
+	if n := strings.Count(pageJS, ".click("); n != 2 {
+		t.Errorf("%d clicks in the page script, want the fixed-list one plus the slide-trial share press", n)
+	}
+	if !strings.Contains(pageJS, "if (cmd === 'share')") {
+		t.Error("the second click is not the slide-trial share press")
 	}
 	if !strings.Contains(pageJS, "['consent', 'join', 'leave'].includes(what)") {
 		t.Error("the fixed list of clicks changed")

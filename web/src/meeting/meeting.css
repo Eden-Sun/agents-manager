@@ -358,6 +358,16 @@
   gap: 6px;
 }
 
+.mtg-slide-trial {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.mtg-slide-state {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
 .mtg-speak-opt {
   flex: 1 1 0;
   min-width: 0;

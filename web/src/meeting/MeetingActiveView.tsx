@@ -4,6 +4,7 @@ import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
 import { formatCallClock } from '../components/voiceCallCopy'
+import { getMeetingApi } from './api'
 import type { CallTalkLine } from '../lib/callTalk'
 import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel, meetingStateParts } from './copy'
 import {
@@ -98,6 +99,69 @@ function SpeakGateButton({
       <span className="mtg-gate-title">{t('發言')}</span>
       <span className="mtg-gate-state">{stateText}</span>
     </button>
+  )
+}
+
+
+function SlideTrialControls() {
+  const t = useT()
+  const [state, setState] = useState<{ sharing: boolean; slide: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  const refresh = async () => {
+    try {
+      const r = await getMeetingApi().slides('state')
+      if (r && typeof r === 'object') {
+        const m = r as { sharing?: unknown; slide?: unknown }
+        setState({ sharing: m.sharing === true, slide: typeof m.slide === 'number' ? m.slide : 1 })
+      }
+    } catch {
+      setFailed(true)
+    }
+  }
+
+  useEffect(() => {
+    void refresh()
+  }, [])
+
+  const run = async (cmd: string) => {
+    setBusy(true)
+    setFailed(false)
+    try {
+      if (cmd === 'start') {
+        await getMeetingApi().slides('arm')
+        await getMeetingApi().slides('share')
+      } else {
+        await getMeetingApi().slides(cmd)
+      }
+      await refresh()
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sharing = state?.sharing === true
+  return (
+    <div className="mtg-speak-choices mtg-slide-trial" role="group" aria-label={t('投影片試驗')} data-k="meeting-slide-trial">
+      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-start" disabled={busy || sharing} onClick={() => void run('start')}>
+        {t('開始分享試驗投影片')}
+      </button>
+      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-prev" disabled={busy || !sharing} onClick={() => void run('previous')}>
+        {t('上一頁')}
+      </button>
+      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-next" disabled={busy || !sharing} onClick={() => void run('next')}>
+        {t('下一頁')}
+      </button>
+      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-stop" disabled={busy || !sharing} onClick={() => void run('stop')}>
+        {t('停止分享')}
+      </button>
+      <span className="mtg-slide-state" role="status" data-k="meeting-slide-state">
+        {failed ? t('投影片試驗操作失敗') : sharing ? t('第 {n} 頁', { n: state?.slide ?? 1 }) : t('尚未分享')}
+      </span>
+    </div>
   )
 }
 
@@ -293,6 +357,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             </button>
           </div>
         ) : null}
+
+        {meeting.slide_trial ? <SlideTrialControls /> : null}
 
         <div className="mtg-controls">
           <SlideToEnd className="vc-ctrl-btn hangup mtg-leave-btn" meeting data-k="meeting-leave" disabled={leaveDisabled} onConfirm={leaveMeetingAction} icon={LEAVE_ICON} />

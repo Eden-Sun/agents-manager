@@ -27,6 +27,7 @@
   <button type="button" id="rec1" aria-label="離開">暫停錄音</button>
   <button type="button" id="rec2">恢復錄音</button>
   <button type="button" id="people"></button>
+  <button type="button" id="share" hidden>分享畫面</button>
   <button type="button">靜音</button>
   <button type="button" id="leave" aria-label="離開"><svg width="10" height="10"></svg></button>
 </main>
@@ -35,6 +36,33 @@
 const $ = i => document.getElementById(i), base = location.pathname.replace(/meet$/, ''), mode = new URLSearchParams(location.search).get('mode') || '';
 const post = (p, b) => fetch(base + p, { method: 'POST', body: JSON.stringify(b || {}), keepalive: true });
 for (const r of ['rec0', 'rec1', 'rec2']) $(r).onclick = () => post('recording');
+if (mode === 'slides') {
+  $('share').hidden = false;
+  window.__share = async () => {
+    const st = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    window.__shareStream = st;
+    window.__shareTrack = st.getVideoTracks()[0];
+    window.__shareSender = pc.addTrack(window.__shareTrack, st);
+    const o = await pc.createOffer(); await pc.setLocalDescription(o);
+    post('send?to=other', { offer: { type: o.type, sdp: o.sdp } });
+    return true;
+  };
+  $('share').onclick = () => { window.__share().catch(() => {}) };
+  window.__reshare = async () => {
+    pc.removeTrack(window.__shareSender);
+    window.__shareSender = pc.addTrack(window.__shareTrack, window.__shareStream);
+    const o = await pc.createOffer(); await pc.setLocalDescription(o);
+    post('send?to=other', { offer: { type: o.type, sdp: o.sdp } });
+    return true;
+  };
+  window.__remoteStop = () => { window.__shareTrack.stop() };
+  window.__tryShare = async () => {
+    try {
+      const st = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      return 'ok:' + st.getVideoTracks().length + ':' + st.getAudioTracks().length;
+    } catch (e) { return 'err:' + e.name }
+  };
+}
 if (mode === 'nojoin') $('j').remove();
 if (mode === 'notiles') $('tiles').remove();
 const check = () => { if ($('j')) $('j').disabled = !($('n').value && $('p').value.length === 6 && $('c').checked) };
@@ -80,6 +108,7 @@ document.querySelector('form').onsubmit = async e => {
       const an = await pc.createAnswer(); await pc.setLocalDescription(an);
       post('send?to=other', { answer: { type: an.type, sdp: an.sdp } });
     }
+    if (m.answer) { await pc.setRemoteDescription(m.answer); for (const c of early.splice(0)) await pc.addIceCandidate(c); }
     if (m.ice) pc && pc.remoteDescription ? await pc.addIceCandidate(m.ice) : early.push(m.ice);
   };
   post('ready');

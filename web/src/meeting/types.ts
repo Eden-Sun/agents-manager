@@ -33,6 +33,7 @@ export interface Meeting {
   title?: string
   met?: boolean
   reconnecting?: boolean
+  slide_trial?: boolean
   joined_at: string | null
   alone_until: string | null
   error?: MeetingError | null
@@ -79,6 +80,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined
   const met = typeof raw.met === 'boolean' ? raw.met : undefined
   const reconnecting = raw.reconnecting === true
+  const slideTrial = raw.slide_trial === true
   const joinedAt = typeof raw.joined_at === 'string' && raw.joined_at ? raw.joined_at : null
   const aloneUntil = typeof raw.alone_until === 'string' && raw.alone_until ? raw.alone_until : null
   const endReason =
@@ -109,6 +111,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     ...(title !== undefined ? { title } : {}),
     ...(met !== undefined ? { met } : {}),
     ...(reconnecting ? { reconnecting: true } : {}),
+    ...(slideTrial ? { slide_trial: true } : {}),
     joined_at: joinedAt,
     alone_until: aloneUntil,
     ...(error !== undefined ? { error } : {}),

@@ -116,6 +116,7 @@ function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClien
     setGates: async () => null,
     leave: async () => null,
     captions: async () => [],
+    slides: async () => null,
     ...overrides,
   }
 }
@@ -1573,4 +1574,46 @@ test('the join sheet shows the conflict hint and the replacement notice', async 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-replaced-notice"]')?.textContent?.includes('已改由此 Bot 自動加入，並取消 Lead 的設定'))
+})
+
+test('slide trial buttons appear only when the meeting carries slide_trial', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const calls: string[] = []
+  setMeetingApiForTest(makeFakeApi({
+    slides: async (cmd) => {
+      calls.push(cmd)
+      return cmd === 'state' ? { sharing: false, slide: 1 } : true
+    },
+  }))
+  await mount(<MeetingOverlay />)
+  const base: Meeting = {
+    id: 'm-slides',
+    bot_id: 'b1',
+    state: 'in_meeting',
+    ready: true,
+    participants: 2,
+    listen: false,
+    speak: 'off',
+    joined_at: new Date().toISOString(),
+    alone_until: null,
+    met: true,
+  }
+  const show = async (m: Meeting) => {
+    await act(async () => {
+      handleMeetingFrame({ type: 'meeting', data: m })
+      useMeetingStore.setState({ sheetOpen: true })
+    })
+    await settle()
+  }
+  const trial = () => document.querySelector('[data-k="meeting-slide-trial"]')
+
+  await show(base)
+  assert.equal(trial(), null)
+
+  await show({ ...base, slide_trial: true })
+  assert.ok(trial())
+  assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('尚未分享'))
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-start"]')!)
+  await settle()
+  assert.deepEqual(calls, ['state', 'arm', 'share', 'state'])
 })

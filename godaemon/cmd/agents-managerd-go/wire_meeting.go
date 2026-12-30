@@ -64,7 +64,7 @@ func (m *meetings) open(ctx context.Context) {
 	j, err := joiner.New(joiner.Config{Dir: filepath.Join(m.dir, "browser"), Name: func() string {
 		name, _ := m.name()
 		return name
-	}})
+	}, SlideTrial: m.slideTrial()})
 	if err == nil {
 		m.svc, err = meeting.New(ctx, m.config(loggedJoiner{j}))
 	}
@@ -84,7 +84,7 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
-		Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
+		Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m}, SlideTrial: m.slideTrial(),
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
@@ -243,6 +243,14 @@ func (m *meetings) name() (string, []string) {
 		return config.MeetingNameDefault, nil
 	}
 	return cfg.Meeting.Name, cfg.Meeting.NameSounds
+}
+
+func (m *meetings) slideTrial() bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return false
+	}
+	return cfg.Meeting.SlideTrial
 }
 
 func (m *meetings) style() string {

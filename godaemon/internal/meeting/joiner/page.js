@@ -132,7 +132,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   };
   const dropped = () => pcs.some(c => c.amUp && c.connectionState !== 'connected');
   const quit = () => { gates(0, 0); return press('leave') };
-  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()) };
+  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (p.slideTrial) stopSlides() };
 
   const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
   const spkOn = new Set(), spkPend = new Map(), spkAt = new Map();
@@ -232,7 +232,78 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     }).observe(document, { subtree: true, childList: true, attributeFilter: ['class'] });
   }
 
-  Object.defineProperty(window, '__am', { value: Object.freeze({
+  let slides = null;
+  if (p.slideTrial) {
+    const slideCanvas = document.createElement('canvas');
+    slideCanvas.width = 1280;
+    slideCanvas.height = 720;
+    const sg = slideCanvas.getContext('2d');
+    let slideNo = 1, slideFrames = 0, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
+    const drawSlide = () => {
+      sg.fillStyle = slideNo === 1 ? '#1d4ed8' : '#b45309';
+      sg.fillRect(0, 0, 1280, 720);
+      sg.fillStyle = '#ffffff';
+      sg.font = '700 420px sans-serif';
+      sg.textAlign = 'center';
+      sg.textBaseline = 'middle';
+      sg.fillText(String(slideNo), 640, 340);
+      slideFrames++;
+      sg.font = '28px sans-serif';
+      sg.fillText('frame ' + slideFrames, 640, 672);
+    };
+    drawSlide();
+    const stopSlides = () => {
+      if (slideTimer) { clearInterval(slideTimer); slideTimer = null }
+      if (slideTrack) { const t = slideTrack; slideTrack = null; try { t.stop() } catch {} }
+      slideStream = null;
+      sg.clearRect(0, 0, 1280, 720);
+      slideCanvas.remove();
+    };
+    media.getDisplayMedia = async () => {
+      if (expired || !armedUntil || performance.now() > armedUntil) return denied();
+      armedUntil = 0;
+      if (slideStream && slideTrack && slideTrack.readyState === 'ended') stopSlides();
+      if (!slideStream) {
+        if (!slideCanvas.isConnected) {
+          slideCanvas.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none';
+          document.body.appendChild(slideCanvas);
+        }
+        drawSlide();
+        slideStream = slideCanvas.captureStream(5);
+        slideTrack = slideStream.getVideoTracks()[0];
+        try { slideTrack.contentHint = 'detail' } catch {}
+        const freshTrack = slideTrack;
+        slideTrack.addEventListener('ended', () => { if (slideTrack === freshTrack) stopSlides(); });
+        slideTimer = setInterval(() => {
+          if (slideTrack && slideTrack.readyState === 'ended') { stopSlides(); return }
+          drawSlide();
+        }, 200);
+      }
+      return slideStream;
+    };
+    const shareLabels = () => buttons()
+      .map(e => norm(e.getAttribute('aria-label') || e.textContent || e.title || ''))
+      .filter(l => /share|screen|present|slides?|簡報|分享|螢幕|畫面/i.test(l) && !recording.test(l));
+    slides = (cmd, token) => {
+      if (token !== p.slideToken || expired) return false;
+      if (cmd === 'arm') { armedUntil = performance.now() + 30000; return true }
+      if (cmd === 'stop') { armedUntil = 0; stopSlides(); return true }
+      if (cmd === 'next') { if (slideNo < 2) slideNo++; drawSlide(); return true }
+      if (cmd === 'previous') { if (slideNo > 1) slideNo--; drawSlide(); return true }
+      if (cmd === 'share') {
+        if (!p.share) return false;
+        const e = only(button(p.share));
+        if (!e || e.disabled || e.getAttribute('aria-disabled') === 'true') return false;
+        e.click();
+        return true;
+      }
+      if (cmd === 'buttons') return shareLabels();
+      if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended', slide: slideNo };
+      return false;
+    };
+  }
+
+  const api = {
     gates, press, ticked, quit, drop,
     push: (e, b) => {
       if (!speak || e !== speak || !play) return;
@@ -253,5 +324,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const j = find.join(), n = check();
       return { people: n, met, alone: alone === null ? -1 : Math.max(0, Math.ceil(alone - performance.now())), linked: linked(), dropped: dropped(), asked, expired, form: !!find.password() && !!j && !j.disabled };
     }
-  }) });
+  };
+  if (slides) api.slides = slides;
+  Object.defineProperty(window, '__am', { value: Object.freeze(api) });
 })

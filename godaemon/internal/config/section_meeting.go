@@ -27,6 +27,7 @@ type MeetingCfg struct {
 	Name       string           `toml:"name,omitempty"`
 	NameSounds []string         `toml:"name_sounds,omitempty"`
 	Project    string           `toml:"project,omitempty"`
+	SlideTrial bool             `toml:"slide_trial,omitempty"`
 	Roles      []MeetingRoleCfg `toml:"roles,omitempty"`
 }
 

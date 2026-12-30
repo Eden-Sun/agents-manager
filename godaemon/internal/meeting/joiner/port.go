@@ -36,6 +36,17 @@ func (j *Joiner) SetGates(ctx context.Context, listen, speak bool, seen uint64) 
 	return s.SetGates(ctx, listen, speak, seen)
 }
 
+func (j *Joiner) Slides(ctx context.Context, cmd string) (any, error) {
+	if !j.cfg.SlideTrial {
+		return nil, ErrEnded
+	}
+	s := j.current()
+	if s == nil {
+		return nil, ErrEnded
+	}
+	return s.Slides(ctx, cmd)
+}
+
 func (j *Joiner) Participants() <-chan State {
 	s := j.current()
 	if s == nil {
