@@ -435,14 +435,6 @@ func TestWorkModeAdvisorOverThresholdCompactsAtSecondSlot(t *testing.T) {
 	e.quota.usedUp = false
 	e.wantStep(bot, run, plus(116), StepWarmCompact)
 
-	e2 := newEnv(t)
-	bot2, run2 := e2.advisor("c", "codex")
-	e2.rollout(run2, 200_000)
-	e2.workMode(1)
-	e2.wantRound(bot2, run2, 58, 0)
-	e2.kept(bot2, "k1", plus(58), "completed")
-	e2.wantStep(bot2, run2, plus(116), StepWarmCompact)
-
 	e3 := newEnv(t)
 	bot3, run3 := e3.advisor("p", "claude")
 	run3 = e3.status(run3, `{"context_window":{"total_input_tokens":100000,"context_window_size":200000,"used_percentage":50}}`)
@@ -455,36 +447,152 @@ func TestWorkModeAdvisorOverThresholdCompactsAtSecondSlot(t *testing.T) {
 	e3.wantStep(bot3, run3, plus(116), StepWarmCompact)
 }
 
-func TestWorkModeAfterCompactKeepsWarmingWithoutSecondCompact(t *testing.T) {
-	e := newEnv(t)
-	bot, run := e.advisor("a", "claude")
-	run = e.status(run, tokens(500_000))
+func (e *env) codexAdvisor(tokens int) (db.Bot, db.Run) {
+	e.t.Helper()
+	bot, run := e.advisor("c", "codex")
+	e.rollout(run, tokens)
 	e.workMode(1)
-	e.wantRound(bot, run, 58, 0)
-	e.kept(bot, "k1", plus(58), "completed")
-	e.wantStep(bot, run, plus(116), StepWarmCompact)
-	e.compactTurn(bot, "c1", "completed", plus(116), plus(116))
-	e.systemNote(bot, WarmCompactNote(116), plus(116))
-	e.wantNone(bot, run, plus(117))
-	e.wantNone(bot, run, plus(173))
-	e.wantStep(bot, run, plus(174), StepKeepWarm)
-	e.kept(bot, "k2", plus(174), "completed")
-	e.wantStep(bot, run, plus(232), StepKeepWarm)
+	return bot, run
 }
 
-func TestWorkModeWarmCompactEchoDoesNotRecompact(t *testing.T) {
-	e := newEnv(t)
+func (e *env) claudeAdvisor(n int) (db.Bot, db.Run) {
+	e.t.Helper()
 	bot, run := e.advisor("a", "claude")
-	run = e.status(run, tokens(500_000))
+	run = e.status(run, tokens(n))
 	e.workMode(1)
+	return bot, run
+}
+
+func (e *env) realTurn(bot db.Bot, id string, at time.Time) {
+	e.t.Helper()
+	e.turn(bot, id, "", "completed", isoAt(at), isoAt(at))
+	e.exec("UPDATE turns SET prompt_text = 'go on' WHERE id = ?", id)
+}
+
+func (e *env) compacted(bot db.Bot, minute int) {
+	e.t.Helper()
+	e.compactTurn(bot, "compact", "completed", plus(minute), plus(minute))
+	note := WarmCompactNote(int64(minute))
+	if bot.Kind == "codex" {
+		note = IdleCompactNote(int64(minute))
+	}
+	e.systemNote(bot, note, plus(minute))
+}
+
+func TestWorkModeCodexSlotCompactsFrom250kAndPingsBelow(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.codexAdvisor(249_999)
+	e.wantNone(bot, run, plus(57))
+	e.wantRound(bot, run, 58, 0)
+
+	e = newEnv(t)
+	bot, run = e.codexAdvisor(250_000)
+	e.wantNone(bot, run, plus(55))
+	e.wantStep(bot, run, plus(56), StepWarmCompact)
+	e.wantStep(bot, run, plus(57), StepWarmCompact)
+	e.wantStep(bot, run, plus(59), StepWarmCompact)
+
+	e = newEnv(t)
+	bot, run = e.codexAdvisor(100_000)
 	e.wantRound(bot, run, 58, 0)
 	e.kept(bot, "k1", plus(58), "completed")
+	e.rollout(run, 250_000)
+	e.wantNone(bot, run, plus(113))
+	e.wantStep(bot, run, plus(115), StepWarmCompact)
+}
+
+func TestWorkModeCodexHardLineCompactsAtOnceWhileIdleAndWarm(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.codexAdvisor(269_999)
+	e.wantNone(bot, run, plus(5))
+
+	e = newEnv(t)
+	bot, run = e.codexAdvisor(270_000)
+	e.wantStep(bot, run, plus(5), StepWarmCompact)
+	e.quota.usedUp = true
+	e.wantNone(bot, run, plus(5))
+}
+
+func TestWorkModeCodexNeverCompactsABusyColdOrUnmeasuredBot(t *testing.T) {
+	cases := map[string]func(e *env, bot db.Bot, run *db.Run) int{
+		"in flight": func(e *env, bot db.Bot, _ *db.Run) int {
+			e.turn(bot, "busy", "", "in_flight", isoAt(plus(4)), "")
+			return 5
+		},
+		"queued": func(e *env, bot db.Bot, _ *db.Run) int {
+			e.turn(bot, "queued", "", "queued", isoAt(plus(4)), "")
+			return 5
+		},
+		"working": func(_ *env, _ db.Bot, run *db.Run) int {
+			run.AgentStatus = "working"
+			return 5
+		},
+		"cold": func(*env, db.Bot, *db.Run) int { return 60 },
+	}
+	for name, change := range cases {
+		for _, size := range []int{250_000, 270_000} {
+			e := newEnv(t)
+			bot, run := e.codexAdvisor(size)
+			minute := change(e, bot, &run)
+			if p := e.plan(bot, run, plus(minute)); p != nil && p.Step != StepWait {
+				t.Fatal(name, size, p)
+			}
+		}
+	}
+	e := newEnv(t)
+	bot, run := e.advisor("c", "codex")
+	e.workMode(1)
+	e.wantNone(bot, run, plus(5))
+	e.wantRound(bot, run, 58, 0)
+}
+
+func TestWorkModeSendsNothingAfterACompactionUntilARealCall(t *testing.T) {
+	for _, kind := range []string{"claude", "codex"} {
+		for _, at := range []int{57, 115} {
+			e := newEnv(t)
+			var bot db.Bot
+			var run db.Run
+			if kind == "codex" {
+				bot, run = e.codexAdvisor(300_000)
+			} else {
+				bot, run = e.claudeAdvisor(500_000)
+			}
+			if at == 115 {
+				e.kept(bot, "k1", plus(58), "completed")
+			}
+			e.compacted(bot, at)
+			for _, later := range []int{1, 58, 59, 116, 180} {
+				e.wantNone(bot, run, plus(at+later))
+			}
+			e.realTurn(bot, "again", plus(at+200))
+			if kind == "codex" {
+				e.rollout(run, 100_000)
+			}
+			e.wantNone(bot, run, plus(at+257))
+			if p := e.wantStep(bot, run, plus(at+258), StepKeepWarm); p.Round != 0 {
+				t.Fatal(kind, at, p)
+			}
+		}
+	}
+}
+
+func TestWorkModeRealCallRightAfterACompactionResumes(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.claudeAdvisor(500_000)
+	e.kept(bot, "k1", plus(58), "completed")
 	e.wantStep(bot, run, plus(116), StepWarmCompact)
-	e.compactTurn(bot, "c1", "completed", plus(116), plus(116))
-	e.systemNote(bot, WarmCompactNote(116), plus(116))
-	e.turn(bot, "again", "", "completed", isoAt(plus(120)), isoAt(plus(120)))
+	e.compacted(bot, 116)
+	e.wantNone(bot, run, plus(174))
+	e.realTurn(bot, "again", plus(120))
 	e.wantNone(bot, run, plus(177))
 	e.wantStep(bot, run, plus(178), StepKeepWarm)
+}
+
+func TestWorkModeClaudeAdvisorHasNoHardLine(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.claudeAdvisor(270_000)
+	e.wantNone(bot, run, plus(5))
+	e.wantRound(bot, run, 58, 0)
 }
 
 func TestWorkModeCycleRestartsAfterNewActivity(t *testing.T) {
