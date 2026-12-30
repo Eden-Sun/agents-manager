@@ -169,6 +169,8 @@ const dict: Dict = {
   '等你加入 · {clock}': 'Waiting for you · {clock}',
   '無法儲存，請再試一次': 'Could not save. Please try again.',
   '離開': 'Leave',
+  '離開會議': 'Leave meeting',
+  '讓 {name} 離開會議？': 'Let {name} leave the meeting?',
   '滑動離開': 'Slide to leave',
   '滑到底離開': 'Slide to leave →',
   '確定離開': 'Confirm leave',
