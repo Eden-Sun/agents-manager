@@ -63,6 +63,8 @@ if (mode === 'slides') {
     pc.ontrack = e => { $('a').srcObject = new MediaStream([e.track]) };
     const st = await navigator.mediaDevices.getUserMedia({ audio: true });
     pc.addTrack(st.getAudioTracks()[0], st);
+    const o = await pc.createOffer(); await pc.setLocalDescription(o);
+    post('send?to=other', { offer: { type: o.type, sdp: o.sdp } });
     return true;
   };
   window.__share = async () => {

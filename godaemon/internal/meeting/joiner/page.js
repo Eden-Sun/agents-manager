@@ -266,6 +266,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
       let lastPressAt = 0, grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
+      let pendingEnd = null;
       const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
       const markEnded = reason => { lastEnd = reason; endedSinceGrant = true };
       const errName = err => String(err && err.name ? err.name : 'Error').slice(0, 40);
@@ -308,7 +309,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         try {
           const stats = await a.pc.getStats();
           let frames = 0, bytes = 0, w = 0, h = 0;
-          stats.forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { frames = r.framesSent || 0; bytes = r.bytesSent || 0; w = r.frameWidth || 0; h = r.frameHeight || 0 } });
+          stats.forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { frames += r.framesSent || 0; bytes += r.bytesSent || 0; w = Math.max(w, r.frameWidth || 0); h = Math.max(h, r.frameHeight || 0) } });
           return { frames, bytes, w, h };
         } catch { return null }
       };
@@ -329,7 +330,12 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         writesFail = 0;
         lastWriteErr = '';
       };
+      const confirmLost = () => {
+        if (!pendingEnd || endedSinceGrant || attachedNow()) return;
+        if (lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) { const reason = pendingEnd; pendingEnd = null; markEnded(reason); slideEvent('lost', Object.assign({ reason }, termExtra())) }
+      };
       const computePhase = () => {
+        confirmLost();
         const a = senderOf();
         const attached = !!a && a.sender.track.readyState !== 'ended';
         if (attached) { lastAttachedAt = N.now(); seenAttached = true }
@@ -388,6 +394,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         slideTs = 0;
         wasAttached = false;
         seenAttached = false;
+        pendingEnd = null;
         endedSinceGrant = true;
         lastSentFrames = 0;
         lastSentBytes = 0;
@@ -420,10 +427,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             const aNow = senderOf();
             if (aNow && aNow.pc.connectionState !== lastConnState) { lastConnState = aNow.pc.connectionState; slideEvent('conn', { state: lastConnState, connections: connCount() }) }
             if (!cur && (wasAttached || seenAttached) && grantedAt && !endedSinceGrant) {
-              if (anyVideoSender()) { slideEvent('replaced', termExtra()); markEnded('replaced') }
-              else if ([...slideTracks].some(t => t.readyState !== 'ended')) { slideEvent('detached', termExtra()); markEnded('detached') }
+              if (anyVideoSender()) { if (pendingEnd !== 'replaced') { slideEvent('replaced', termExtra()); pendingEnd = 'replaced' } }
+              else if ([...slideTracks].some(t => t.readyState !== 'ended')) { if (pendingEnd !== 'detached') { slideEvent('detached', termExtra()); pendingEnd = 'detached' } }
             }
-            if (!wasAttached && cur) { lastEnd = null; endedSinceGrant = false; slideEvent('attached', { connections: connCount() }) }
+            if (!wasAttached && cur) { const reattached = pendingEnd !== null; pendingEnd = null; lastEnd = null; endedSinceGrant = false; slideEvent(reattached ? 'reattached' : 'attached', { connections: connCount() }) }
+            confirmLost();
             wasAttached = cur;
             if (cur) void sendStats();
             if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = ''; return }
@@ -446,8 +454,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       };
       const pressEl = e => {
         const nowMs = N.now();
-        const churned = pcs.some(pc => { try { return pc.signalingState === 'closed' } catch { return false } });
-        if (attachedNow() || (grantedAt && !endedSinceGrant && nowMs - grantedAt < 15000 && !churned)) return { ok: true, already: true, candidates: shareCandidates().length };
+        if (attachedNow() || (grantedAt && !endedSinceGrant && nowMs - grantedAt < 15000)) return { ok: true, already: true, candidates: shareCandidates().length };
         armedUntil = nowMs + 30000;
         lastPressAt = nowMs;
         grantedSincePress = false;
@@ -455,6 +462,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         return { ok: true, candidates: shareCandidates().length };
       };
       const sharePress = label => {
+        if (attachedNow() || (grantedAt && !endedSinceGrant && N.now() - grantedAt < 15000)) return { ok: true, already: true, candidates: 0 };
         const want = norm(label || '');
         const all = shareCandidates();
         if (!want) {

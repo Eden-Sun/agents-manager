@@ -375,6 +375,11 @@ func TestSlidesFreshPcReconnect(t *testing.T) {
 	if err := s.eval("__freshPc()", &fresh); err != nil || !fresh {
 		t.Fatalf("fresh pc: %v %v", fresh, err)
 	}
+	var ignored any
+	if err := s.eval("__shareTrack.stop(); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "loss confirmed", func() bool { return slideEnded(t, s) == "stopped_by_page" })
 	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
 		t.Fatalf("share on fresh pc: %q", reason)
 	}
@@ -935,4 +940,71 @@ func TestSlidesDetachReattachClearsEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 15*time.Second, "detached again", func() bool { return slideEnded(t, s) == "detached" })
+}
+
+func TestSlidesClosedProbeThenQuickSecondShare(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("const p = new RTCPeerConnection(); p.close(); document.getElementById('share').hidden = true; document.getElementById('sharetoggle').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "")); !ok {
+		t.Fatalf("first toggle share: reason=%q", reason)
+	}
+	slideShare(t, s, "")
+	var clicks int
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 1 {
+		t.Fatalf("a closed probe connection must not re-arm the toggle guard: clicks=%d", clicks)
+	}
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesDetachReattachWithinGraceSameShare(t *testing.T) {
+	r, s, events := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	var ignored any
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * time.Second)
+	var reshared bool
+	if err := s.eval("__reshare()", &reshared); err != nil || !reshared {
+		t.Fatalf("re-add track: %v %v", reshared, err)
+	}
+	awaitSharing(t, s, true)
+	got := drainSlideEvents(events, 500*time.Millisecond)
+	if hasSlideEvent(got, "lost") {
+		t.Fatalf("re-attach within grace must not log lost: %v", got)
+	}
+	if ended := slideEnded(t, s); ended != "" {
+		t.Fatalf("ended must stay empty within grace, got %q", ended)
+	}
+	out := slideShare(t, s, "")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("share press after in-grace re-attach must be already: %v", out)
+	}
+	waitFor(t, 20*time.Second, "blue continues", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesLabelTurnsToStopShareAlready(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	var ignored any
+	if err := s.eval("document.getElementById('share').textContent = '停止分享'; true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	out := slideShare(t, s, "")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("share while the label reads stop must answer already: %v", out)
+	}
+	if sharing, _ := slideState(t, s); !sharing {
+		t.Fatal("share must still be live")
+	}
 }
