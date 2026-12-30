@@ -32,25 +32,25 @@ func (e env) notesAre(want ...string) {
 func TestAClaudeNoteShowsBothSizesWhenThePostSizeIsKnown(t *testing.T) {
 	e := setup(t, turn("web", "'fix the bug'"))
 	e.record(`{"agm_compact":{"trigger":"manual","pre_tokens":321000,"post_tokens":98000}}`)
-	e.notesAre("手動 /compact · 已壓縮 32.1 萬 → 9.8 萬")
+	e.notesAre("手動 /compact · 已壓縮 321k → 98k")
 }
 
 func TestAClaudeNoteWaitsForThePostSizeThenStatuslineFillsItOnce(t *testing.T) {
 	e := setup(t, turn("web", "'fix the bug'"))
 	e.record(`{"agm_compact":{"trigger":"manual","pre_tokens":321000}}`)
-	e.notesAre("手動 /compact · 已壓縮 32.1 萬 →")
+	e.notesAre("手動 /compact · 已壓縮 321k →")
 	if err := e.SettleFromStatusline(ctx, "b", statusWith(321000), statusWith(321000)); err != nil {
 		t.Fatal(err)
 	}
-	e.notesAre("手動 /compact · 已壓縮 32.1 萬 →")
+	e.notesAre("手動 /compact · 已壓縮 321k →")
 	if err := e.SettleFromStatusline(ctx, "b", statusWith(321000), statusWith(98000)); err != nil {
 		t.Fatal(err)
 	}
-	e.notesAre("手動 /compact · 已壓縮 32.1 萬 → 9.8 萬")
+	e.notesAre("手動 /compact · 已壓縮 321k → 98k")
 	if err := e.SettleFromStatusline(ctx, "b", statusWith(98000), statusWith(50000)); err != nil {
 		t.Fatal(err)
 	}
-	e.notesAre("手動 /compact · 已壓縮 32.1 萬 → 9.8 萬")
+	e.notesAre("手動 /compact · 已壓縮 321k → 98k")
 }
 
 func TestAWarmNoteKeepsItsPrefixAndFillsFromThePostSize(t *testing.T) {
@@ -59,7 +59,7 @@ func TestAWarmNoteKeepsItsPrefixAndFillsFromThePostSize(t *testing.T) {
 	e.host.warm = &at
 	e.insertNote("w", compactnote.WithSize(db.WarmCompactNotePrefix+"cache 年齡已 45 分鐘，自動送出 /compact（熱壓）", 321000, 0))
 	e.record(`{"agm_compact":{"trigger":"manual","pre_tokens":321000,"post_tokens":98000}}`)
-	e.notesAre(db.WarmCompactNotePrefix + "cache 年齡已 45 分鐘，自動送出 /compact（熱壓） · 已壓縮 32.1 萬 → 9.8 萬")
+	e.notesAre(db.WarmCompactNotePrefix + "cache 年齡已 45 分鐘，自動送出 /compact（熱壓） · 已壓縮 321k → 98k")
 	var matched int
 	if err := e.raw.QueryRow("SELECT COUNT(*) FROM messages WHERE role = 'system' AND " + db.WarmCompactNoteSQL("content")).Scan(&matched); err != nil || matched != 1 {
 		t.Fatal(matched, err)
@@ -69,18 +69,18 @@ func TestAWarmNoteKeepsItsPrefixAndFillsFromThePostSize(t *testing.T) {
 func TestACodexScreenNoteShowsTheBeforeSizeThenFillsItOnce(t *testing.T) {
 	e := setup(t, "")
 	note, ok, err := e.CodexScreenNote(ctx, "b", "c", "3s", 321000)
-	if err != nil || !ok || note != "Codex 已壓縮 · 3s · 32.1 萬 →" {
+	if err != nil || !ok || note != "Codex 已壓縮 · 3s · 321k →" {
 		t.Fatal(note, ok, err)
 	}
 	e.insertNote("codex", note)
 	if err := e.SettleAfter(ctx, "b", 98000, 0); err != nil {
 		t.Fatal(err)
 	}
-	e.notesAre("Codex 已壓縮 · 3s · 32.1 萬 → 9.8 萬")
+	e.notesAre("Codex 已壓縮 · 3s · 321k → 98k")
 	if err := e.SettleAfter(ctx, "b", 50000, 0); err != nil {
 		t.Fatal(err)
 	}
-	e.notesAre("Codex 已壓縮 · 3s · 32.1 萬 → 9.8 萬")
+	e.notesAre("Codex 已壓縮 · 3s · 321k → 98k")
 }
 
 func TestASettleOnlyTouchesCompactionNotes(t *testing.T) {

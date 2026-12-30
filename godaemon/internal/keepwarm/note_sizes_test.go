@@ -22,7 +22,7 @@ VALUES (?, ?, 'warm_compact', ?, 'done', 110, ?, ?, 0)`, bot.ID, minAgo(115), ru
 
 func TestAWarmNoteWithASizeKeepsTheWarmPrefix(t *testing.T) {
 	note := compactnote.WithSize(WarmCompactNote(110), 321000, 0)
-	if !strings.HasPrefix(note, db.WarmCompactNotePrefix) || !strings.HasSuffix(note, " · 已壓縮 32.1 萬 →") {
+	if !strings.HasPrefix(note, db.WarmCompactNotePrefix) || !strings.HasSuffix(note, " · 已壓縮 321k →") {
 		t.Fatal(note)
 	}
 }

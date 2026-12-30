@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { ApiError } from '../api/types'
-import { compactHintOf, compactHintThreshold, compactLimitOf, readCompactHintDismissed, tokenAmountLabel, usedTokensOf, writeCompactHintDismissed } from '../lib/compactHint'
+import { compactHintOf, compactHintThreshold, compactLimitOf, readCompactHintDismissed, usedTokensOf, writeCompactHintDismissed } from '../lib/compactHint'
 import { compactRefusal } from '../lib/compactRefusal'
-import { useLang, useT } from '../lib/i18n'
+import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import './compactHint.css'
+import { tokenCountLabel } from '../lib/contextSize'
 
 const SENDING_MAX_MS = 30_000
 
 export function CompactHint({ botId }: { botId: string }) {
   const t = useT()
-  const lang = useLang()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const run = useStore((s) => s.runs[botId] ?? null)
   const notify = useStore((s) => s.notify)
@@ -71,8 +71,8 @@ export function CompactHint({ botId }: { botId: string }) {
     writeCompactHintDismissed(botId, true)
     setDismissed(true)
   }
-  const used = tokenAmountLabel(hint.usedTokens, lang)
-  const limit = hint.limitTokens !== null ? tokenAmountLabel(hint.limitTokens, lang) : null
+  const used = tokenCountLabel(hint.usedTokens)
+  const limit = hint.limitTokens !== null ? tokenCountLabel(hint.limitTokens) : null
   const text =
     hint.limitKind === 'window' && limit !== null
       ? t('context 已 {used}（context 上限 {limit}），建議壓縮', { used, limit })

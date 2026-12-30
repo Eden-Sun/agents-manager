@@ -14,10 +14,10 @@ func Tokens(n int64) string {
 		return ""
 	case n < 1000:
 		return strconv.FormatInt(n, 10)
-	case n < 9950:
-		return fmt.Sprintf("%.1fk", float64(n)/1000)
+	case n < 999_500:
+		return fmt.Sprintf("%dk", (n+500)/1000)
 	}
-	return fmt.Sprintf("%.1f 萬", float64(n)/10000)
+	return fmt.Sprintf("%.1fM", float64((n+50_000)/100_000)/10)
 }
 
 func Range(before, after int64) string {

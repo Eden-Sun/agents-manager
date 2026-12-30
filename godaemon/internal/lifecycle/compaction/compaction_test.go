@@ -99,7 +99,7 @@ func (e env) want(status string, notes []string, events ...string) {
 }
 
 const auto = `{"agm_compact":{"trigger":"auto","pre_tokens":286047,"post_tokens":11362}}`
-const autoNote = "Claude 自動壓縮（context 快滿） · 已壓縮 28.6 萬 → 1.1 萬"
+const autoNote = "Claude 自動壓縮（context 快滿） · 已壓縮 286k → 11k"
 
 func TestAnEmptyExternalTurnIsClosedWithTheNoteAndAReplayAddsNothing(t *testing.T) {
 	e := setup(t, turn("external", "NULL"))

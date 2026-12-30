@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AUTO_COMPACT_LIMIT_TOKENS, autoCompactLimit, COMPACT_HINT_TOKENS, compactHintOf, compactHintThreshold, type CompactHintInput, tokenAmountLabel, usedTokensOf } from './compactHint'
+import { AUTO_COMPACT_LIMIT_TOKENS, autoCompactLimit, COMPACT_HINT_TOKENS, compactHintOf, compactHintThreshold, type CompactHintInput, usedTokensOf } from './compactHint'
+import { tokenCountLabel } from './contextSize'
 
 const on: CompactHintInput = {
   primary: true,
@@ -36,7 +37,7 @@ test('codex and agy keep the flat 300k threshold', () => {
   assert.equal(compactHintOf({ ...on, kind: 'codex', windowTokens: 1_000_000, usedTokens: 299_999 }), null)
 })
 
-test('claude uses the statusLine-derived auto-compact point when there is one, and 400K otherwise', () => {
+test('claude uses the statusLine-derived auto-compact point when there is one, and 400k otherwise', () => {
   assert.deepEqual(compactHintOf({ ...on, usedTokens: 430_877, derivedLimitTokens: 512_000 }), { usedTokens: 430_877, limitTokens: 512_000, limitKind: 'auto' })
   assert.equal(compactHintOf({ ...on, usedTokens: 430_876, derivedLimitTokens: 512_000 }), null)
   assert.deepEqual(compactHintOf({ ...on, usedTokens: 332_000, derivedLimitTokens: null }), { usedTokens: 332_000, limitTokens: 400_000, limitKind: 'auto' })
@@ -76,9 +77,9 @@ test('used tokens prefer the run prompt-cache reading and fall back to the statu
 })
 
 test('amounts always read in k across all languages', () => {
-  assert.equal(tokenAmountLabel(400_000, 'zh-TW'), '400k')
-  assert.equal(tokenAmountLabel(512_000, 'zh-TW'), '512k')
-  assert.equal(tokenAmountLabel(310_000, 'en'), '310k')
-  assert.equal(tokenAmountLabel(512_000, 'en'), '512k')
-  assert.equal(tokenAmountLabel(1_000_000, 'en'), '1000k')
+  assert.equal(tokenCountLabel(400_000), '400k')
+  assert.equal(tokenCountLabel(512_000), '512k')
+  assert.equal(tokenCountLabel(310_000), '310k')
+  assert.equal(tokenCountLabel(512_000), '512k')
+  assert.equal(tokenCountLabel(1_000_000), '1.0M')
 })

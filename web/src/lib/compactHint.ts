@@ -1,6 +1,5 @@
 import type { AgentStatus, BotKind, PromptCacheInfo, StatusInfo } from '../api/types'
 import { isClaudeHarness } from '../api/types'
-import type { Lang } from './i18n/types'
 import { claudePctIsLegacy } from './claudeContext'
 
 export const COMPACT_HINT_TOKENS = 300_000
@@ -75,10 +74,6 @@ export function compactHintOf(input: CompactHintInput): CompactHint | null {
   const limit = compactLimitOf(input.kind, input.windowTokens, input.derivedLimitTokens)
   if (input.usedTokens < compactHintThreshold(input.kind, limit.limitTokens)) return null
   return { usedTokens: input.usedTokens, ...limit }
-}
-
-export function tokenAmountLabel(tokens: number, _lang?: Lang): string {
-  return `${Math.round(tokens / 1000)}k`
 }
 
 export function readCompactHintDismissed(botId: string): boolean {

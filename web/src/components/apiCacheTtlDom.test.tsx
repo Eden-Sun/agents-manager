@@ -45,7 +45,7 @@ test('冷了：提示下一則約重寫多少 token 與約多少錢（5 分鐘�
   await withLast(async () => {
     await mount(<ComposerCostHint botId="a1" />)
     await settle(50)
-    assert.equal(warn(), '快取已冷：下一則約重寫 100K token（約 $0.50）')
+    assert.equal(warn(), '快取已冷：下一則約重寫 100k token（約 $0.50）')
     assert.equal(document.querySelectorAll('.composer-cost button').length, 0)
   })
 })
@@ -55,7 +55,7 @@ test('1 小時 TTL 用 1 小時寫入價、fast 2 倍；70 分鐘前才算冷', 
   await withLast(async () => {
     await mount(<ComposerCostHint botId="a1" />)
     await settle(50)
-    assert.equal(warn(), '快取已冷：下一則約重寫 100K token（約 $3.20）')
+    assert.equal(warn(), '快取已冷：下一則約重寫 100k token（約 $3.20）')
   })
 })
 
@@ -64,7 +64,7 @@ test('快取快過期也提示（不再附手動壓縮按鈕）；還熱、或�
   await withLast(async () => {
     await mount(<ComposerCostHint botId="a1" />)
     await settle(50)
-    assert.match(warn() ?? '', /^快取快過期，繼續工作就送出／可先壓縮：下一則約重寫 100K token/)
+    assert.match(warn() ?? '', /^快取快過期，繼續工作就送出／可先壓縮：下一則約重寫 100k token/)
     assert.equal(document.querySelector('.composer-cost .compact-btn'), null, '不提供手動壓縮按鈕')
     await unmountAll()
     seed({ ttl: 300, last: minAgo(1) })
@@ -81,7 +81,7 @@ test('快取快過期也提示（不再附手動壓縮按鈕）；還熱、或�
 
 test('apiColdWarning：不認得的模型只講 token 數；不知道重寫量講整段 context', () => {
   const cold = { state: 'cold' as const, mins: null, working: false, approx: false, rewriteTokens: 45_000 }
-  assert.equal(apiColdWarning(cold, 'claude-x', 300, false), '快取已冷：下一則約重寫 45K token')
+  assert.equal(apiColdWarning(cold, 'claude-x', 300, false), '快取已冷：下一則約重寫 45k token')
   assert.equal(apiColdWarning({ ...cold, rewriteTokens: null }, 'claude-opus-5-5', 300, false), '快取已冷：下一則會重寫整段 context')
   assert.equal(apiColdWarning(null, 'claude-opus-5-5', 300, false), null)
 })

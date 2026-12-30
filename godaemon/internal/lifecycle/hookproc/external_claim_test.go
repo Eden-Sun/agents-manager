@@ -1691,7 +1691,7 @@ func TestACompactSessionStartNotesTheCompactionAndClosesTheEmptyTurn(t *testing.
 	if e.status("ext") != "completed" {
 		t.Fatal("the empty external turn closes", e.status("ext"))
 	}
-	if got := e.one("SELECT group_concat(content, '|') FROM (SELECT content FROM messages WHERE turn_id='ext' AND role='system' ORDER BY rowid)"); got != "Claude 閒置壓縮 · 已壓縮 28.6 萬 → 1.1 萬" {
+	if got := e.one("SELECT group_concat(content, '|') FROM (SELECT content FROM messages WHERE turn_id='ext' AND role='system' ORDER BY rowid)"); got != "Claude 閒置壓縮 · 已壓縮 286k → 11k" {
 		t.Fatal("one compaction note, idempotent", got)
 	}
 	e.sql("UPDATE messages SET created_at='2026-01-01T00:00:00.000Z' WHERE conversation_id='cc'")

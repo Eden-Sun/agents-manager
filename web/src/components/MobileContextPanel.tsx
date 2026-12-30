@@ -13,7 +13,7 @@ export function MobileContextPanel({ botId, projectId, status, reading, issues, 
   botId: string
   projectId: string
   status: StatusInfo | null
-  reading: { pct: number | null; detail: string | null; title?: string; unknown: boolean }
+  reading: { pct: number | null; text: string | null; title?: string; unknown: boolean }
   issues: ReactNode
   anchor: RefObject<HTMLButtonElement | null>
   onClose: () => void
@@ -61,11 +61,10 @@ export function MobileContextPanel({ botId, projectId, status, reading, issues, 
   const cache = cacheView(cacheInput)
   const cacheMinutes = cache?.mins ?? (cache?.state === 'hot' ? cacheView({ ...cacheInput, working: false })?.mins : null)
   const percentage = reading.unknown ? null : reading.pct
-  const detail = reading.unknown ? null : reading.detail
   return createPortal(
     <div className="mobile-context-panel" role="dialog" aria-label={t('Context 與專案')} tabIndex={-1} ref={panel}>
       <div className="mobile-context-reading" title={reading.unknown ? undefined : reading.title}>
-        {detail ? detail.replace('/', ' / ') : '—'}{percentage !== null ? ` · ${Math.round(percentage)}%` : ''}
+        {reading.unknown ? '—' : (reading.text ?? '—')}
       </div>
       <progress aria-label={t('Context 已用比例')} max={100} value={percentage === null ? 0 : Math.min(100, Math.max(0, percentage))} aria-valuetext={percentage === null ? '—' : `${Math.round(percentage)}%`} />
       <div className={`mobile-context-cache${cache?.state === 'api' ? ' cache-api' : ''}`}>{cache ? cache.state === 'api' ? t('永快取') : cache.state === 'cold' ? t('已冷') : cacheMinutes != null ? t('熱 · 剩 {n} 分', { n: cacheMinutes }) : t('熱') : '—'}</div>
