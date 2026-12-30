@@ -252,16 +252,23 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	}
 	if bot.Kind == muse.Kind && d.PlanFor != nil {
 		if plan, ok := d.PlanFor(host, bot.Kind, bot.Identity); ok {
-			if strings.TrimSpace(trimmedOpt(bot.Model)) != "" {
-				if !muse.PlanAllowsModel(plan, trimmedOpt(bot.Model)) {
-					return nil, errors.New(muse.PlanBlockedMessage(plan, trimmedOpt(bot.Model)))
-				}
-			} else if muse.RestrictedPlan(plan) && d.CachedModels != nil {
+			configured := trimmedOpt(bot.Model)
+			overrides := muse.ModelArgsValues(botArgs(bot))
+			if msg := muse.ArgsOverrideRefusal(plan, configured, botArgs(bot)); msg != "" {
+				return nil, errors.New(msg)
+			}
+			effective := configured
+			if effective == "" && len(overrides) > 0 {
+				effective = overrides[0]
+			}
+			cachedDefault := ""
+			if effective == "" && d.CachedModels != nil {
 				if list, found := d.CachedModels(host, bot.Kind, bot.Identity); found {
-					if def := muse.DefaultModelOf(list); def != "" && !muse.PlanAllowsModel(plan, def) {
-						return nil, errors.New(muse.PlanBlockedDefaultMessage(plan, def))
-					}
+					cachedDefault = muse.DefaultModelOf(list)
 				}
+			}
+			if msg := muse.PlanStartRefusal(plan, true, effective, cachedDefault); msg != "" {
+				return nil, errors.New(msg)
 			}
 		}
 	}

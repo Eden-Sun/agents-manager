@@ -388,3 +388,20 @@ func TestAWatchForRunningIsForgottenOnceItEnds(t *testing.T) {
 		t.Fatal("a finished watch must not stay in the list")
 	}
 }
+
+func TestRestartRefusesBeforeStoppingWhenMuseModelPlanBlocked(t *testing.T) {
+	e := newEnv(t, "")
+	e.svc.d.PlanFor = func(host, kind string, identity *string) (string, bool) {
+		return "Muse Code Everyday Usage", true
+	}
+	bot, run := e.botWithRun("user", "muse", "idle")
+	e.exec("UPDATE bots SET model='muse-wonder-1.0' WHERE id=?", bot.ID)
+	_, err := e.svc.RestartBot(context.Background(), bot.ID, ports.StartOpts{}, nil)
+	if lcKind(err) != ports.LcBad || !strings.Contains(err.Error(), "muse-wonder-1.0") || !strings.Contains(err.Error(), "muse-ember-1.1") {
+		t.Fatalf("plan-blocked restart must refuse naming plan, model and the usable one: %v", err)
+	}
+	if got := e.runState(run); got != "running" {
+		t.Fatalf("preflight refusal must leave the run untouched: %s", got)
+	}
+	noInterrupt(t, e)
+}

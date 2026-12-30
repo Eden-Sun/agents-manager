@@ -73,6 +73,14 @@ func (s *Service) StartLaunchArgs(ctx context.Context, deps LaunchArgsDeps, list
 	args = append(args, identityArgs...)
 	args = append(args, botArgs(bot)...)
 	args = append(args, overlay.Args...)
+	if mc, ok := deps.(interface {
+		MuseArgsRefusal(bot db.Bot, host string, extraArgs []string) string
+	}); ok {
+		extra := append(append(append([]string{}, identityArgs...), botArgs(bot)...), overlay.Args...)
+		if msg := mc.MuseArgsRefusal(modelBot, host, extra); msg != "" {
+			return nil, "", up(errors.New(msg))
+		}
+	}
 	return args, overlay.PolicyRev, nil
 }
 

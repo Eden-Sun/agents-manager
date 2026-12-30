@@ -1037,3 +1037,26 @@ func TestSpawnBeginNoModelUsesInheritedIdentityModelList(t *testing.T) {
 		t.Fatalf("no-model child must be checked against the inherited identity cached default: %v", r)
 	}
 }
+
+func TestSpawnBeginUsesRunningIdentityForPlanCheck(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1', identity='mu-restricted' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"mu-restricted": "Muse Code Everyday Usage"}}
+	f.exec("UPDATE runs SET runtime_identity='mu-free' WHERE id=?", f.run)
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("running on the unrestricted identity must be allowed even though the configured identity is restricted: %v", r)
+	}
+	f.exec("UPDATE bots SET identity='mu-free' WHERE id=?", f.parent)
+	f.exec("UPDATE runs SET runtime_identity='mu-restricted' WHERE id=?", f.run)
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("running on the restricted identity must be refused even though the configured identity is unrestricted: %v", r)
+	}
+	f.exec("UPDATE runs SET runtime_identity=NULL WHERE id=?", f.run)
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("an unrecorded running identity falls back to the configured identity: %v", r)
+	}
+}

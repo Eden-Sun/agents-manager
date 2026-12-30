@@ -63,6 +63,9 @@ type Deps struct {
 
 	ScreenProvesIdle func(ctx context.Context, run db.Run) bool
 
+	PlanFor      func(host, kind string, identity *string) (string, bool)
+	CachedModels func(host, kind string, identity *string) (any, bool)
+
 	Jobs        BackgroundJobs
 	Intents     RestartIntents
 	Holds       RestartHolds
