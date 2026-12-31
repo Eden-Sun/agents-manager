@@ -32,6 +32,22 @@ export interface MeetingStoreState {
   busy: boolean
   repeating: boolean
   statusError: MeetingStoreError | null
+  slideTabs?: Record<string, SlideTab>
+}
+
+export interface SlideTab {
+  deck: number
+  notMine: boolean
+}
+
+export const CLEAN_SLIDE_TAB: SlideTab = { deck: 0, notMine: false }
+
+export function slideTab(meetingId: string): SlideTab {
+  return useMeetingStore.getState().slideTabs?.[meetingId] ?? CLEAN_SLIDE_TAB
+}
+
+export function setSlideTab(meetingId: string, tab: SlideTab): void {
+  useMeetingStore.setState((s) => ({ slideTabs: { ...s.slideTabs, [meetingId]: tab } }))
 }
 
 const INITIAL: MeetingStoreState = {
@@ -204,7 +220,7 @@ export function minimizeMeetingSheet(): void {
   if (isMeetingLive(cur.meeting?.state)) {
     useMeetingStore.setState({ sheetOpen: false, inJoinForm: false })
   } else {
-    useMeetingStore.setState({ ...INITIAL })
+    useMeetingStore.setState({ ...INITIAL, slideTabs: {} })
   }
 }
 
@@ -292,7 +308,7 @@ export async function leaveMeetingAction(): Promise<boolean> {
   useMeetingStore.setState({ busy: true, statusError: null })
   try {
     await getMeetingApi().leave()
-    useMeetingStore.setState({ ...INITIAL })
+    useMeetingStore.setState({ ...INITIAL, slideTabs: {} })
     return true
   } catch (e) {
     useMeetingStore.setState({ busy: false, statusError: errorOf(e, 'meeting_state') })
@@ -301,5 +317,5 @@ export async function leaveMeetingAction(): Promise<boolean> {
 }
 
 export function resetMeetingStoreForTest(): void {
-  useMeetingStore.setState({ ...INITIAL })
+  useMeetingStore.setState({ ...INITIAL, slideTabs: {} })
 }

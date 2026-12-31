@@ -260,10 +260,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         clearTimeout: window.clearTimeout.bind(window),
         MutationObserver: window.MutationObserver,
         Promise: window.Promise,
+        SenderStats: window.RTCRtpSender && window.RTCRtpSender.prototype.getStats,
       };
       let slideCanvas = null, sg = null;
       let slideNo = 1, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
-      let slideWriter = null, slideTs = 0;
+      let slideWriter = null, slideTs = 0, blanking = false, pageSeq = 0, held = false, turnBase = -1, turnSent = false, running = null;
       let slideBitmap = null, slideLoadError = false;
       const slideTracks = new N.Set();
       const pumpBusy = new N.WeakSet();
@@ -452,11 +453,37 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         const a = senderOf();
         if (!a) return null;
         try {
-          const stats = await a.pc.getStats();
+          const stats = await N.SenderStats.call(a.sender);
           let frames = 0, bytes = 0, w = 0, h = 0;
           stats.forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { frames += r.framesSent || 0; bytes += r.bytesSent || 0; w = Math.max(w, r.frameWidth || 0); h = Math.max(h, r.frameHeight || 0) } });
           return { frames, bytes, w, h };
         } catch { return null }
+      };
+      const ourFrames = async () => { const st = await collectStats(); return st ? st.frames : -1 };
+      const within = (promise, end) => N.Promise.race([promise, new N.Promise(done => N.setTimeout(() => done(null), Math.max(0, end - N.now())))]);
+      const writePage = async budget => {
+        const gen = pageSeq, deadline = N.now() + Math.max(0, Math.min(budget, 1100));
+        turnBase = -1;
+        turnSent = false;
+        const measured = await within(ourFrames(), Math.min(deadline, N.now() + 150));
+        const base = measured === null ? -1 : measured;
+        const writer = slideWriter;
+        if (!writer) return { written: false, frames: -1 };
+        while (pumpBusy.has(writer)) {
+          if (N.now() >= deadline) return { written: false, frames: -1 };
+          await within(running, deadline);
+        }
+        if (gen !== pageSeq || held || blanking || writer !== slideWriter) return { written: false, frames: -1 };
+        if (await within(writeFrame(writer), deadline) !== true || gen !== pageSeq) return { written: false, frames: -1 };
+        if (base < 0) return { written: true, frames: -1 };
+        const look = N.now() + 250;
+        while (N.now() < look) {
+          await new N.Promise(done => N.setTimeout(done, 50));
+          const now = await within(ourFrames(), look);
+          if (now !== null && now > base) return { written: true, frames: now - base };
+        }
+        turnBase = base;
+        return { written: true, frames: 0 };
       };
       const noteStats = (st, nowMs) => { if (st && st.frames > lastSentFrames) lastRiseAt = nowMs };
       const sendStats = async () => {
@@ -516,19 +543,44 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           sg.drawImage(slideBitmap, Math.round((1280 - dw) / 2), Math.round((720 - dh) / 2), dw, dh);
         }
       };
-      const pumpFrame = async () => {
-        if (!slideWriter || pumpBusy.has(slideWriter) || !slideCanvas) return;
-        const writer = slideWriter;
+      const writeFrame = writer => {
         pumpBusy.add(writer);
-        const vf = new N.VFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
-        slideTs += 200000;
+        return running = (async () => {
+          let vf = null;
+          try {
+            vf = new N.VFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
+            slideTs += 200000;
+            await writer.write(vf);
+            writesOk++;
+            return true;
+          } catch (err) { writesFail++; lastWriteErr = errName(err); return false } finally {
+            if (vf) vf.close();
+            pumpBusy.delete(writer);
+          }
+        })();
+      };
+      const pumpFrame = async () => {
+        if (held || blanking || !slideWriter || pumpBusy.has(slideWriter) || !slideCanvas) return;
+        await writeFrame(slideWriter);
+      };
+      const writeBlank = () => new N.Promise(done => {
         try {
-          await writer.write(vf);
-          writesOk++;
-        } catch (err) { writesFail++; lastWriteErr = errName(err) } finally {
-          vf.close();
-          pumpBusy.delete(writer);
-        }
+          const writer = slideWriter;
+          if (!writer || !sg) { done(); return }
+          blanking = true;
+          N.setTimeout(done, 300);
+          sg.fillStyle = '#000000';
+          sg.fillRect(0, 0, 1280, 720);
+          const vf = new N.VFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
+          slideTs += 200000;
+          const close = () => { try { vf.close() } catch {} };
+          writer.write(vf).then(() => { close(); N.setTimeout(done, 150) }, () => { close(); done() });
+        } catch { done() }
+      });
+      const stopByUser = () => {
+        stopCause = 'user';
+        try { slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides() } finally { stopCause = ''; blanking = false }
+        return true;
       };
       stopSlides = () => {
         if (slideTimer) { N.clearInterval(slideTimer); slideTimer = null }
@@ -538,6 +590,9 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         slideTrack = null;
         slideStream = null;
         slideTs = 0;
+        held = false;
+        turnBase = -1;
+        turnSent = false;
         wasAttached = false;
         seenAttached = false;
         pendingEnd = null;
@@ -610,7 +665,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             wasAttached = cur;
             if (cur) void sendStats();
             if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = ''; return }
-            drawSlide();
+            if (!blanking) drawSlide();
             void pumpFrame();
           }, 200);
         }
@@ -669,7 +724,9 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       };
       return (cmd, token, label) => {
         if (token !== p.slidesToken || expired) return false;
-        if (cmd === 'stop') { armedUntil = 0; stopCause = 'user'; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stopCause = ''; return true }
+        if (cmd === 'stop') { armedUntil = 0; return writeBlank().then(stopByUser) }
+        if (cmd === 'written') return writePage(Number(label) || 0);
+        if (cmd === 'invalidate') { pageSeq++; held = true; return true }
         if (cmd === 'share') return sharePress(label);
         if (cmd === 'buttons') return [];
         if (cmd === 'page') {
@@ -677,15 +734,18 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           try { parsed = N.ParseJSON(label || ''); } catch { return false }
           if (!parsed || !N.Bitmap) return false;
           const bytes = N.Uint8ArrayFrom(N.Atob(parsed.b64 || ''), c => c.charCodeAt(0));
+          const seq = ++pageSeq;
           return N.Bitmap(new N.Blob([bytes], { type: 'image/jpeg' })).then(bmp => {
+            if (seq !== pageSeq) return false;
             slideBitmap = bmp;
             slideNo = parsed.n || slideNo;
             slideLoadError = false;
+            held = false;
             drawSlide();
             return true;
           }).catch(() => { slideLoadError = true; return false });
         }
-        if (cmd === 'state') return (async () => { noteStats(await collectStats(), N.now()); const phase = computePhase(); return { sharing: phase === 'sharing' || phase === 'unknown', phase, slide: slideNo, error: slideLoadError, ended: lastEnd } })();
+        if (cmd === 'state') return (async () => { const st = await collectStats(); noteStats(st, N.now()); if (turnBase >= 0 && st && st.frames > turnBase) turnSent = true; const phase = computePhase(); return { sharing: phase === 'sharing' || phase === 'unknown', phase, slide: slideNo, error: slideLoadError, ended: lastEnd, turn_sent: turnSent } })();
         return false;
       };
     })();

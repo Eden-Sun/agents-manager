@@ -351,7 +351,7 @@ func TestSlidesSecondMeetingGetsItsOwnEvents(t *testing.T) {
 		t.Fatal("second meeting reused the first meeting id")
 	}
 	s.SlidesEvent(`{"code":"attached","connections":1}`)
-	waitForSlideLog(t, out, "meeting="+second.ID)
+	waitForSlideLog(t, out, "meeting="+second.ID+" attempt=0 event=attached")
 	if _, err := s.Leave(); err != nil {
 		t.Fatal(err)
 	}

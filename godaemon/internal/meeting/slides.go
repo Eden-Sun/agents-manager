@@ -9,6 +9,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,9 @@ const (
 type slidePages struct {
 	mu             sync.Mutex
 	deck           int
+	shownDeck      int
+	closed         bool
+	screenUnknown  bool
 	pending        [][]byte
 	pendingBytes   int
 	shown          [][]byte
@@ -122,6 +126,30 @@ func (p *slidePages) finish(deck int) (int, error) {
 	return len(p.shown), nil
 }
 
+func (p *slidePages) markShown() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shownDeck = p.deck
+}
+
+func (p *slidePages) setScreenUnknown(v bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.screenUnknown = v
+}
+
+func (p *slidePages) screenIsUnknown() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.screenUnknown
+}
+
+func (p *slidePages) staleDeck(deck int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return deck > 0 && deck != p.shownDeck
+}
+
 func (p *slidePages) snapshot() ([][]byte, int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -188,6 +216,8 @@ func (p *slidePages) clear() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.deck = 0
+	p.shownDeck = 0
+	p.screenUnknown = false
 	p.pending = nil
 	p.pendingBytes = 0
 	p.shown = nil
@@ -214,19 +244,15 @@ func (s *Service) startSlidesQueue(r *session) {
 
 func (s *Service) pumpSlidesEvents(q *slideEventQueue, r *session) {
 	defer gosafe.Recover("meeting slides events")
-	var done <-chan struct{}
-	if r.ctx != nil {
-		done = r.ctx.Done()
-	}
 	for {
 		select {
 		case payload := <-q.ch:
-			s.handleSlidesEventSafely(r, payload, false)
-		case <-done:
+			s.handleSlidesEventSafely(r, payload)
+		case <-r.done:
 			for {
 				select {
 				case payload := <-q.ch:
-					s.handleSlidesEventSafely(r, payload, true)
+					s.handleSlidesEventSafely(r, payload)
 				default:
 					return
 				}
@@ -235,9 +261,9 @@ func (s *Service) pumpSlidesEvents(q *slideEventQueue, r *session) {
 	}
 }
 
-func (s *Service) handleSlidesEventSafely(r *session, payload string, drain bool) {
+func (s *Service) handleSlidesEventSafely(r *session, payload string) {
 	defer gosafe.Recover("meeting slides events")
-	s.handleSlidesEventMode(r, payload, drain)
+	s.handleSlidesEventMode(r, payload, true)
 }
 
 func (s *Service) slidesSession(forState bool) (*session, error) {
@@ -459,8 +485,89 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 			return 0, ErrInvalid
 		}
 	}
+	r.slides.markShown()
+	if sharing {
+		r.slides.setScreenUnknown(false)
+	}
 	s.slideLog(r, "finish", "ok", nil, false, false)
 	return n, nil
+}
+
+type slideTurn struct {
+	requested int
+	load      string
+	frames    int
+	decodeMs  int64
+	restored  bool
+}
+
+func (t slideTurn) attrs(size int, ok bool) []any {
+	return []any{"bytes", size, "decode_ms", t.decodeMs, "ok", ok, "requested", t.requested, "load", t.load, "frames_after", t.frames, "restored", t.restored}
+}
+
+var (
+	errSlideUnconfirmed = errors.New("unconfirmed")
+	errSlideNotSharing  = errors.New("not_sharing")
+	errSlideLoad        = errors.New("load_failed")
+	errSlideWrite       = errors.New("write_failed")
+)
+
+const slideTurnBudget = 1500 * time.Millisecond
+
+func (s *Service) deliverSlide(ctx context.Context, r *session, jpeg []byte, turn *slideTurn) error {
+	sharing, phase, _, err := s.slideStateInfo(ctx, r.view.ID)
+	if err == ErrChanged {
+		return ErrChanged
+	}
+	if err != nil {
+		return errSlideUnconfirmed
+	}
+	if !sharing && phase != "starting" && phase != "sharing" && phase != "unknown" {
+		return errSlideNotSharing
+	}
+	started := time.Now()
+	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, turn.requested, jpeg)
+	turn.decodeMs = time.Since(started).Milliseconds()
+	turn.load = "ok"
+	if err = slidesJoinerErr(err); err != nil || !loaded {
+		turn.load = "failed"
+		if err == ErrChanged {
+			return ErrChanged
+		}
+		return errSlideLoad
+	}
+	frames, err := s.writeTurnFrame(ctx, r, slideTurnBudget-time.Since(started))
+	turn.frames = frames
+	return err
+}
+
+func (s *Service) writeTurnFrame(ctx context.Context, r *session, budget time.Duration) (int, error) {
+	if budget <= 0 {
+		return -1, errSlideWrite
+	}
+	out, err := s.cfg.Joiner.Slides(ctx, r.view.ID, "written", strconv.FormatInt(budget.Milliseconds(), 10))
+	if err = slidesJoinerErr(err); err == ErrChanged {
+		return -1, ErrChanged
+	}
+	m, _ := out.(map[string]any)
+	if written, _ := m["written"].(bool); err != nil || !written {
+		return -1, errSlideWrite
+	}
+	frames := -1
+	if n, ok := m["frames"].(float64); ok {
+		frames = int(max(-1, min(n, 1000000)))
+	}
+	return frames, nil
+}
+
+func (s *Service) restoreSlide(ctx context.Context, r *session, page int, jpeg []byte) bool {
+	_, _ = s.cfg.Joiner.Slides(ctx, r.view.ID, "invalidate", "")
+	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, page, jpeg)
+	if err != nil || !loaded {
+		return false
+	}
+	_, err = s.writeTurnFrame(ctx, r, slideTurnBudget)
+	return err == nil
 }
 
 func (s *Service) slideStateInfo(ctx context.Context, meetingID string) (bool, string, string, error) {
@@ -480,7 +587,7 @@ func (s *Service) slidesSharing(ctx context.Context, meetingID string) (bool, er
 	return sharing, err
 }
 
-func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingID string) (any, error) {
+func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingID string, deck ...int) (any, error) {
 	switch cmd {
 	case "share", "next", "previous":
 		unlock := s.lockSlides(false)
@@ -497,50 +604,51 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		return nil, err
 	}
 	pages := r.slides
+	if cmd != "stop" && cmd != "no_share" && len(deck) > 0 && pages.staleDeck(deck[0]) {
+		return nil, ErrDeckChanged
+	}
 	switch cmd {
 	case "next", "previous":
 		delta := 1
 		if cmd == "previous" {
 			delta = -1
 		}
-		current := pages.currentNow()
+		previous, current, _ := pages.page()
 		jpeg, cur, moved, terr := pages.turn(delta)
 		if terr != nil {
 			s.slideLog(r, cmd, slideErrResult(terr), nil, false, false)
 			return nil, terr
 		}
-		if moved {
-			sharingNow, phase, _, serr := s.slideStateInfo(ctx, r.view.ID)
-			if serr == ErrChanged {
-				pages.revert(current)
-				s.slideLog(r, cmd, "meeting_changed", nil, false, false)
+		if !moved {
+			s.slideLog(r, cmd, "edge", nil, false, false)
+			return true, nil
+		}
+		turn := slideTurn{requested: cur, load: "none", frames: -1}
+		if err := s.deliverSlide(ctx, r, jpeg, &turn); err != nil {
+			pages.revert(current)
+			result := err.Error()
+			if err == ErrChanged {
+				result = "meeting_changed"
+			} else if turn.load != "none" {
+				turn.restored = s.restoreSlide(ctx, r, current, previous)
+				if !turn.restored {
+					result = "restore_failed"
+					pages.setScreenUnknown(true)
+				}
+			}
+			s.slideLog(r, cmd, result, nil, false, false, "", turn.attrs(len(jpeg), false))
+			if err == ErrChanged {
 				return nil, ErrChanged
 			}
-			sendPic := serr == nil && (sharingNow || phase == "starting" || phase == "sharing" || phase == "unknown")
-			turnAttrs := []any{"bytes", len(jpeg), "decode_ms", int64(0), "ok", true}
-			if sendPic {
-				started := time.Now()
-				loaded, serr := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg)
-				serr = slidesJoinerErr(serr)
-				decodeMs := time.Since(started).Milliseconds()
-				if serr == ErrChanged {
-					pages.revert(current)
-					s.slideLog(r, cmd, "meeting_changed", nil, false, false, "", []any{"bytes", len(jpeg), "decode_ms", decodeMs, "ok", false})
-					return nil, ErrChanged
-				}
-				if serr != nil || !loaded {
-					pages.revert(current)
-					s.slideLog(r, cmd, "load_failed", nil, false, false, "", []any{"bytes", len(jpeg), "decode_ms", decodeMs, "ok", false})
-					return map[string]any{"ok": false, "reason": "load_failed"}, nil
-				}
-				turnAttrs = []any{"bytes", len(jpeg), "decode_ms", decodeMs, "ok", true}
-			}
-			pages.mu.Lock()
-			pages.turns++
-			pages.mu.Unlock()
-			s.slideLog(r, cmd, "ok", nil, false, false, "", turnAttrs)
-		} else {
-			s.slideLog(r, cmd, "edge", nil, false, false)
+			return map[string]any{"ok": false, "reason": result}, nil
+		}
+		pages.mu.Lock()
+		pages.turns++
+		pages.screenUnknown = false
+		pages.mu.Unlock()
+		s.slideLog(r, cmd, "ok", nil, false, false, "", turn.attrs(len(jpeg), true))
+		if turn.frames <= 0 {
+			return map[string]any{"ok": true, "sent": false}, nil
 		}
 		return true, nil
 	case "share":
@@ -601,6 +709,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			s.slideLog(r, "share", "load_failed", nil, false, labelled, label)
 			return map[string]any{"ok": false, "reason": "load_failed"}, nil
 		}
+		pages.setScreenUnknown(false)
 		out, serr := press()
 		serr = slidesJoinerErr(serr)
 		result, candidates, already := slideShareResult(out, serr)
@@ -613,6 +722,9 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		result := "ok"
 		if serr != nil {
 			result = "other"
+		}
+		if stopped, _ := out.(bool); stopped && serr == nil {
+			pages.setScreenUnknown(false)
 		}
 		s.slideLog(r, "stop", result, nil, false, false)
 		return out, serr
@@ -635,6 +747,9 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		count, current := pages.counts()
 		m["pages"] = count
 		m["page"] = current
+		if pages.screenIsUnknown() {
+			m["screen_unknown"] = true
+		}
 		return m, nil
 	default:
 		return nil, ErrInvalid
@@ -707,7 +822,7 @@ var slideEventCodes = map[string]bool{
 
 var slideRateLimitedCodes = map[string]bool{
 	"muted": true, "unmuted": true, "conn": true,
-	"constraints_failed": true, "page_error": true, "sending": true,
+	"constraints_failed": true, "page_error": true, "sending": true, "asked": true,
 }
 
 var slideErrNames = map[string]bool{
@@ -777,6 +892,10 @@ func (s *Service) closeSlideShare(r *session, reason string, conns int64, ctrl s
 		return
 	}
 	p.mu.Lock()
+	p.closed = p.closed || reason == "meeting_ended"
+	if reason != "detached" && reason != "replaced" {
+		p.screenUnknown = false
+	}
 	if !p.active {
 		p.mu.Unlock()
 		return
@@ -951,7 +1070,7 @@ func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) 
 	p.mu.Lock()
 	switch ev.Code {
 	case "attached":
-		if !p.active {
+		if !p.active && !p.closed {
 			p.active = true
 			p.sharingSince = now
 			p.framesSent = 0

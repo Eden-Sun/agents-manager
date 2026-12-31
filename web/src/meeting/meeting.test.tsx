@@ -2516,6 +2516,133 @@ test('the mock prepared deck is a real three page PDF shown as 1/3 then 2/3', as
   resetMockMeeting()
 })
 
+test('a refused page turn says so and keeps the controls', async () => {
+  const { q, press, status } = await slidesRig({
+    state: { sharing: true, phase: 'sharing', pages: 3, page: 2 },
+    api: { slides: async (cmd) => (cmd === 'state' ? { sharing: true, phase: 'sharing', pages: 3, page: 2, error: false } : { ok: false, reason: 'write_failed' }) },
+  })
+  await press('meeting-slide-next')
+  assert.ok(status().includes('畫面更新失敗，仍顯示上一頁'), status())
+  assert.ok(status().includes('分享中 · 2/3'), status())
+  assert.equal(q('meeting-slide-next')!.disabled, false)
+})
+
+test('every slides request carries the meeting and its deck, and a stale tab drops the deck quietly', async () => {
+  const seen: string[] = []
+  let stale = false
+  let pages = 0
+  const { press, status, q } = await slidesRig({
+    api: {
+      slides: async (cmd, _label, at) => {
+        seen.push(`${cmd}:${at?.meetingId}:${at?.deck}`)
+        if (stale && cmd !== 'state') throw Object.assign(new Error('409'), { status: 409, body: { error: 'deck_changed' } })
+        return cmd === 'state' ? { sharing: pages > 0, phase: pages > 0 ? 'sharing' : 'idle', pages, page: 1, error: false } : { ok: true }
+      },
+      slidesPagesBegin: async (meetingId) => {
+        seen.push(`begin:${meetingId}`)
+        return { deck: 4 }
+      },
+      slidesPagesPut: async (n, _jpeg, at) => {
+        seen.push(`put${n}:${at.meetingId}:${at.deck}`)
+        return true
+      },
+      slidesPagesFinish: async (at) => {
+        seen.push(`finish:${at.meetingId}:${at.deck}`)
+        return (pages = 2)
+      },
+    },
+  })
+  await press('meeting-staged-share')
+  for (const want of ['state:m-rig:0', 'begin:m-rig', 'put1:m-rig:4', 'finish:m-rig:4', 'share:m-rig:4']) assert.ok(seen.includes(want), `${want} in ${seen.join(' ')}`)
+  stale = true
+  await press('meeting-slide-next')
+  assert.ok(!status().includes('失敗'), status())
+  assert.equal(seen.at(-1), 'next:m-rig:4')
+  assert.ok(status().includes('此簡報已由其他頁面更換'), status())
+  for (const k of ['meeting-slide-next', 'meeting-slide-prev', 'meeting-slide-share', 'meeting-slide-resume']) assert.equal(q(k), null, k)
+  assert.ok(q('meeting-slide-stop'))
+  stale = false
+  await press('meeting-slides-change')
+  const input = document.querySelector<HTMLInputElement>('[data-k="meeting-slide-file"]')!
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File(['x'], 'a.png', { type: 'image/png' })] })
+  seen.length = 0
+  await act(async () => {
+    input.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  await settle()
+  assert.ok(seen.includes('share:m-rig:4'), seen.join(' '))
+  assert.ok(!status().includes('此簡報已由其他頁面更換'), status())
+  assert.ok(q('meeting-slide-next'))
+})
+
+test('an unconfirmed send is a quiet note until frames rise, and a failed restore disables turning', async () => {
+  const clock = fakeTicks()
+  try {
+    const state: Record<string, unknown> = { sharing: true, phase: 'sharing', pages: 3, page: 2, error: false }
+    let answer: unknown = { ok: true, sent: false }
+    const { q, press, status } = await slidesRig({ api: { slides: async (cmd) => (cmd === 'state' ? { ...state } : answer) } })
+    await press('meeting-slide-next')
+    assert.ok(status().includes('已換頁，尚未確認送出'), status())
+    state.turn_sent = true
+    await clock.tick()
+    assert.ok(!status().includes('已換頁'), status())
+    state.turn_sent = false
+    state.screen_unknown = true
+    answer = { ok: false, reason: 'restore_failed' }
+    await press('meeting-slide-next')
+    assert.equal(status(), '換頁失敗，請停止分享後重新開始')
+    assert.equal(q('meeting-slide-next')!.disabled, true)
+    assert.equal(q('meeting-slide-prev')!.disabled, true)
+    assert.equal(q('meeting-slide-stop')!.disabled, false)
+  } finally {
+    clock.restore()
+  }
+})
+
+test('minimising and reopening the sheet keeps the deck number and the mark, per meeting', async () => {
+  const seen: string[] = []
+  let stale = false
+  let pages = 0
+  const { press, q } = await slidesRig({
+    api: {
+      slides: async (cmd, _label, at) => {
+        seen.push(`${cmd}:${at?.meetingId}:${at?.deck}`)
+        if (stale && cmd === 'next') throw Object.assign(new Error('409'), { status: 409, body: { error: 'deck_changed' } })
+        return cmd === 'state' ? { sharing: pages > 0, phase: pages > 0 ? 'sharing' : 'idle', pages, page: 2, error: false } : { ok: true }
+      },
+      slidesPagesBegin: async () => ({ deck: 4 }),
+      slidesPagesPut: async () => true,
+      slidesPagesFinish: async () => (pages = 3),
+    },
+  })
+  const reopen = async () => {
+    await act(async () => useMeetingStore.setState({ sheetOpen: false }))
+    await settle()
+    assert.equal(q('meeting-slides'), null)
+    await act(async () => useMeetingStore.setState({ sheetOpen: true }))
+    await settle()
+  }
+  await press('meeting-staged-share')
+  await reopen()
+  await press('meeting-slide-next')
+  assert.ok(seen.includes('next:m-rig:4'), seen.join(' '))
+  stale = true
+  await press('meeting-slide-next')
+  await reopen()
+  seen.length = 0
+  for (const k of ['meeting-slide-next', 'meeting-slide-prev', 'meeting-slide-share', 'meeting-slide-resume']) assert.equal(q(k), null, k)
+  assert.ok(q('meeting-slide-stop'))
+  assert.ok(seen.every((s) => s.startsWith('state:')), seen.join(' '))
+  stale = false
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { id: 'm-next', bot_id: 'b1', state: 'in_meeting', ready: true, participants: 2, listen: false, speak: 'off', joined_at: new Date().toISOString(), alone_until: null, met: true, slides: true } })
+  })
+  await settle()
+  await reopen()
+  await press('meeting-slide-next')
+  assert.ok(seen.includes('next:m-next:0'), seen.join(' '))
+})
+
 test('far-off meetings collapse to a floating icon; its states, list, dismissal and the near-meeting card', async () => {
   pinNow('2026-12-25T04:00:00Z')
   const { UpcomingMeetings } = await import('./UpcomingMeetings')

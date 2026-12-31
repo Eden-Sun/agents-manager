@@ -151,12 +151,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &body) {
 			return
 		}
-		meetingID, _, ok := slidesQuery(r)
+		meetingID, deck, ok := slidesQuery(r)
 		if !ok {
 			err = ErrInvalid
 			break
 		}
-		result, slideErr := s.Slides(r.Context(), body.Command, body.Label, meetingID)
+		result, slideErr := s.Slides(r.Context(), body.Command, body.Label, meetingID, deck)
 		if slideErr != nil {
 			if slidesRefused(w, slideErr) {
 				return
