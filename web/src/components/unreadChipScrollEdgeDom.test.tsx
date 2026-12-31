@@ -67,109 +67,58 @@ test('手機單行橫捲：內容從沒溢出變成溢出（晶片增加）時�
   }
 })
 
-const PHONE_N = 14
-const phoneBot = (i: number) => ({
-  id: `pb${i}`, name: `pinned-${i}`, project_id: 'p1', kind: 'claude', identity: null, model: null, effort: null, args: [], env: {},
-  autostart: false, inject_hooks: true, auto_approve: false, managed_by: 'user', parent_bot_id: null, primary: true, primary_position: i + 1, cwd: null,
-})
-
-function seedPhone(selectedBotId: string | null, bots = Array.from({ length: PHONE_N }, (_, i) => phoneBot(i))) {
-  useStore.setState({
-    projects: [{ id: 'p1', label: 'proj', path: '/p1', host: 'local' }],
-    bots,
-    runs: {}, botOrder: {}, projectOrder: [], botUnread: {}, hiddenBotIds: [], connected: true, defaultConnected: true, socket: 'open',
-    selectedBotId, selectedProjectId: null, supervisorProjectId: null, sidePanes: {}, unownedPanes: [],
-  } as never)
-}
-
-function phoneMatchMedia(width: number): () => void {
+function phoneWindow(): () => void {
   const original = window.matchMedia
-  window.matchMedia = ((query: string) => {
-    const maxM = query.match(/max-width:\s*(\d+)px/)
-    const minM = query.match(/min-width:\s*(\d+)px/)
-    const matches = (maxM ? width <= Number(maxM[1]) : true) && (minM ? width >= Number(minM[1]) : true)
-    return { matches, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false } } as MediaQueryList
-  }) as typeof window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px') || q.includes('max-width: 720px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   return () => (window.matchMedia = original)
 }
 
-function stubPhoneLayout(): () => void {
-  const saved = {
-    offsetLeft: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft'),
-    offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'),
-    clientWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth'),
-  }
-  const indexIn = (el: HTMLElement) => (el.parentElement ? [...el.parentElement.children].indexOf(el) : 0)
-  Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get(this: HTMLElement) { return this.classList.contains('unread-chip') ? indexIn(this) * 100 : 0 } })
-  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('unread-chip') ? 96 : 0 } })
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('unread-bar') ? 300 : 0 } })
-  return () => {
-    for (const k of ['offsetLeft', 'offsetWidth', 'clientWidth'] as const) {
-      const d = saved[k]
-      if (d) Object.defineProperty(HTMLElement.prototype, k, d)
-      else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[k]
-    }
-  }
+function setPinned(ids: string[]) {
+  useStore.setState({
+    projects: [project('p1')],
+    bots: ids.map((id, i) => ({ ...bot(id), primary: true, primary_position: i })),
+    runs: Object.fromEntries(ids.map((id) => [id, run(id)])),
+    hosts: [], botOrder: {}, projectOrder: [], botUnread: {}, hiddenBotIds: [], connected: true, defaultConnected: true, socket: 'open',
+    selectedBotId: null, selectedProjectId: null, supervisorProjectId: null, sidePanes: {}, unownedPanes: [],
+  } as never)
 }
 
-test('手機（≤640px）：主力 bot 全部排成一列橫捲，不畫 grid、不畫 +N 與排數把手，12 顆以上也一樣', async () => {
-  const restore = phoneMatchMedia(390)
+test('手機（≤640px）：主力 bot 排成 4 欄 grid、有排數把手，不畫單行橫捲', async () => {
+  const restore = phoneWindow()
   try {
-    seedPhone(null)
+    setPinned(['b1', 'b2', 'b3', 'b4', 'b5'])
     await mount(<UnreadChip />)
     await settle()
-    assert.equal(document.querySelector('.unread-pin-grid'), null, '不再畫 4 欄 grid')
-    assert.equal(document.querySelector('.pin-more'), null, '不再有 +N 格')
-    assert.equal(document.querySelector('.pin-rows-handle'), null, '不再有排數把手')
-    const rows = document.querySelectorAll('.unread-bar-wrap.row')
-    assert.equal(rows.length, 1)
-    const bar = rows[0].querySelector<HTMLElement>('.unread-bar')!
-    assert.equal(bar.getAttribute('aria-label'), '主力 bot')
-    assert.equal(bar.querySelectorAll('.unread-chip.pinned').length, PHONE_N, '每顆主力都在同一列裡')
+    assert.ok(document.querySelector('.unread-pin-grid'), '主力區是 grid')
+    assert.equal(document.querySelectorAll('.unread-pin-grid .unread-chip').length, 5, '五顆都在 grid 裡')
+    assert.ok(document.querySelector('.pin-rows-handle'), '有排數把手')
   } finally {
     restore()
   }
 })
 
-test('手機：選到的主力 bot 會自動捲進畫面（靠右的那顆也一樣）', async () => {
-  const restore = phoneMatchMedia(390)
-  const restoreLayout = stubPhoneLayout()
+test('手機（≤640px）：主力超過 12 顆時第 12 格是 +N，把手照常在', async () => {
+  const restore = phoneWindow()
   try {
-    seedPhone('pb12')
+    setPinned(Array.from({ length: 13 }, (_, i) => `b${i + 1}`))
     await mount(<UnreadChip />)
     await settle()
-    const bar = document.querySelector<HTMLElement>('.unread-bar[aria-label="主力 bot"]')!
-    assert.equal(bar.scrollLeft, 12 * 100 - (300 - 96) / 2, '選到的那顆捲到中間')
-  } finally {
-    restoreLayout()
-    restore()
-  }
-})
-
-test('手機：主力列與「在跑或剛完成」列各自一列，前後分開', async () => {
-  const restore = phoneMatchMedia(390)
-  try {
-    seedPhone(null, Array.from({ length: PHONE_N }, (_, i) => (i === 0 ? { ...phoneBot(0), primary: false } : phoneBot(i))))
-    useStore.setState({ botUnread: { pb0: 2 } } as never)
-    await mount(<UnreadChip />)
-    await settle()
-    const rows = [...document.querySelectorAll<HTMLElement>('.unread-bar-wrap.row')]
-    assert.equal(rows.length, 2)
-    assert.equal(rows[0].querySelector('.unread-bar')?.getAttribute('aria-label'), '主力 bot')
-    assert.equal(rows[1].querySelector('.unread-bar')?.getAttribute('aria-label'), '在跑或剛完成的 bot')
+    const more = document.querySelector<HTMLElement>('.unread-pin-grid .pin-more')
+    assert.ok(more, '超過 12 顆要有 +N')
+    assert.equal(more.textContent?.trim(), '+2', '13 顆收合時藏 2 顆')
+    assert.ok(document.querySelector('.pin-rows-handle'), '有排數把手')
   } finally {
     restore()
   }
 })
 
 test('641–720px：主力區仍是 grid（桌面與平板不變）', async () => {
-  const restore = phoneMatchMedia(700)
+  const restore = narrowWindow()
   try {
-    seedPhone(null)
+    setPinned(['b1', 'b2', 'b3'])
     await mount(<UnreadChip />)
     await settle()
     assert.ok(document.querySelector('.unread-pin-grid'), '仍是 grid')
-    assert.ok(document.querySelector('.pin-more'), '超過一排的 +N 仍在')
   } finally {
     restore()
   }
