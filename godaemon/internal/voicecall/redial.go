@@ -30,6 +30,7 @@ func (c *Call) setRedialling(on bool, code string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.redialling = on
+	c.switches++
 	if on {
 		c.stopLineLocked()
 		c.intro, c.introDone = nil, nil

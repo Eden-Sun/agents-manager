@@ -149,9 +149,9 @@ func (c *Call) playLine(ctx context.Context, link *Link) {
 	}
 }
 
-func (c *Call) botSound(frame []byte) {
+func (c *Call) botSound(frame []byte, since uint64) {
 	c.mu.Lock()
-	if c.held {
+	if c.held || since != c.switches {
 		c.mu.Unlock()
 		return
 	}
