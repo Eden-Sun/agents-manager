@@ -18,7 +18,7 @@ func (q *noteQueue) add(note func()) {
 	q.todo = append(q.todo, note)
 	if q.busy == nil {
 		q.busy = make(chan struct{})
-		go q.drain()
+		spawn("voice call record", q.drain)
 	}
 }
 
