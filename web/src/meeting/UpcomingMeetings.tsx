@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '../lib/i18n'
 import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import { meetingCodeMessage } from './copy'
 import { isMeetingEntryBot, useMeetingEntry } from './entry'
+import { useMeetingFloatSlot } from './floatSlot'
 import { openMeetingSheet, useMeetingStore } from './store'
 import { isMeetingLive, type MeetingRoleId } from './types'
 import { joinTime, useUpcomingMeetings, type UpcomingItem } from './useUpcomingMeetings'
@@ -27,6 +29,34 @@ function Card({ botId }: { botId: string }) {
   const bots = useStore(s => s.bots)
   const botName = (id: string) => bots.find(b => b.id === id)?.name ?? id
   const [laterOpen, setLaterOpen] = useState(false)
+  const slot = useMeetingFloatSlot(s => s.els[botId])
+  const fabRef = useRef<HTMLButtonElement>(null)
+  const popRef = useRef<HTMLDivElement>(null)
+  const floating = Boolean(items?.length) && !items?.some(m => Date.parse(m.start) <= now + 1800000)
+  const popOpen = floating && laterOpen
+  useEffect(() => {
+    if (!popOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || popRef.current?.contains(e.target) || fabRef.current?.contains(e.target)) return
+      setLaterOpen(false)
+      window.setTimeout(() => {
+        if (document.activeElement === document.body) fabRef.current?.focus({ preventScroll: true })
+      })
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      e.stopPropagation()
+      setLaterOpen(false)
+      fabRef.current?.focus({ preventScroll: true })
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [popOpen])
   if (!items?.length) return null
   const liveOwn = Boolean(meeting && meeting.bot_id === botId && isMeetingLive(meeting.state))
   const isSoon = (m: UpcomingItem) => Date.parse(m.start) <= now + 1800000
@@ -96,6 +126,72 @@ function Card({ botId }: { botId: string }) {
       {reason && <small>{reason}</small>}
     </div>
   }
+  const returnRow = liveOwn && (
+    <div className="upcoming-return-row">
+      <button
+        type="button"
+        className="upcoming-return-btn"
+        data-k="meeting-return"
+        onClick={openMeetingSheet}
+      >
+        {t('回到會議')}
+      </button>
+    </div>
+  )
+  const notes = <>
+    {replacedBotId && (
+      <small className="upcoming-replaced" role="status" data-k="meeting-replaced-notice">
+        {t('已改由此 Bot 自動加入，並取消 {name} 的設定', { name: botName(replacedBotId) })}
+      </small>
+    )}
+    {error && <small role="alert">{t('無法更新自動加入設定')}</small>}
+  </>
+  if (floating) {
+    const warn = later.some(m => m.auto && (!m.guest || m.failure))
+    const tone = warn ? 'is-warn' : laterAuto > 0 ? 'is-auto' : 'is-idle'
+    const label = warn ? `${footer} · ${t('有會議無法自動加入')}` : footer
+    const short = later.length > 0 && [
+      t('{n} 場會議', { n: later.length }),
+      laterAuto > 0 && t('{n} 自動', { n: laterAuto }),
+    ].filter(Boolean).join(' · ')
+    const close = () => {
+      setLaterOpen(false)
+      fabRef.current?.focus({ preventScroll: true })
+    }
+    return <>
+      {liveOwn && <div className="upcoming-meetings">{returnRow}</div>}
+      {slot && createPortal(<>
+        {popOpen && (
+          <div ref={popRef} className="upcoming-meetings is-pop" role="dialog" aria-label={label} data-k="upcoming-later-list">
+            <div className="upcoming-pop-head">
+              <span data-k="upcoming-later-summary">{footer}</span>
+              <button type="button" className="upcoming-pop-close" aria-label={t('關閉')} data-k="upcoming-pop-close" onClick={close}>✕</button>
+            </div>
+            {items.map(renderRow)}
+            {notes}
+          </div>
+        )}
+        <button
+          ref={fabRef}
+          type="button"
+          className={`meeting-fab ${tone}`}
+          data-k="upcoming-later-toggle"
+          aria-expanded={popOpen}
+          aria-label={label}
+          title={label}
+          onClick={() => setLaterOpen(v => !v)}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+            <path d="M3.5 10h17M8 3v4M16 3v4" />
+          </svg>
+          {short && <span className="meeting-fab-text">{short}</span>}
+          {later.length > 0 && <span className="meeting-fab-badge" aria-hidden="true">{warn ? '!' : later.length}</span>}
+          {tone !== 'is-idle' && <span className="meeting-fab-dot" aria-hidden="true" />}
+        </button>
+      </>, slot)}
+    </>
+  }
   return <div className="upcoming-meetings">
     {near.map(renderRow)}
     {liveSoon.length > 3 && <span>{t('另有 {n} 場會議', { n: liveSoon.length - 3 })}</span>}
@@ -115,23 +211,7 @@ function Card({ botId }: { botId: string }) {
         {laterOpen && rest.length > 0 && <div className="upcoming-later-list" data-k="upcoming-later-list">{rest.map(renderRow)}</div>}
       </div>
     )}
-    {liveOwn && (
-      <div className="upcoming-return-row">
-        <button
-          type="button"
-          className="upcoming-return-btn"
-          data-k="meeting-return"
-          onClick={openMeetingSheet}
-        >
-          {t('回到會議')}
-        </button>
-      </div>
-    )}
-    {replacedBotId && (
-      <small className="upcoming-replaced" role="status" data-k="meeting-replaced-notice">
-        {t('已改由此 Bot 自動加入，並取消 {name} 的設定', { name: botName(replacedBotId) })}
-      </small>
-    )}
-    {error && <small role="alert">{t('無法更新自動加入設定')}</small>}
+    {returnRow}
+    {notes}
   </div>
 }

@@ -2514,3 +2514,72 @@ test('the mock prepared deck is a real three page PDF shown as 1/3 then 2/3', as
   assert.equal(status(), '分享中 · 2/3')
   resetMockMeeting()
 })
+
+test('far-off meetings collapse to a floating icon; its states, list, dismissal and the near-meeting card', async () => {
+  pinNow('2026-12-25T04:00:00Z')
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  const { MeetingFloatSlot } = await import('./floatSlot')
+  seedBot('lead', 'Lead', READY_PHONE)
+  useStore.setState({ userTimeZone: 'UTC' })
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
+  const item = (id: string, start: number, more: Partial<UpcomingItem> = {}): UpcomingItem => ({
+    id, title: `Item ${id}`, start: at(start), end: at(start + 30), guest: true, auto: false, role: 'a', ...more,
+  })
+  let list: UpcomingItem[] = []
+  setUpcomingApiForTest({ get: async () => ({ meetings: list }), update: async () => {} })
+  const fab = () => document.querySelector<HTMLButtonElement>('.meeting-fab')
+  const pop = () => document.querySelector('.upcoming-meetings.is-pop')
+  const badge = () => fab()!.querySelector('.meeting-fab-badge')?.textContent
+  const show = async (next: UpcomingItem[]) => {
+    await unmountAll()
+    list = next
+    await mount(<><MeetingFloatSlot botId="lead" /><UpcomingMeetings botId="lead" /></>)
+    await settle()
+  }
+
+  await show([])
+  assert.equal(fab(), null)
+
+  await show([item('a', 180), item('b', 240, { guest: false })])
+  assert.equal(document.querySelector('.upcoming-meetings'), null)
+  assert.equal(fab()!.className, 'meeting-fab is-idle')
+  assert.equal(badge(), '2')
+  assert.equal(fab()!.getAttribute('aria-label'), '今天還有 2 場會議')
+
+  await show([item('a', 180, { auto: true }), item('s', 200, { skipped: true })])
+  assert.equal(fab()!.className, 'meeting-fab is-auto')
+  assert.equal(badge(), '1')
+  assert.equal(fab()!.getAttribute('aria-label'), '今天還有 1 場會議 · 1 場自動加入 · 已略過 1')
+  assert.equal(fab()!.querySelector('.meeting-fab-text')?.textContent, '1 場會議 · 1 自動')
+
+  await show([item('a', 180, { auto: true, guest: false })])
+  assert.equal(fab()!.className, 'meeting-fab is-warn')
+  assert.equal(badge(), '!')
+  assert.equal(fab()!.getAttribute('aria-label'), '今天還有 1 場會議 · 1 場自動加入 · 有會議無法自動加入')
+
+  await show([item('s', 200, { skipped: true, auto: true, guest: false })])
+  assert.equal(fab()!.className, 'meeting-fab is-idle')
+  assert.equal(badge(), undefined)
+  assert.equal(fab()!.getAttribute('aria-label'), '已略過 1')
+
+  await click(fab()!)
+  assert.equal(fab()!.getAttribute('aria-expanded'), 'true')
+  assert.ok(pop()!.querySelector('[data-k="upcoming-skip-s"]'))
+  await act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  assert.equal(pop(), null)
+  assert.equal(document.activeElement, fab())
+
+  await click(fab()!)
+  await act(async () => { pop()!.dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  assert.ok(pop())
+  await act(async () => { document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  assert.equal(pop(), null)
+
+  await click(fab()!)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="upcoming-pop-close"]')!)
+  assert.equal(pop(), null)
+
+  await show([item('n', 10), item('a', 180)])
+  assert.equal(fab(), null)
+  assert.ok(document.querySelector('.upcoming-meetings')!.textContent?.includes('Item n'))
+})
