@@ -116,3 +116,52 @@ test('超過上限時先移除最舊的一般通知，錯誤通知保留', () =>
     timers.restore()
   }
 })
+
+test('連續 5 個錯誤只留最新 4 個，最舊的錯誤先移除', () => {
+  const timers = installManualTimers()
+  try {
+    for (const n of [1, 2, 3, 4, 5]) useStore.getState().notify('error', `E${n}`)
+    assert.deepEqual(
+      notices().map((n) => n.text),
+      ['E2', 'E3', 'E4', 'E5'],
+    )
+    assert.equal(timers.clock.pending, 0, '錯誤通知不排自動消失 timer')
+  } finally {
+    timers.restore()
+  }
+})
+
+test('4 個錯誤後的帶 action 一般通知會保留，移除最舊的錯誤，並照 6 秒消失', async () => {
+  const timers = installManualTimers()
+  try {
+    for (const n of [1, 2, 3, 4]) useStore.getState().notify('error', `E${n}`)
+    useStore.getState().notify('info', '有新版本', { label: '更新', run: () => {} })
+    assert.deepEqual(
+      notices().map((n) => n.text),
+      ['E2', 'E3', 'E4', '有新版本'],
+    )
+    await timers.clock.advance(6000)
+    await timers.clock.advance(200)
+    assert.deepEqual(
+      notices().map((n) => n.text),
+      ['E2', 'E3', 'E4'],
+    )
+  } finally {
+    timers.restore()
+  }
+})
+
+test('被擠掉的一般通知不留下自動消失 timer', () => {
+  const timers = installManualTimers()
+  try {
+    useStore.getState().notify('info', '舊的一般通知')
+    for (const n of [1, 2, 3, 4]) useStore.getState().notify('error', `E${n}`)
+    assert.deepEqual(
+      notices().map((n) => n.text),
+      ['E1', 'E2', 'E3', 'E4'],
+    )
+    assert.equal(timers.clock.pending, 0)
+  } finally {
+    timers.restore()
+  }
+})

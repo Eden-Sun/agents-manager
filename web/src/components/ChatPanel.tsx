@@ -1606,17 +1606,23 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
     const el = dock
     if (!el) return
     const apply = () => {
-      const h = Math.round(el.getBoundingClientRect().height)
+      const r = el.getBoundingClientRect()
+      const h = Math.round(r.height)
       if (h > 0) {
         document.documentElement.style.setProperty('--composer-bottom-offset', `${h}px`)
+        document.documentElement.style.setProperty('--composer-bottom-gap', `${Math.max(0, Math.round(window.innerHeight - r.bottom))}px`)
       }
     }
     apply()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply)
     ro?.observe(el)
+    if (el.parentElement) ro?.observe(el.parentElement)
+    window.addEventListener('resize', apply)
     return () => {
       ro?.disconnect()
+      window.removeEventListener('resize', apply)
       document.documentElement.style.removeProperty('--composer-bottom-offset')
+      document.documentElement.style.removeProperty('--composer-bottom-gap')
     }
   }, [dock])
   const mobileContextAnchor = useRef<HTMLButtonElement>(null)

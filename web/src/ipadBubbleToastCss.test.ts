@@ -25,3 +25,8 @@ test('平板與桌機 toast 都在左下角，不再放回右上角；modal 開�
   assert.match(css, /@media \(width >= 641px\)\s*\{\s*body:has\(\.modal-backdrop, \.confirm-backdrop\) \.notices\s*\{[^}]*top:\s*auto[^}]*right:\s*auto[^}]*bottom:[^}]*left:/)
   assert.match(css, /\.notice\.leaving\s*\{[^}]*animation:\s*notice-out/)
 })
+
+test('641–1024px（側欄收起）toast 墊在 composer 上方，不壓多行輸入框；手機 CSS 不變', () => {
+  assert.match(css, /@media \(641px <= width <= 1024px\)\s*\{\s*\.notices\s*\{\s*bottom:\s*calc\(var\(--composer-bottom-offset, 76px\)\s*\+\s*var\(--composer-bottom-gap, 0px\)\s*\+\s*12px\)/)
+  assert.match(css, /@media \(width <= 640px\)\s*\{\s*\.notices\s*\{\s*top:\s*auto;\s*right:\s*12px;\s*bottom:\s*calc\(var\(--composer-bottom-offset, 76px\)\s*\+\s*env\(safe-area-inset-bottom\)\)/)
+})

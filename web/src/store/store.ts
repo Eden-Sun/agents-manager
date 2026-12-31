@@ -963,9 +963,13 @@ export const useStore = create<StoreState>((set, get) => {
     noticeSeq += 1
     const id = noticeSeq
     set((s) => ({ notices: [...s.notices, { id, kind, text, action, topCenter }] }))
+    const others = get().notices.filter((n) => n.id !== id)
     const extra = get().notices.length - NOTICE_MAX
-    if (extra > 0) for (const old of get().notices.filter((n) => n.kind !== 'error').slice(0, extra)) get().dismiss(old.id)
-    if (kind === 'error') return id
+    if (extra > 0) {
+      const victims = [...others.filter((n) => n.kind !== 'error'), ...others.filter((n) => n.kind === 'error')]
+      for (const old of victims.slice(0, extra)) get().dismiss(old.id)
+    }
+    if (kind === 'error' || !get().notices.some((n) => n.id === id)) return id
     if (noticesHeld) noticeRemaining.set(id, NOTICE_TTL_MS)
     else scheduleNoticeExpiry(id, NOTICE_TTL_MS)
     return id

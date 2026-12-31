@@ -2207,6 +2207,12 @@ button.pane-toggle:hover:not(:disabled) {
   pointer-events: none;
 }
 
+@media (641px <= width <= 1024px) {
+  .notices {
+    bottom: calc(var(--composer-bottom-offset, 76px) + var(--composer-bottom-gap, 0px) + 12px);
+  }
+}
+
 @media (width >= 641px) {
   body:has(.modal-backdrop, .confirm-backdrop) .notices {
     top: auto;
