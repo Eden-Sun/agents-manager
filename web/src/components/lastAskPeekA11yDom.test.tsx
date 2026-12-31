@@ -1,5 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { click, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { LastAskPeek } from './ChatPanel'
 
@@ -13,8 +14,8 @@ const ask = (content: string) => ({
   terminal_snapshot: null, created_at: '2026-10-10T00:00:00.000Z',
 })
 
-async function renderAsk(content: string) {
-  await mount(<LastAskPeek msg={ask(content) as never} turnId="t1" onJump={() => {}} />)
+async function renderAsk(content: string, onJump: () => void = () => {}) {
+  await mount(<LastAskPeek msg={ask(content) as never} turnId="t1" onJump={onJump} />)
   return document.querySelector<HTMLButtonElement>('.lastq-body')!
 }
 
@@ -39,4 +40,46 @@ test('被夾掉的提問：收合時 aria-expanded=false，點開後變 true', a
     delete (proto as { scrollHeight?: number }).scrollHeight
     delete (proto as { clientHeight?: number }).clientHeight
   }
+})
+
+test('關閉鈕收掉提問浮窗', async () => {
+  await renderAsk('短問題')
+  assert.ok(document.querySelector('.lastq'))
+  await click(document.querySelector('.lastq-x')!)
+  await settle(20)
+  assert.equal(document.querySelector('.lastq'), null)
+})
+
+test('被夾掉的提問：第一下展開，第二下才捲到那則', async () => {
+  const proto = HTMLElement.prototype
+  Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 200 })
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 40 })
+  let jumps = 0
+  try {
+    await renderAsk('很長很長的提問'.repeat(40), () => {
+      jumps += 1
+    })
+    await settle(20)
+    await click(document.querySelector('.lastq-body')!)
+    await settle(20)
+    assert.equal(jumps, 0, '第一下只展開')
+    assert.equal(document.querySelector('.lastq')!.classList.contains('open'), true)
+    await click(document.querySelector('.lastq-body')!)
+    await settle(20)
+    assert.equal(jumps, 1, '第二下捲到這則')
+  } finally {
+    delete (proto as { scrollHeight?: number }).scrollHeight
+    delete (proto as { clientHeight?: number }).clientHeight
+  }
+})
+
+test('手機上提問浮窗是輸入列上方的正常流一行，不再浮在訊息上；× 在手機上看得到', () => {
+  const css = readFileSync(new URL('./chatPanel.css', import.meta.url), 'utf8')
+  const at = css.indexOf('.lastq-host {')
+  assert.ok(at > 0, '手機列要有 .lastq-host')
+  const phone = css.slice(css.lastIndexOf('@media', at), at + 3000)
+  assert.match(phone, /^@media \(width <= 640px\)/)
+  assert.match(phone, /\.lastq-slot \{\s*position: static;/)
+  assert.match(phone, /\.lastq button\.lastq-x \{\s*display: grid;/)
+  assert.match(phone, /\.lastq-body \{[^}]*-webkit-line-clamp: 1;/)
 })

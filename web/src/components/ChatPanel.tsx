@@ -19,6 +19,7 @@ import { CodexWarningChip } from './CodexWarningChip'
 import { parseCodexModelLine, splitCodexTerminalFooter } from '../lib/codexTerminalFooter'
 import { projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useId, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { useAgyWaiting } from '../hooks/useAgyWaiting'
 import { KeepWarmSkipButton } from './KeepWarmSkipButton'
 import type { ReactNode, RefObject } from 'react'
@@ -750,7 +751,7 @@ function useMsgVisible(boxRef: RefObject<HTMLDivElement | null>, msgId: string |
   return visible
 }
 
-function MessageList({ botId }: { botId: string }) {
+function MessageList({ botId, askHost }: { botId: string; askHost: HTMLDivElement | null }) {
   const t = useT()
   const messages = useStore((s) => s.messages[botId])
   const loaded = useStore((s) => Boolean(s.loadedBots[botId]))
@@ -801,6 +802,10 @@ function MessageList({ botId }: { botId: string }) {
     return true
   }
 
+  const askNode = turnId && lastAsk && !askVisible ? (
+    <LastAskPeek key={botId} msg={lastAsk} turnId={turnId} onJump={() => jumpTo(lastAsk.id)} />
+  ) : null
+
   return (
     <div className="msg-list-wrap">
     <TrackingBar botId={botId} onJump={jumpTo} />
@@ -833,9 +838,7 @@ function MessageList({ botId }: { botId: string }) {
       )}
       {list.length === 0 ? <LiveReplyBubble botId={botId} abandon /> : null}
     </div>
-    {turnId && lastAsk && !askVisible ? (
-      <LastAskPeek key={botId} msg={lastAsk} turnId={turnId} onJump={() => jumpTo(lastAsk.id)} />
-    ) : null}
+    {askNode && askHost ? createPortal(askNode, askHost) : askNode}
     <JumpToBottom show={!tail.atBottom && list.length > 0} onClick={tail.toBottom} />
     <MeetingFloatSlot botId={botId} />
     </div>
@@ -1602,6 +1605,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const busy = useStore((s) => s.busy)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const [dock, setDock] = useState<HTMLDivElement | null>(null)
+  const [askHost, setAskHost] = useState<HTMLDivElement | null>(null)
   useEffect(() => {
     const el = dock
     if (!el) return
@@ -2066,7 +2070,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
               onJumpToTurn={jumpToTurn}
             />
           ) : null}
-          <MessageList botId={botId} />
+          <MessageList botId={botId} askHost={askHost} />
           {!active && !waitingForStart && !isApiKind(bot.kind) ? (
             <div className="bot-stopped-bar" role="status">
               <span>{composerReason || t('Bot 未在執行中，無法送出訊息')}</span>
@@ -2086,6 +2090,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           <CompactHint key={botId} botId={botId} />
           {}
           <div className="chat-dock" ref={setDock}>
+            {phone ? <div className="lastq-host" ref={setAskHost} /> : null}
             <Composer botId={botId} inputRef={composerRef} hideLock={!active} forceFocus={chatEmpty && active} files={files}>
               {portrait ? null : <PhoneOutboxTray />}
               {noAttach ? <div className="composer-cost" role="status" data-k="openai-no-attach">{t('OpenAI API bot 不支援附件')}</div> : null}
