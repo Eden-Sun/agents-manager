@@ -150,9 +150,15 @@ func (c *Call) playLine(ctx context.Context, link *Link) {
 }
 
 func (c *Call) botSound(frame []byte) {
-	audible := framePeak(frame) >= botSoundPeak
 	c.mu.Lock()
-	if !audible {
+	if c.held {
+		c.mu.Unlock()
+		return
+	}
+	if c.redialling {
+		clear(frame)
+	}
+	if framePeak(frame) < botSoundPeak {
 		if !c.linePlayingLocked() {
 			c.speaker.push(frame)
 		}

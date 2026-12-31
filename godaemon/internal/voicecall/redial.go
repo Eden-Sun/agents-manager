@@ -40,12 +40,6 @@ func (c *Call) setRedialling(on bool, code string) {
 	c.sendLocked(Notice{Type: "notice", Code: code})
 }
 
-func (c *Call) isRedialling() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.redialling
-}
-
 func (c *Call) redial(ctx context.Context, dev Device, why string) (ending, bool) {
 	if stop, stopped := c.stopped(ctx, dev); stopped {
 		return stop, false

@@ -498,12 +498,6 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 			c.End(deviceEnd(dev), "")
 			return
 		}
-		if c.isHeld() {
-			continue
-		}
-		if c.isRedialling() {
-			clear(frame)
-		}
 		c.botSound(frame)
 	}
 }
