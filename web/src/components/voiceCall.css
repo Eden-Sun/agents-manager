@@ -662,7 +662,7 @@
   .vc-minimize-btn::after {
     content: '';
     position: absolute;
-    inset: -4px -8px;
+    inset: -5px -8px;
     border-radius: 999px;
   }
 
