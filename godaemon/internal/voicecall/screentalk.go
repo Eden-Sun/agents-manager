@@ -33,7 +33,7 @@ func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
 		c.mu.Lock()
 		for _, said := range fresh {
 			said.At = at
-			said.Intro = said.Who == WhoUser && (c.isIntroLocked(said.Text) || c.takeRepeatLocked(said.Text))
+			said.Intro = said.Who == WhoUser && (c.isIntroLocked(said.Text) || c.takeRepeatLocked(said.Text) || c.takeCueLocked(said.Text))
 			said.Echo = said.Who == WhoUser && !said.Intro && c.echoesIntroLocked(said.Text)
 			c.sendLocked(said)
 		}

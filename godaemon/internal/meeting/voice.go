@@ -167,6 +167,13 @@ type voice struct {
 	passed       bool
 	passing      bool
 	loudRun      int
+	askedAt      time.Time
+	cue          cueRecord
+	cueHeld      bool
+	cueDrop      bool
+	cueReply     bool
+	repeatDue    time.Time
+	peopleRun    int
 }
 
 func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff, fresh: true} }
@@ -190,10 +197,13 @@ func (v *voice) set(mode string, now time.Time) {
 	v.clearFollowUp()
 	switch mode {
 	case SpeakOff:
+		v.repeatDue = time.Time{}
+		v.cueDrop, v.cueHeld = v.cueDrop || v.cueHeld, false
 		v.discard(v.held)
 		v.state, v.held, v.sure, v.lead, v.named = dropping, nil, 0, nil, false
 	case SpeakFree:
-		if v.fresh {
+		v.muteCueReply(now)
+		if v.fresh || v.cueHeld || v.cueDrop {
 			return
 		}
 		if v.state == holding || v.state == dropping && now.Sub(v.lastLoud) < wordPause {
@@ -209,6 +219,8 @@ func (v *voice) set(mode string, now time.Time) {
 func (v *voice) restart(now time.Time) {
 	v.flush()
 	mode, silenced := v.mode, v.silenced
+	v.cue, v.cueHeld, v.cueDrop, v.cueReply = cueRecord{}, false, false, false
+	v.askedAt = time.Time{}
 	v.set(SpeakOff, now)
 	v.lastLoud, v.fresh = time.Time{}, true
 	v.set(mode, now)
@@ -219,7 +231,7 @@ func (v *voice) play(why string) {
 	if v.passing && !v.passUntil.IsZero() {
 		v.passed, v.passUntil = true, time.Time{}
 	}
-	v.passing = false
+	v.passing, v.cueReply = false, false
 	v.state, v.why, v.named, v.turnAt, v.admitted = playing, why, false, v.turn, time.Time{}
 }
 
@@ -331,7 +343,10 @@ func (v *voice) present(phase string) {
 		return
 	}
 	v.clearFollowUp()
-	if v.mode == SpeakCalled && v.state == holding {
+	if v.mode == SpeakCalled {
+		v.muteCueReply(time.Now())
+	}
+	if v.mode == SpeakCalled && v.state == holding && !v.cueHeld {
 		v.play(v.presented())
 	}
 }
@@ -348,7 +363,8 @@ func (v *voice) begin(now time.Time) {
 		return
 	}
 	v.stale = v.talked
-	rest := v.state == playing && v.turn == v.turnAt && pause < restLongest && !(v.why == whyRepeat && pause >= restPause)
+	reply := v.cue.covers(now)
+	rest := !reply && v.state == playing && v.turn == v.turnAt && pause < restLongest && !(v.why == whyRepeat && pause >= restPause)
 	v.passing = false
 	v.flush()
 	v.onset, v.loud, v.noted = now, 0, false
@@ -358,10 +374,20 @@ func (v *voice) begin(now time.Time) {
 		v.push(f)
 	}
 	v.lead = nil
+	v.cue, v.repeatDue = cueRecord{}, time.Time{}
+	v.cueDrop = v.cueDrop && pause < restPause
+	uncalled := !v.fresh && !v.silenced && (v.mode == SpeakFree || v.mode == SpeakCalled && v.presentation != "")
+	v.cueReply = reply && !uncalled || v.cueReply && pause < restPause
 	v.muting = v.mode == SpeakCalled && (v.hushed && !(rest && pause < restPause) || v.muting && pause < restPause)
 	switch {
 	case v.mode == SpeakOff:
 		v.drop()
+	case v.cueDrop:
+		v.state, v.turnAt = dropping, v.turn
+		v.truncate()
+	case reply && uncalled && !now.Before(v.passUntil):
+		v.cueHeld = true
+		v.state, v.rest, v.late, v.until = holding, false, true, now.Add(callWait)
 	case v.mode == SpeakFree && !v.fresh && !v.silenced:
 		v.play(whyFree)
 	case v.muting:
@@ -394,6 +420,7 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 			v.begin(now)
 		}
 		v.lastLoud, v.talked = now, false
+		v.askedAt = time.Time{}
 		v.loud++
 		if v.current == nil {
 			v.current = &take{onset: now, gen: v.gen}
@@ -415,12 +442,13 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 			}
 			v.play(why)
 		} else {
+			v.cueDrop, v.cueHeld = v.cueHeld, false
 			v.drop()
 		}
 	}
 	v.note(now)
 	v.tally(now)
-	if v.state == dropping && v.mode == SpeakFree && !v.fresh && !v.silenced {
+	if v.state == dropping && v.mode == SpeakFree && !v.fresh && !v.silenced && !v.cueDrop {
 		if v.current != nil && audible(in) {
 			v.current.out++
 		}
@@ -608,7 +636,7 @@ func calledBesideIntro(m nameMatcher, name, text string) bool {
 func (v *voice) silence() {
 	v.silenced = true
 	v.named, v.rest, v.passing = false, false, false
-	v.passUntil = time.Time{}
+	v.passUntil, v.askedAt = time.Time{}, time.Time{}
 	v.clearFollowUp()
 	v.discard(v.held)
 	v.state, v.held, v.sure, v.lead = dropping, nil, 0, nil
@@ -666,9 +694,11 @@ func (v *voice) user(text, who string, known []string, now time.Time) bool {
 		}
 	}
 	if quiet {
+		v.cue, v.cueDrop, v.cueHeld = cueRecord{}, v.cueDrop || v.cueHeld, false
 		v.silence()
 		return true
 	}
+	v.cue, v.cueHeld = cueRecord{}, false
 	called := decision == matchCall
 	if called {
 		v.silenced = false
@@ -676,6 +706,9 @@ func (v *voice) user(text, who string, known []string, now time.Time) bool {
 	v.named = v.mode != SpeakOff && (v.named || called)
 	if v.mode == SpeakCalled {
 		v.follow(text, who, known, called, decision == matchMention, now)
+	}
+	if v.mode != SpeakOff && (called || now.Before(v.admitted) || !v.silenced && (v.mode == SpeakFree || v.presentation != "")) {
+		v.askedAt = now
 	}
 	if v.state != holding {
 		return false
@@ -706,6 +739,48 @@ func (v *voice) user(text, who string, known []string, now time.Time) bool {
 		v.until = until
 	}
 	return false
+}
+
+type cueRecord struct {
+	open, cut bool
+	until     time.Time
+}
+
+func (c cueRecord) covers(now time.Time) bool {
+	return c.open && (c.until.IsZero() || now.Before(c.until))
+}
+
+func (v *voice) cueStarted() { v.cue = cueRecord{open: true} }
+
+func (v *voice) cueSent(now time.Time) {
+	if v.cue.open {
+		v.cue.until = now.Add(answerStale)
+	}
+}
+
+func (v *voice) cueInterrupted(now time.Time) {
+	v.cueSent(now)
+	v.cue.cut = true
+}
+
+func (v *voice) muteCueReply(now time.Time) {
+	if !v.cueReply || v.state != holding && now.Sub(v.lastLoud) >= restPause {
+		return
+	}
+	v.cueReply = false
+	if v.state == holding {
+		v.cueHeld, v.rest = true, false
+	} else {
+		v.cueDrop = true
+	}
+}
+
+func (v *voice) cueDropped() { v.cue = cueRecord{} }
+
+func (v *voice) peopleSpoke() {
+	if !v.cue.cut {
+		v.cue = cueRecord{}
+	}
 }
 
 func (v *voice) claude(c Caption, now time.Time) {

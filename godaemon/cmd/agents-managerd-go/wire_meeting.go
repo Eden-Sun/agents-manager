@@ -40,6 +40,7 @@ type meetings struct {
 	line *intro.Maker
 
 	again *intro.Maker
+	share *intro.Maker
 
 	mu     sync.Mutex
 	svc    *meeting.Service
@@ -53,6 +54,7 @@ func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *
 	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
 	m.line = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "line-", Min: voicecall.SampleRate / 2, Tight: true}
 	m.again = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "again-", Min: voicecall.SampleRate / 2}
+	m.share = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "share-", Min: voicecall.SampleRate / 2}
 	found, _ := os.ReadDir(m.dir)
 	for _, f := range found {
 		if f.Type().IsRegular() && oldCueSound.MatchString(f.Name()) {
@@ -99,7 +101,12 @@ func (m *meetings) open(ctx context.Context) {
 
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
-		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames, Again: func() [][]byte { return m.again.Text(introline.Repeat) }}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
+		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames, Again: func() [][]byte { return m.again.Text(introline.Repeat) }, Share: func(sharing bool) [][]byte {
+			if sharing {
+				return m.share.Text(introline.Sharing)
+			}
+			return m.share.Text(introline.Stopped)
+		}}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
 		GainDB: m.gainDB, Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m}, Slides: m.slides(),
 		LeadMinutes: m.leadMinutes, AutoJoinNew: m.autoJoinNew, NotifyGuest: m.notifyGuest, Project: m.project, Member: m.member,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
@@ -232,6 +239,7 @@ func (m *meetings) prepareName(ctx context.Context) {
 	}
 	m.say.Prepare(ctx, targets...)
 	m.again.PrepareText(ctx, introline.Repeat)
+	m.share.PrepareText(ctx, introline.Sharing, introline.Stopped)
 }
 
 func (m *meetings) greets() bool {

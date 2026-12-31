@@ -102,6 +102,8 @@ type Call struct {
 	introDone   chan struct{}
 	repeatUntil time.Time
 	repeatFrom  time.Time
+	cue         *cue
+	cueLines    []*cueLine
 	line        openingLine
 	notes       noteQueue
 	hungUp      atomic.Bool
@@ -473,6 +475,9 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 		case <-t.C:
 		}
 		frame, ok := c.introFrame()
+		if !ok {
+			frame, ok = c.cueFrame()
+		}
 		if !ok {
 			frame, ok = c.mic.pop()
 		}

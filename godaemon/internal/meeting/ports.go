@@ -37,6 +37,11 @@ type repeater interface {
 	Repeat() (<-chan struct{}, bool)
 }
 
+type cuer interface {
+	LoadShare()
+	ShareCue(sharing bool) (done <-chan voicecall.CueEnd, ready bool)
+}
+
 type deliverySink interface {
 	Delivered(seq uint64, text string, at time.Time, delivery, reason string)
 }

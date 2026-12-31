@@ -3,13 +3,13 @@ package introline
 import "testing"
 
 func TestSentenceCombinesNameAndStyle(t *testing.T) {
-	if got := Sentence("弱雞", ""); got != "在這場會議裡，你的名字是弱雞。" {
+	if got := Sentence("弱雞", ""); got != "在這場會議裡，你的名字是弱雞。"+Rules {
 		t.Errorf("empty style: %q", got)
 	}
-	if got := Sentence("弱雞", "請用柔和的女聲，用台灣的說法"); got != "在這場會議裡，你的名字是弱雞。請用柔和的女聲，用台灣的說法。" {
+	if got := Sentence("弱雞", "請用柔和的女聲，用台灣的說法"); got != "在這場會議裡，你的名字是弱雞。請用柔和的女聲，用台灣的說法。"+Rules {
 		t.Errorf("with style: %q", got)
 	}
-	if got := Sentence("弱雞", "請用柔和的女聲，用台灣的說法。"); got != "在這場會議裡，你的名字是弱雞。請用柔和的女聲，用台灣的說法。" {
+	if got := Sentence("弱雞", "請用柔和的女聲，用台灣的說法。"); got != "在這場會議裡，你的名字是弱雞。請用柔和的女聲，用台灣的說法。"+Rules {
 		t.Errorf("trailing period: %q", got)
 	}
 }

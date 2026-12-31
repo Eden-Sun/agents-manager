@@ -27,7 +27,7 @@ const (
 	loud     = 200
 	calm     = voicecall.SampleRate / 20
 	shortest = voicecall.SampleRate
-	longest  = 25 * voicecall.SampleRate
+	longest  = 60 * voicecall.SampleRate
 	makeWait = 20 * time.Second
 	firstTry = 30 * time.Second
 	lastTry  = 10 * time.Minute

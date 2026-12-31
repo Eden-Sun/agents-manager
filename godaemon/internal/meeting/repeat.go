@@ -116,6 +116,7 @@ func (s *Service) awaitCue(r *session, turn uint64, done, stop <-chan struct{}) 
 	}
 	if !r.voice.silenced && (r.view.Speak != SpeakCalled || r.view.Presentation != "") {
 		s.endRepeat(r, "passed")
+		r.voice.repeatDue = time.Now().Add(passWindow)
 		s.publish(r)
 		return
 	}

@@ -65,7 +65,7 @@ func TestTheSentenceIsMadeOnceAndReplacedWithTheName(t *testing.T) {
 		m.Prepare(t.Context(), Target{Name: "弱雞", Style: ""})
 		wait(t, m.idle)
 	}
-	if asked.Load() != 1 || text.Load() != "在這場會議裡，你的名字是弱雞。" {
+	if asked.Load() != 1 || text.Load() != "在這場會議裡，你的名字是弱雞。"+introline.Rules {
 		t.Fatal(asked.Load(), text.Load())
 	}
 	if n := len(m.Frames("弱雞", "")); n != 105 {
@@ -83,7 +83,7 @@ func TestTheSentenceIsMadeOnceAndReplacedWithTheName(t *testing.T) {
 	m.Prepare(t.Context(), Target{Name: "[[slnc 9000]] Old  Joe", Style: ""})
 	wait(t, m.idle)
 	files, _ = os.ReadDir(m.Dir)
-	if text.Load() != "在這場會議裡，你的名字是slnc 9000 Old Joe。" || len(files) != 1 || m.Frames("弱雞", "請用台灣的說法") != nil {
+	if text.Load() != "在這場會議裡，你的名字是slnc 9000 Old Joe。"+introline.Rules || len(files) != 1 || m.Frames("弱雞", "請用台灣的說法") != nil {
 		t.Fatal(text.Load(), files)
 	}
 }
@@ -92,7 +92,7 @@ func TestWhatCannotBeUsedIsNotKept(t *testing.T) {
 	const rate = voicecall.SampleRate
 	for name, out := range map[string]string{
 		"nothing": "", "no base64": "!!", "another rate": wav(16000, [2]int{3000, 2 * rate}), "silent": wav(rate, [2]int{5, 2 * rate}),
-		"too short": wav(rate, [2]int{3000, 100}), "too long": wav(rate, [2]int{3000, 26 * rate}),
+		"too short": wav(rate, [2]int{3000, 100}), "too long": wav(rate, [2]int{3000, 61 * rate}),
 	} {
 		m := &Maker{Dir: t.TempDir(), Say: func(context.Context, string, []byte) (string, error) { return out, nil }}
 		m.Prepare(t.Context(), Target{Name: "a"})

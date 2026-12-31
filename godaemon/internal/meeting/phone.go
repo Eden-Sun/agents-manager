@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const captionRoom = 64
@@ -18,6 +19,7 @@ const captionRoom = 64
 type EnginePhone struct {
 	Intro func(name, style string) [][]byte
 	Again func() [][]byte
+	Share func(sharing bool) [][]byte
 }
 
 var _ Phone = EnginePhone{}
@@ -34,6 +36,9 @@ type engineCall struct {
 	redials  chan bool
 	done     chan error
 	again    func() [][]byte
+	load     func(sharing bool) [][]byte
+	shareMu  sync.Mutex
+	share    [2][][]byte
 }
 
 func introCache(load func(name, style string) [][]byte, name, style string) func() [][]byte {
@@ -59,6 +64,8 @@ func (p EnginePhone) Dial(ctx context.Context, slot *voicecall.MeetingReservatio
 		return nil, coded{no.Reason}
 	}
 	c := &engineCall{call: call, link: link, captions: make(chan Caption, captionRoom), redials: make(chan bool, 1), done: make(chan error, 1), again: p.Again}
+	c.load = p.Share
+	c.LoadShare()
 	ready := make(chan struct{})
 	go c.watch(ready)
 	select {
@@ -144,6 +151,36 @@ func (c *engineCall) Repeat() (<-chan struct{}, bool) {
 		return nil, false
 	}
 	return c.call.Repeat(c.again())
+}
+func (c *engineCall) LoadShare() {
+	if c.load == nil {
+		return
+	}
+	for i := range 2 {
+		c.shareMu.Lock()
+		missing := len(c.share[i]) == 0
+		c.shareMu.Unlock()
+		if !missing {
+			continue
+		}
+		frames := c.load(i == 1)
+		c.shareMu.Lock()
+		c.share[i] = frames
+		c.shareMu.Unlock()
+	}
+}
+func (c *engineCall) ShareCue(sharing bool) (<-chan voicecall.CueEnd, bool) {
+	c.shareMu.Lock()
+	sentence, frames := introline.Stopped, c.share[0]
+	if sharing {
+		sentence, frames = introline.Sharing, c.share[1]
+	}
+	c.shareMu.Unlock()
+	if len(frames) == 0 {
+		return nil, false
+	}
+	done, _ := c.call.Cue(sentence, frames)
+	return done, true
 }
 func (c *engineCall) Listen(on bool)                         { c.call.Listen(on) }
 func (c *engineCall) Captions() <-chan Caption               { return c.captions }

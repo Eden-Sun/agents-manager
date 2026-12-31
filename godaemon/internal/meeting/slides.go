@@ -49,6 +49,8 @@ type slidePages struct {
 	share          int64
 	shareAttempts  map[int64]int
 	lastPhase      string
+	confirmed      bool
+	overAttempt    int
 	queue          *slideEventQueue
 }
 
@@ -813,6 +815,7 @@ func (s *Service) slidePhaseLog(r *session, value any) {
 		from = "idle"
 	}
 	p.lastPhase = phase
+	p.confirm(phase)
 	attempt := p.currentAttempt
 	p.mu.Unlock()
 	if from != phase {
