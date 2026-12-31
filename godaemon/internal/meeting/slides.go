@@ -893,7 +893,9 @@ func (s *Service) closeSlideShare(r *session, reason string, conns int64, ctrl s
 	}
 	p.mu.Lock()
 	p.closed = p.closed || reason == "meeting_ended"
-	p.screenUnknown = false
+	if reason != "detached" && reason != "replaced" {
+		p.screenUnknown = false
+	}
 	if !p.active {
 		p.mu.Unlock()
 		return

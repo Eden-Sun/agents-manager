@@ -249,3 +249,24 @@ func TestSlidesUnknownScreenIsClearedOnlyWhenTheShareEnded(t *testing.T) {
 		})
 	}
 }
+
+func TestSlidesUnknownScreenSurvivesALostShare(t *testing.T) {
+	for _, lost := range []string{"detached", "replaced"} {
+		s, f, r := sharedDeck(t)
+		f.slideShowFail = true
+		if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		f.slideShowFail = false
+		s.handleSlidesEvent(r, `{"code":"`+lost+`","connections":1}`)
+		s.handleSlidesEvent(r, `{"code":"attached","connections":1}`)
+		state, _ := s.Slides(t.Context(), "state", "", "")
+		if m, _ := state.(map[string]any); m["screen_unknown"] != true {
+			t.Fatalf("%s: %v", lost, state)
+		}
+		s.handleSlidesEvent(r, `{"code":"stopped_by_page","connections":1}`)
+		if r.slides.screenIsUnknown() {
+			t.Fatalf("%s: still unknown after stopped_by_page", lost)
+		}
+	}
+}
