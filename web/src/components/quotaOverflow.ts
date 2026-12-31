@@ -22,7 +22,8 @@ const px = (v: string) => Number.parseFloat(v) || 0
 
 function outerWidth(el: HTMLElement): number {
   const s = getComputedStyle(el)
-  return el.offsetWidth ? el.offsetWidth + px(s.marginLeft) + px(s.marginRight) : 0
+  const width = el.getBoundingClientRect().width || el.offsetWidth
+  return width ? width + px(s.marginLeft) + px(s.marginRight) : 0
 }
 
 function fit(open: HTMLElement): number {
@@ -34,7 +35,7 @@ function fit(open: HTMLElement): number {
   for (const el of open.children) {
     if (el !== more && !el.classList.contains('quota-hp')) available -= outerWidth(el as HTMLElement)
   }
-  const hidden = hiddenCells(cells.map(outerWidth), available, QUOTA_MORE_PX, cells.findIndex((c) => c.classList.contains('focused')))
+  const hidden = hiddenCells(cells.map(outerWidth), available, QUOTA_MORE_PX, cells.findIndex((c) => c.matches('.focused, [data-focused]')))
   cells.forEach((c, i) => c.toggleAttribute('data-overflow', hidden[i]))
   return hidden.filter(Boolean).length
 }

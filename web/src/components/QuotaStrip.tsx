@@ -858,7 +858,7 @@ function Gauge({
       : t('{name} 已用盡 · 7d 額度增加後自動展開', { name: title })
     const miniTitle = ownCountdown ? `${miniTitleBase} · ${ownCountdown.full}` : miniTitleBase
     return (
-      <span className={`quota-hp exhausted-mini ${entry.kind}`} title={miniTitle}>
+      <span className={`quota-hp exhausted-mini ${entry.kind}`} title={miniTitle} data-focused={focused || undefined}>
         <button type="button" className="quota-mini-open" aria-expanded={open} aria-label={miniTitle} onClick={onOpen}>
           <span className="quota-head">
             <span className="quota-kind">

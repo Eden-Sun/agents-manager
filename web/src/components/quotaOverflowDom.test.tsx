@@ -1,9 +1,11 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
+import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { sharedMock } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
+import { setQuotaExhausted } from '../store/quotaExhausted'
+import { PHONE_LANDSCAPE_QUERY } from '../hooks/useMediaQuery'
 import { hiddenCells } from './quotaOverflow'
 import { QuotaStrip } from './QuotaStrip'
 
@@ -102,8 +104,74 @@ it('放不下：+N 的 N 等於藏起來的格數，點它打開含全部帳號�
   }
 })
 
-it('桌機三、四家餘額排成兩欄、11px', () => {
-  const desktop = balanceCss.slice(balanceCss.lastIndexOf('@media (width > 640px)'))
-  assert.match(desktop, /\[data-count='3'\],\s*\.quota-api-group\[data-count='4'\]\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*auto auto;/)
-  assert.match(desktop, /font-size:\s*11px;/)
+it('寬度改變時重新量：放得下後 +N 消失，再變窄又出現', async () => {
+  const observers = new Set<() => void>()
+  const original = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    private readonly run: () => void
+    constructor(callback: ResizeObserverCallback) {
+      this.run = () => callback([], this)
+    }
+    observe() {
+      observers.add(this.run)
+    }
+    unobserve() {}
+    disconnect() {
+      observers.delete(this.run)
+    }
+  }
+  let restore = layout(150)
+  const resize = async (width: number) => {
+    restore()
+    restore = layout(width)
+    await act(async () => {
+      for (const run of [...observers]) run()
+    })
+  }
+  try {
+    await mountStrip()
+    assert.ok(!noPill())
+    await resize(2000)
+    assert.ok(noPill())
+    assert.equal(cells().filter((c) => c.hasAttribute('data-overflow')).length, 0)
+    await resize(150)
+    assert.ok(!noPill())
+  } finally {
+    restore()
+    globalThis.ResizeObserver = original
+  }
+})
+
+it('目前帳號標了已用盡：小格排在最後，仍留在列上不收進 +N', async () => {
+  const restore = layout(150)
+  try {
+    await mountStrip()
+    await unmountAll()
+    setQuotaExhausted('local|claude|', true, 60)
+    await mount(<QuotaStrip focusKind="claude" />)
+    await until(() => document.querySelector('.quota-hp.exhausted-mini.claude') !== null, '小格畫出來')
+    const mini = document.querySelector('.quota-hp.exhausted-mini.claude')!
+    assert.equal(mini.getAttribute('data-focused'), 'true')
+    assert.equal(mini.hasAttribute('data-overflow'), false)
+    assert.ok(cells().filter((c) => c !== mini).every((c) => c.hasAttribute('data-overflow')))
+  } finally {
+    setQuotaExhausted('local|claude|', false, null)
+    restore()
+  }
+})
+
+it('橫放手機：不量、沒有 +N，餘額的 2x2 規則也套不到', async () => {
+  const restore = layout(150)
+  const original = window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: q === PHONE_LANDSCAPE_QUERY, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    await mountStrip()
+    assert.ok(noPill())
+    assert.equal(document.querySelector('.quota-open')!.hasAttribute('data-fit'), false)
+    assert.equal(cells().filter((c) => c.hasAttribute('data-overflow')).length, 0)
+    assert.match(balanceCss, /\.quota-open\[data-fit\] ~ \.quota-api-group\[data-count='4'\]\s*\{[^}]*grid-template-columns/)
+  } finally {
+    window.matchMedia = original
+    restore()
+  }
 })
