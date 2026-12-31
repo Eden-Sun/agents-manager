@@ -25,5 +25,5 @@ test('額度列放不下時水平捲動，格子不被擠壓；有更多格時�
 test('整條額度列沒有外框', () => {
   const base = css.match(/(?:^|\n)\.quota-open \{([^}]*)\}/)
   assert.ok(base)
-  assert.doesNotMatch(base[1]!, /border/)
+  assert.doesNotMatch(base[1]!, /border|background/)
 })

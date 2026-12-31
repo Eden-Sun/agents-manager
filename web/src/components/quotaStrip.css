@@ -14,7 +14,6 @@
   align-items: center;
   gap: 0;
   padding: 4px 2px;
-  background: var(--bg-panel);
 }
 
 .quota-open[data-fade-right]:not([data-fade-left]) {
@@ -1359,6 +1358,7 @@
 }
 
 .main-head .quota-open[data-fit] {
+  flex: 0 1 auto;
   overflow: hidden;
 }
 

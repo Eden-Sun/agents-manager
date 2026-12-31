@@ -56,7 +56,7 @@ it('目前 bot 的那一格優先留下', () => {
   assert.deepEqual(hiddenCells([100, 100, 100], 250, 40, 2), [false, true, false])
 })
 
-function layout(openWidth: number): () => void {
+function layout(stripWidth: number): () => void {
   const proto = HTMLElement.prototype as unknown as Record<string, unknown>
   const saved = (['offsetWidth', 'clientWidth'] as const).map((n) => [n, Object.getOwnPropertyDescriptor(proto, n)] as const)
   Object.defineProperty(proto, 'offsetWidth', {
@@ -68,7 +68,7 @@ function layout(openWidth: number): () => void {
   Object.defineProperty(proto, 'clientWidth', {
     configurable: true,
     get(this: HTMLElement) {
-      return this.classList.contains('quota-open') ? openWidth : 0
+      return this.classList.contains('quota-strip') ? stripWidth : 0
     },
   })
   return () => {
@@ -82,10 +82,10 @@ function layout(openWidth: number): () => void {
 const window_ = (used: number) => ({ used_pct: used, low: false, critical: false, resets_at: new Date(Date.now() + 3_600_000).toISOString(), observed_at: null })
 const reading = { five_hour: window_(40), seven_day: window_(40), fable: null, reset_credits: null, limit_hit: null, plan: null, updated_at: new Date().toISOString(), stale: false, host: 'local' }
 
-async function mountStrip() {
+async function mountStrip(extra: Record<string, typeof reading> = {}) {
   mockApi(sharedMock)
   resetStoreForTest()
-  useStore.setState({ quota: { claude: reading, codex: reading, grok: reading }, identities: [] } as never)
+  useStore.setState({ quota: { claude: reading, codex: reading, grok: reading, ...extra }, identities: [] } as never)
   await mount(<QuotaStrip />)
   await until(() => document.querySelector('.quota-hp') !== null, '額度格畫出來')
 }
@@ -218,5 +218,109 @@ it('橫放手機：不量、沒有 +N，餘額的 2x2 規則也套不到', async
   } finally {
     window.matchMedia = original
     restore()
+  }
+})
+
+function hugLayout(stripWidth: () => number, apiWidth: number, cellWidths: number[]): { restore: () => void; fire: () => Promise<number> } {
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+  const saved = (['offsetWidth', 'clientWidth'] as const).map((n) => [n, Object.getOwnPropertyDescriptor(proto, n)] as const)
+  const original = globalThis.ResizeObserver
+  const observers = new Map<() => void, Set<Element>>()
+  const cellWidth = (el: HTMLElement) => cellWidths[cells().indexOf(el)] ?? 0
+  const openWidth = () =>
+    cells().reduce((sum, c) => sum + (c.hasAttribute('data-overflow') ? 0 : cellWidth(c)), 0) + (noPill() ? 0 : 40)
+  Object.defineProperty(proto, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.classList.contains('quota-api-group')) return apiWidth
+      return this.classList.contains('quota-hp') ? cellWidth(this) : 0
+    },
+  })
+  Object.defineProperty(proto, 'clientWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.classList.contains('quota-strip')) return stripWidth()
+      return this.classList.contains('quota-open') ? openWidth() : 0
+    },
+  })
+  globalThis.ResizeObserver = class {
+    private readonly run: () => void
+    constructor(callback: ResizeObserverCallback) {
+      this.run = () => callback([], this)
+    }
+    observe(el: Element) {
+      const seen = observers.get(this.run) ?? new Set<Element>()
+      observers.set(this.run, seen.add(el))
+    }
+    unobserve() {}
+    disconnect() {
+      observers.delete(this.run)
+    }
+  }
+  return {
+    fire: async () => {
+      let watched = 0
+      await act(async () => {
+        for (const [run, seen] of [...observers]) {
+          if (seen.has(document.querySelector('.quota-strip')!)) watched++
+          run()
+        }
+      })
+      return watched
+    },
+    restore: () => {
+      for (const [n, d] of saved) {
+        if (d) Object.defineProperty(proto, n, d)
+        else delete proto[n]
+      }
+      globalThis.ResizeObserver = original
+    },
+  }
+}
+
+const hiddenNow = () => cells().map((c) => c.hasAttribute('data-overflow'))
+
+it('預算是外層寬度扣掉餘額群組；下一格太寬就收進 +N', async () => {
+  let width = 2000
+  const dom = hugLayout(() => width, 80, [97, 105, 118, 191])
+  try {
+    await mountStrip({ agy: reading })
+    await until(() => cells().length === 4, '四格')
+    await until(() => document.querySelectorAll('.quota-strip > .quota-api-group').length === 1, '餘額群組畫出來')
+    width = 97 + 105 + 118 + 40 + 80 + 100
+    await dom.fire()
+    assert.deepEqual(hiddenNow(), [false, false, false, true])
+    assert.equal(pill().textContent, '+1 ▾')
+    width = 97 + 105 + 118 + 191 + 80 + 1
+    await dom.fire()
+    assert.deepEqual(hiddenNow(), [false, false, false, false])
+    width -= 1
+    await dom.fire()
+    assert.ok(hiddenNow().includes(true))
+  } finally {
+    dom.restore()
+  }
+})
+
+it('.quota-open 縮成剛好包住格子後，反覆調寬調窄結果只由外層寬度決定', async () => {
+  let width = 1600
+  const dom = hugLayout(() => width, 80, [97, 105, 118])
+  try {
+    await mountStrip()
+    const at = new Map<number, string>()
+    const widths = Array.from({ length: 26 }, (_, i) => 100 + i * 20)
+    for (const w of [...widths, ...[...widths].reverse()]) {
+      width = w
+      assert.ok((await dom.fire()) > 0, '要觀察 .quota-strip')
+      const first = hiddenNow().join()
+      await dom.fire()
+      await dom.fire()
+      assert.equal(hiddenNow().join(), first, `${w}`)
+      assert.equal(at.get(w) ?? first, first, `${w}`)
+      at.set(w, first)
+    }
+    assert.ok(!at.get(600)!.includes('true'))
+  } finally {
+    dom.restore()
   }
 })
