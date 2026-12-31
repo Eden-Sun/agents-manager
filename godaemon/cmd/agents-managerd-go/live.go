@@ -127,9 +127,13 @@ func (c *core) openLiveAPI() error {
 	if err != nil {
 		return fmt.Errorf("live UI: %w", err)
 	}
+	keepDays := config.DefaultOutboxExpiredKeepDays
+	if cfgNow, err := config.Load(dir); err == nil {
+		keepDays = cfgNow.Server.OutboxExpiredKeepDaysOrDefault()
+	}
 	deps.SetEmitter(nil)
 	deps.Configure(deps.Deps{
-		DB: c.conn, LiveStore: c.store, DataDir: dir, UIToken: token,
+		DB: c.conn, LiveStore: c.store, DataDir: dir, UIToken: token, OutboxExpiredKeepDays: keepDays,
 		ServiceTokens:  auth.ServiceTokenSources(dir, serviceTokenIDs...),
 		FleetOperators: c.fleetOperators, Live: true, Upstream: newUnhandledInGo(),
 		WSTickets: wsticket.New(),

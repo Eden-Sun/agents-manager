@@ -48,6 +48,35 @@
   text-align: center;
 }
 
+.shelf-outbox-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.shelf-outbox-slot:empty {
+  display: none;
+}
+
+@media (width > 1024px) {
+  .shelf.with-expired.open {
+    width: 252px;
+  }
+}
+
+.shelf-expired-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 .shelf-head .shelf-clear:hover:not(:disabled) {
   color: var(--danger);
 }

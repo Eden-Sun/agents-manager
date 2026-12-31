@@ -61,7 +61,7 @@ func runDownload(t *testing.T, dir, name, gap string) string {
 }
 
 func runListRaw(t *testing.T, dir string) string {
-	return shOut(t, ListScript(dir))
+	return shOut(t, ListScript(dir, 0))
 }
 
 func runList(t *testing.T, dir string) string { return runListRaw(t, physical(t, dir)) }
@@ -437,10 +437,10 @@ func TestLsofEscapedNonASCIINamesStillMatch(t *testing.T) {
 	}
 }
 
-func TestTheShareBotsListingScriptNeverDeletesWhileTheNormalOneStillDoes(t *testing.T) {
-	normal := ListScript("/U/m/outbox/01A")
+func TestTheShareBotsListingScriptNeverExpiresWhileTheNormalOneMoves(t *testing.T) {
+	normal := ListScript("/U/m/outbox/01A", 0)
 	keep := ListScriptKeep("/U/m/outbox/01A")
-	if !strings.Contains(normal, "-exec rm -f") || !strings.Contains(normal, "-mmin +60") {
+	if !strings.Contains(normal, "-mmin +60") || !strings.Contains(normal, "-cmin +60") || !strings.Contains(normal, "outbox-expired") || strings.Contains(normal, "-exec rm -f") {
 		t.Fatal(normal)
 	}
 	if strings.Contains(keep, "rm -f") || strings.Contains(keep, "-mmin") || strings.Contains(keep, "-cmin") {

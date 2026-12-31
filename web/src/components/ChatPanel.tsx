@@ -129,7 +129,7 @@ import { ApiBalanceInline } from './ApiBalanceInline'
 import { PreviewPanel } from './PreviewPanel'
 import { isTopLevelBot } from '../store/routeSync'
 import { ToolsHint } from './Tools'
-import { coldPlaceholder, compactTokens } from '../lib/composerCost'
+import { coldPlaceholder } from '../lib/composerCost'
 import { COMPACTING_LABEL } from './lampLabel'
 import { GPT_61_SOL_CONTEXT_WINDOW, effectiveModelOf, sol500kContext, solWindowApplies } from '../lib/codexContextWindow'
 import { ChildNoticeMessages } from './ChildNoticeMessages'
@@ -140,6 +140,7 @@ import './composerPhoneCard.css'
 import './phoneChatRows.css'
 import './messageFooter.css'
 import { pctOf } from '../lib/claudeContext'
+import { contextFigures, contextPctLabel, contextText, tokenCountLabel } from '../lib/contextSize'
 
 const NO_QUEUED_ATTACHMENTS: Message['attachments'] = []
 
@@ -1377,18 +1378,6 @@ function Composer({
   return phone ? composer : <>{children}{composer}</>
 }
 
-function pct(n: number): string {
-  const r = Math.round(n * 10) / 10
-  return `${Number.isInteger(r) ? r : r.toFixed(1)}%`
-}
-
-function contextUsedShort(detail: string | null): string | null {
-  if (!detail) return null
-  const slash = detail.indexOf('/')
-  const used = (slash === -1 ? detail : detail.slice(0, slash)).trim()
-  return used || null
-}
-
 function SlItem({ k, children, title, className }: { k: string; children: ReactNode; title?: string; className?: string }) {
   return (
     <span className={`sl-item${className ? ' ' + className : ''}`} title={title} data-k={k}>
@@ -1508,24 +1497,26 @@ function useContextReading(botId: string, status: StatusInfo | null, text: strin
           ? pctOf(usedTokens, windowSize)
           : (fields?.contextUsedPct ?? status?.context_used_pct ?? (usedTokens !== null && windowSize !== null && windowSize > 0 ? (usedTokens / windowSize) * 100 : null))
   const ctxDetail = limit !== null
-    ? `${compactTokens(usedTokens!)}/${compactTokens(limit)}`
+    ? `${tokenCountLabel(usedTokens!)}/${tokenCountLabel(limit)}`
     : solOn
-      ? solCtx ? `${compactTokens(solCtx.tokens)}/${compactTokens(GPT_61_SOL_CONTEXT_WINDOW)}` : null
+      ? solCtx ? `${tokenCountLabel(solCtx.tokens)}/${tokenCountLabel(GPT_61_SOL_CONTEXT_WINDOW)}` : null
       : status && status.context_used_tokens !== null && status.context_size !== null
-        ? `${compactTokens(status.context_used_tokens)}/${compactTokens(status.context_size)}`
+        ? `${tokenCountLabel(status.context_used_tokens)}/${tokenCountLabel(status.context_size)}`
         : !status?.context_unknown && usedTokens !== null && windowSize !== null && windowSize > 0
-          ? `${compactTokens(usedTokens)}/${compactTokens(windowSize)}`
+          ? `${tokenCountLabel(usedTokens)}/${tokenCountLabel(windowSize)}`
           : null
   const ctxTitle = limit !== null
-    ? t('已用 {detail} tokens；到 {limit} 自動壓縮（模型視窗 {window}）', { detail: ctxDetail ?? '', limit: compactTokens(limit), window: windowSize !== null ? compactTokens(windowSize) : '—' })
+    ? t('已用 {detail} tokens；到 {limit} 自動壓縮（模型視窗 {window}）', { detail: ctxDetail ?? '', limit: tokenCountLabel(limit), window: windowSize !== null ? tokenCountLabel(windowSize) : '—' })
     : ctxDetail ? t('已用 {detail} tokens', { detail: ctxDetail }) : undefined
-  return { kind, line, footer, fields, pct: status?.context_unknown ? null : ctxPct, detail: status?.context_unknown ? null : ctxDetail, title: ctxTitle, unknown: Boolean(status?.context_unknown) }
+  const unknown = Boolean(status?.context_unknown)
+  const figures = unknown ? null : contextFigures({ tokens: usedTokens, pct: ctxPct, size: windowSize })
+  return { kind, line, footer, fields, pct: unknown ? null : ctxPct, detail: unknown ? null : ctxDetail, title: ctxTitle, unknown, figures, text: figures ? contextText(figures) : null, narrowText: figures ? contextText(figures, { narrow: true }) : null }
 }
 
 export function StatusLineBar({ botId, status, text }: { botId: string; status: StatusInfo | null; text: string | null }) {
   const t = useT()
   const phone = useMediaQuery(PHONE_QUERY)
-  const { kind, line, footer, fields, pct: ctxPct, detail: ctxDetail, title: ctxTitle } = useContextReading(botId, status, text)
+  const { kind, line, footer, fields, text: ctxText, narrowText: ctxNarrow, title: ctxTitle } = useContextReading(botId, status, text)
   if (!status && !footer) {
     if (!line && kind !== 'codex') return null
     return (
@@ -1554,15 +1545,15 @@ export function StatusLineBar({ botId, status, text }: { botId: string; status: 
           {cwd.replace(/^\/Users\/[^/]+/, '~')}
         </SlItem>
       ) : null}
-      {ctxPct !== null ? (
+      {ctxText !== null ? (
         <SlItem k="context" title={ctxTitle}>
-          {pct(ctxPct)}{ctxDetail ? <span className="sl-dim"> · {ctxDetail}</span> : null}
+          {phone ? ctxNarrow : ctxText}
           {phone ? null : <KeepWarmSkipButton botId={botId} />}
         </SlItem>
       ) : status?.context_unknown ? (
         <SlItem k="context" title={t('剛 resume／壓縮，等下一回合更新')}>—</SlItem>
       ) : null}
-      {status ? <StatusCache botId={botId} status={status} /> : null}
+      {status ? <StatusCache botId={botId} status={status} context={ctxText === null} /> : null}
       {}
       {status?.version ? (
         <SlItem k={t('版本')} className="sl-version">
@@ -1728,14 +1719,15 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   }, [blockedUi.armed])
   const blockedFull = blockedUi.open
   const phoneCtx = useContextReading(botId ?? '', statusInfo, run?.status_line ?? null)
-  const phoneUsed = phoneCtx.unknown ? null : contextUsedShort(phoneCtx.detail)
-  const phonePctLabel = phoneCtx.pct !== null ? `${Math.round(phoneCtx.pct)}%` : null
+  const phoneTokens = phoneCtx.figures?.tokens ?? null
+  const phoneUsed = phoneTokens !== null ? tokenCountLabel(phoneTokens) : null
+  const phonePctLabel = phoneCtx.figures?.pct != null ? contextPctLabel(phoneCtx.figures.pct) : null
   const phoneBoth = phoneUsed !== null && phonePctLabel !== null
   const phoneHasCtx = phonePctLabel !== null || phoneCtx.unknown || phoneUsed !== null
   const phoneAriaCtx = phoneBoth
     ? ` · context ${phoneUsed} · ${phonePctLabel}`
     : phonePctLabel
-      ? ` · context ${pct(phoneCtx.pct!)}`
+      ? ` · context ${phonePctLabel}`
       : phoneUsed
         ? ` · context ${phoneUsed}`
         : ''
@@ -1882,25 +1874,20 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             <button
               type="button"
               ref={mobileContextAnchor}
-              className={`icon-btn mobile-git-info${statusInfo?.account_warning ? ' warn' : ''}${phoneHasCtx ? ' has-ctx' : ''}${phoneBoth ? ' has-both' : ''}`}
+              className={`icon-btn mobile-git-info${statusInfo?.account_warning ? ' warn' : ''}${phoneHasCtx ? ' has-ctx' : ''}`}
               aria-label={`${statusInfo?.account_warning ? t('Context 與專案（帳號警告）') : t('Context 與專案')}${phoneAriaCtx}`}
               title={phoneCtx.title}
               aria-haspopup="dialog"
               aria-expanded={gitInfoBotId === botId}
               onClick={() => setGitInfoBotId((open) => open === botId ? null : botId)}
             >
-              {phoneBoth ? (
-                <span className="mobile-ctx" aria-hidden="true">
-                  <span className="mobile-ctx-k">{phoneUsed}</span>
-                  <span className="mobile-ctx-pct">{phonePctLabel}</span>
-                </span>
+              {phoneUsed !== null ? (
+                <span className="mobile-ctx" aria-hidden="true">{phoneUsed}</span>
               ) : (
                 <>
                   <GitIcon />
                   {phonePctLabel ? (
                     <span className="mobile-ctx" aria-hidden="true">{phonePctLabel}</span>
-                  ) : phoneUsed ? (
-                    <span className="mobile-ctx" aria-hidden="true">{phoneUsed}</span>
                   ) : phoneCtx.unknown ? (
                     <span className="mobile-ctx" aria-hidden="true">—</span>
                   ) : null}

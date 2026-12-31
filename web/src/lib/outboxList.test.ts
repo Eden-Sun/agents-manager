@@ -132,8 +132,9 @@ test('分享用 bot 的檔案 404：不說「一小時」，說保留 14 天', (
   assert.equal(kept.gone, true)
   assert.match(kept.text, /14 天/)
   assert.doesNotMatch(kept.text, /一小時/)
-  assert.match(downloadFailure('報價.pdf', e).text, /一小時/, '一般 bot 照舊')
-  assert.match(downloadFailure('報價.pdf', e, false).text, /一小時/)
+  assert.match(downloadFailure('報價.pdf', e).text, /過期保留區/, '一般 bot 移進保留區可叫回')
+  assert.match(downloadFailure('報價.pdf', e, false).text, /過期保留區/)
+  assert.doesNotMatch(downloadFailure('報價.pdf', e).text, /一小時後會自動清掉/)
 })
 
 test('子資料夾裡的檔：相對路徑拆成資料夾前綴與檔名（存檔名只取最後一段）', () => {

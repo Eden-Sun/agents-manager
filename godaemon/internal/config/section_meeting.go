@@ -31,6 +31,7 @@ type MeetingCfg struct {
 	Name         string           `toml:"name,omitempty"`
 	NameSounds   []string         `toml:"name_sounds,omitempty"`
 	Project      string           `toml:"project,omitempty"`
+	Slides       *bool            `toml:"slides,omitempty"`
 	LeadMinutes  int              `toml:"lead_minutes,omitempty"`
 	OutputGainDB int              `toml:"output_gain_db,omitempty"`
 	Roles        []MeetingRoleCfg `toml:"roles,omitempty"`

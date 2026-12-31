@@ -251,19 +251,6 @@ export function VoiceCallOverlay() {
       {sheetOpen && !autoCloseEnded ? (
         <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={t('{name} 語音通話', { name: botName ?? '' })}>
           <div ref={sheetRef} className={`vc-sheet vc-phase-${phase}${attention ? ' has-attention' : ''}`}>
-            {live ? (
-              <button
-                ref={minimizeBtnRef}
-                type="button"
-                className="vc-minimize-btn"
-                aria-label={t('縮小')}
-                title={t('縮小')}
-                onClick={minimizeVoiceCallSheet}
-              >
-                {MINIMIZE_ICON}
-              </button>
-            ) : null}
-
             {said.length > 0 ? (
               <div className="vc-head">
                 <div className="vc-head-title">
@@ -358,6 +345,22 @@ export function VoiceCallOverlay() {
                 <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
               ) : null}
             </div>
+
+            {live ? (
+              <div className="vc-minimize-row">
+                <button
+                  ref={minimizeBtnRef}
+                  type="button"
+                  className="vc-minimize-btn"
+                  aria-label={t('縮小')}
+                  title={t('縮小')}
+                  onClick={minimizeVoiceCallSheet}
+                >
+                  {MINIMIZE_ICON}
+                  <span>{t('縮小')}</span>
+                </button>
+              </div>
+            ) : null}
 
             <div className="vc-controls">
               {live ? (

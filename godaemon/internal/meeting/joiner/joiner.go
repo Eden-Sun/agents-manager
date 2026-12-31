@@ -2,6 +2,8 @@ package joiner
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"log/slog"
 	"os"
 	"strings"
@@ -31,6 +33,7 @@ const (
 	CodeBrowserGone    = "browser_gone"
 	CodeWatchdog       = "watchdog"
 	CodeLeft           = "left"
+	CodeMeetingChanged = "meeting_changed"
 )
 
 var messages = map[string]string{
@@ -52,6 +55,7 @@ var messages = map[string]string{
 	CodeBrowserGone:    "會議瀏覽器已結束 / The meeting browser ended",
 	CodeWatchdog:       "daemon 沒有回應，頁面已離開 / The page left because the daemon did not answer",
 	CodeLeft:           "已離開會議 / Left the meeting",
+	CodeMeetingChanged: "會議已換成另一場 / The meeting was replaced by another one",
 }
 
 type Error struct {
@@ -99,9 +103,11 @@ func (j *Joiner) Timing() JoinTiming {
 }
 
 type Config struct {
-	Dir    string
-	Chrome string
-	Name   func() string
+	Dir         string
+	Chrome      string
+	Name        func() string
+	Slides      bool
+	SlidesEvent func(payload string)
 }
 
 type timing struct {
@@ -137,6 +143,14 @@ func New(cfg Config) (*Joiner, error) {
 	p, err := loadProfile(profileJSON)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Slides {
+		token := make([]byte, 16)
+		if _, err := rand.Read(token); err != nil {
+			return nil, err
+		}
+		p.Slides = true
+		p.SlidesToken = hex.EncodeToString(token)
 	}
 	return &Joiner{cfg: cfg, profile: p, timing: defaultTiming}, nil
 }

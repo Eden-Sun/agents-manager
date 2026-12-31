@@ -35,11 +35,6 @@ export function nearestTickIndex(tokens: number | null | undefined): number {
   return best
 }
 
-export function formatContext(tokens: number): string {
-  if (tokens >= 1_000_000) return `${tokens / 1_000_000}M`
-  return `${Math.round(tokens / 1000)}k`
-}
-
 export function numberOrNull(raw: string): number | null {
   const t = raw.trim()
   if (t === '') return null

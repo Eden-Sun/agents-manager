@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/calltalk"
@@ -39,6 +40,7 @@ var (
 	ErrNotEntry    = errors.New("meeting_other_bot")
 	ErrState       = errors.New("meeting_state")
 	ErrChanged     = errors.New("meeting_changed")
+	ErrDeckChanged = errors.New("deck_changed")
 	ErrCleanup     = errors.New("meeting_cleanup")
 
 	ErrRepeatOff          = errors.New("repeat_speak_off")
@@ -71,6 +73,7 @@ type Meeting struct {
 	JoinedAt     *time.Time `json:"joined_at"`
 	AloneUntil   *time.Time `json:"alone_until"`
 	Reconnecting bool       `json:"reconnecting"`
+	Slides       bool       `json:"slides,omitempty"`
 	Error        *Problem   `json:"error,omitempty"`
 
 	Presentation  string     `json:"presentation,omitempty"`
@@ -99,15 +102,22 @@ type Config struct {
 	Lead     func(context.Context, string) bool
 	Eligible func(context.Context, string) bool
 	Emit     func(context.Context, string, any) error
+	Slides   bool
 
 	LeadMinutes func() int
 	NotifyGuest func(bot, id string, atLead bool)
+
+	Project func() string
+	Member  func(context.Context, string) (project, name string, err error)
+	Now     func() time.Time
 }
 
 type Service struct {
 	agenda      agenda
 	cfg         Config
 	mu          sync.Mutex
+	slideMu     sync.Mutex
+	slideQueue  atomic.Pointer[slideEventQueue]
 	current     *session
 	closed      bool
 	retryDone   chan struct{}
@@ -116,6 +126,7 @@ type Service struct {
 	warming     *warming
 
 	notices *courier
+	deckMu  sync.Mutex
 }
 
 type session struct {
@@ -147,7 +158,8 @@ type session struct {
 	qaTimer     *time.Timer
 	followTimer *time.Timer
 
-	marks []marked
+	marks  []marked
+	slides *slidePages
 
 	repeatTurn  uint64
 	repeatTimer *time.Timer
@@ -181,6 +193,10 @@ func (s *Service) leadTime() time.Duration {
 }
 
 func (s *Service) publish(r *session) {
+	if r.slides != nil && (r.view.State == Ended || r.view.State == Failed) {
+		s.closeSlideShare(r, "meeting_ended", 0, slideControl{}, r.view.Presentation != "", r.view.Reconnecting)
+		r.slides.clear()
+	}
 	_ = s.cfg.Emit(context.Background(), "meeting", r.view)
 }
 
@@ -261,8 +277,13 @@ func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
 func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
-	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB())}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name, Slides: s.cfg.Slides}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB()), slides: newSlidePages()}
 	s.current = r
+	if s.cfg.Slides {
+		s.startSlidesQueue(r)
+	} else {
+		s.slideQueue.Store(nil)
+	}
 	return r
 }
 

@@ -24,10 +24,19 @@ func init() {
 	deps.RouteWrite(http.MethodPut, upcoming, group, deps.UserAndBot, handler)
 	deps.RouteWrite(http.MethodPut, upcoming+"/{meeting}", group, deps.UserOnly, handler)
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/meeting", group, deps.UserAndBot, handler)
+	deps.RouteWrite(http.MethodPut, "/api/bots/{id}/meeting/slides", group, deps.UserAndBot, handler)
+	const slides = "/api/meeting/staged-slides"
+	deps.RouteGroup(slides, group, deps.UserOnly, handler)
+	deps.RouteGroup(slides+"/file", group, deps.UserOnly, handler)
+	deps.RouteWrite(http.MethodDelete, slides, group, deps.UserOnly, handler)
 	for _, path := range []string{
 		"/api/bots/{id}/meeting/prepare",
 		"/api/meeting/gates",
 		"/api/meeting/leave",
+		"/api/meeting/slides",
+		"/api/meeting/slides/pages/begin",
+		"/api/meeting/slides/pages/finish",
+		"/api/meeting/slides/pages/{n}",
 		"/api/meeting/presentation",
 		"/api/meeting/repeat",
 	} {

@@ -1,8 +1,9 @@
 
 import { useEffect, useState, useMemo } from 'react'
-import { fetchApiBotUsage, fetchApiTurnTimeline, formatTokensK, type ApiBotUsage } from '../api/apiBotUsage'
+import { fetchApiBotUsage, fetchApiTurnTimeline, type ApiBotUsage } from '../api/apiBotUsage'
 import { useT } from '../lib/i18n'
 import { useUserTimeZone, userTimeZone, zonedParts } from '../lib/userTime'
+import { tokenCountLabel } from '../lib/contextSize'
 
 export interface OverviewCategory {
   key: string
@@ -354,7 +355,7 @@ export function ApiBotCostOverview({
                     <span className="cat-label">{c.label}</span>
                   </td>
                   <td className="td-num mono">
-                    {c.tokens > 0 ? formatTokensK(c.tokens) : '—'}
+                    {c.tokens > 0 ? tokenCountLabel(c.tokens) : '—'}
                   </td>
                   <td className="td-num mono">${c.cost_usd.toFixed(4)}</td>
                   <td className="td-num mono">
@@ -385,7 +386,7 @@ export function ApiBotCostOverview({
                     <span className="turn-details">
                       {t('{n} 次請求 · {tokens} tokens', {
                         n: turn.requests,
-                        tokens: formatTokensK(totalTokens),
+                        tokens: tokenCountLabel(totalTokens),
                       })}
                     </span>
                   </div>

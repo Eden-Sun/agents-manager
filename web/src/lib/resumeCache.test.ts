@@ -6,7 +6,7 @@ import { toResumeCache } from '../api/normalize'
 test('the resume estimate is read from the daemon field and worded with tokens and dollars', () => {
   const rc = toResumeCache({ likely_expired: true, estimated_cache_write_usd: 0.6565, context_tokens: 82060, session_id: 's' })
   assert.deepEqual(rc, { likely_expired: true, estimated_cache_write_usd: 0.6565, context_tokens: 82060 })
-  assert.match(resumeCacheWarning(rc, false) ?? '', /82K.*\$0\.66/)
+  assert.match(resumeCacheWarning(rc, false) ?? '', /82k.*\$0\.66/)
   assert.match(resumeCacheChip(rc, false) ?? '', /\$0\.66/)
 })
 

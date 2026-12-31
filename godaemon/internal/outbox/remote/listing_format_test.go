@@ -40,7 +40,7 @@ func TestRemoteListNeitherStatDialectIsAListingError(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "report.txt"), []byte("hello"), 0o644))
 	bin := t.TempDir()
 	writeExec(t, filepath.Join(bin, "stat"), "#!/bin/sh\nexit 1\n")
-	out := shOut(t, ListScript(physical(t, dir)), "PATH="+bin+":"+os.Getenv("PATH"))
+	out := shOut(t, ListScript(physical(t, dir), 0), "PATH="+bin+":"+os.Getenv("PATH"))
 	if strings.Contains(out, "AM_OUTBOX_OK") {
 		t.Fatalf("listing served without a working stat dialect: %q", out)
 	}

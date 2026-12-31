@@ -39,9 +39,11 @@ type Env interface {
 }
 
 type Target struct {
-	Conn Conn
-	Dir  string
-	Keep bool
+	Conn       Conn
+	Dir        string
+	ExpiredDir string
+	Keep       bool
+	KeepDays   int
 }
 
 var (
@@ -94,8 +96,12 @@ func ResolveTarget(ctx context.Context, env Env, botID string) (*Target, error) 
 	if !ok {
 		return nil, notFound("bot")
 	}
+	expiredDir, ok := RemoteExpiredDir(home, instance, hasInstance, botID)
+	if !ok {
+		return nil, notFound("bot")
+	}
 	share, err := env.IsShareBot(ctx, botID)
-	return &Target{Conn: conn, Dir: dir, Keep: err != nil || share}, nil
+	return &Target{Conn: conn, Dir: dir, ExpiredDir: expiredDir, Keep: err != nil || share}, nil
 }
 
 func List(ctx context.Context, t *Target, now uint64) map[string]any {
@@ -103,7 +109,7 @@ func List(ctx context.Context, t *Target, now uint64) map[string]any {
 	if !t.Conn.IsConnected() {
 		return DisconnectedListBody(name, t.Keep)
 	}
-	script := ListScript(t.Dir)
+	script := ListScript(t.Dir, t.KeepDays)
 	if t.Keep {
 		script = ListScriptKeep(t.Dir)
 	}
@@ -438,7 +444,7 @@ func Delete(ctx context.Context, t *Target, requested string) error {
 	}
 }
 
-func ListFor(ctx context.Context, env Env, botID string, now uint64) (map[string]any, bool, error) {
+func ListFor(ctx context.Context, env Env, botID string, now uint64, keepDays int) (map[string]any, bool, error) {
 	t, err := ResolveTarget(ctx, env, botID)
 	if err != nil {
 		var lc *ports.LcError
@@ -450,5 +456,75 @@ func ListFor(ctx context.Context, env Env, botID string, now uint64) (map[string
 	if t == nil {
 		return nil, false, nil
 	}
+	t.KeepDays = outbox.ExpiredKeepDaysOrDefault(keepDays)
 	return List(ctx, t, now), true, nil
+}
+
+func ListExpired(ctx context.Context, t *Target) map[string]any {
+	name := t.Conn.Name()
+	keepDays := outbox.ExpiredKeepDaysOrDefault(t.KeepDays)
+	if !t.Conn.IsConnected() {
+		return map[string]any{"files": []any{}, "keep_days": keepDays, "reason": "outbox_remote_unreachable", "host": name}
+	}
+	out, err := t.Conn.ExecTimeout(ctx, ListExpiredScript(t.ExpiredDir, keepDays), ListTimeout)
+	if err != nil {
+		slog.Warn("could not list a remote expired outbox", "host", name, "error", err)
+	}
+	return ExpiredListBody(name, keepDays, utf8lossy.String(out), err)
+}
+
+func ListExpiredFor(ctx context.Context, env Env, botID string, keepDays int) (map[string]any, bool, error) {
+	keepDays = outbox.ExpiredKeepDaysOrDefault(keepDays)
+	t, err := ResolveTarget(ctx, env, botID)
+	if err != nil {
+		var lc *ports.LcError
+		if errors.As(err, &lc) && lc.Kind == ports.LcConflict {
+			return map[string]any{"files": []any{}, "keep_days": keepDays, "reason": lc.Body["reason"], "host": lc.Body["host"]}, true, nil
+		}
+		return nil, false, err
+	}
+	if t == nil {
+		return nil, false, nil
+	}
+	t.KeepDays = keepDays
+	return ListExpired(ctx, t), true, nil
+}
+
+func RestoreExpired(ctx context.Context, t *Target, requested string) (string, error) {
+	host := t.Conn.Name()
+	if !t.Conn.IsConnected() {
+		return "", unreachable(host)
+	}
+	name, ok := SafeName(t.ExpiredDir, requested)
+	if !ok {
+		return "", Invalid()
+	}
+	payload, err := RestorePayload(t.ExpiredDir, t.Dir, name)
+	if err != nil {
+		return "", &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
+	}
+	release := acquire(ctx, host)
+	defer release()
+	out, err := t.Conn.ExecStdin(ctx, hosts.RemotePathPrefix(t.Conn.RemotePath())+RestoreCommand(), payload, ListTimeout)
+	if err != nil {
+		slog.Warn("could not restore a remote expired outbox file", "host", host, "error", err)
+		return "", unreachable(host)
+	}
+	restored, kind, msg := ParseRestoreResult(utf8lossy.String(out))
+	switch kind {
+	case RestoreDone:
+		return restored, nil
+	case RestoreGone:
+		return "", Gone()
+	case RestoreInvalid:
+		return "", Invalid()
+	case RestoreChanged:
+		return "", Changed()
+	case RestoreUnavailable:
+		return "", conflict("outbox_remote_restore_unavailable", map[string]any{"host": host})
+	case RestoreFailed:
+		return "", &ports.LcError{Kind: ports.LcUpstream, Message: msg}
+	default:
+		return "", &ports.LcError{Kind: ports.LcUpstream, Message: msg}
+	}
 }

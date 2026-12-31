@@ -137,7 +137,8 @@ func (c *core) openShadowAPI() error {
 	if _, err := shadowConfigPath(c); err != nil {
 		return err
 	}
-	if _, err := config.Load(c.shadowRoot); err != nil {
+	shadowCfg, err := config.Load(c.shadowRoot)
+	if err != nil {
 		return err
 	}
 	token, err := shadowUIToken(c.shadowDir)
@@ -154,7 +155,7 @@ func (c *core) openShadowAPI() error {
 	}
 	deps.SetEmitter(nil)
 	deps.Configure(deps.Deps{
-		DB: c.conn, DataDir: c.shadowRoot, UIToken: token, ServiceTokens: services,
+		DB: c.conn, DataDir: c.shadowRoot, UIToken: token, OutboxExpiredKeepDays: shadowCfg.Server.OutboxExpiredKeepDaysOrDefault(), ServiceTokens: services,
 		FleetOperators: c.fleetOperators, Upstream: shadowReject(),
 		Refuse: shadowRefuseRoute, WSTickets: wsticket.New(),
 	})

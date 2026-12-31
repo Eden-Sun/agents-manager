@@ -501,6 +501,11 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 			if _, err := p.exec(ctx, "UPDATE runs SET status_line = COALESCE(?, status_line), status_json = ? WHERE id = ?", text, rich, run.ID); err != nil {
 				slog.Debug("could not store the status line", "run", run.ID, "error", err)
 			}
+			if e.provider == "claude" {
+				if err := p.compaction.SettleFromStatusline(ctx, ports.BotID(e.bot.ID), run.StatusJSON, rich); err != nil {
+					return err
+				}
+			}
 			p.emitStatus(ctx, e.bot.ID)
 		}
 		if e.provider == "claude" {

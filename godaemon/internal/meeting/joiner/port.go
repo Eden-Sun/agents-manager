@@ -43,6 +43,38 @@ func (j *Joiner) SetGates(ctx context.Context, listen, speak bool, seen uint64) 
 	return s.SetGates(ctx, listen, speak, seen)
 }
 
+func (j *Joiner) Slides(ctx context.Context, meetingID, cmd string, label string) (any, error) {
+	if !j.cfg.Slides {
+		return nil, ErrEnded
+	}
+	j.mu.Lock()
+	id, s := j.id, j.now
+	j.mu.Unlock()
+	if s == nil {
+		return nil, ErrEnded
+	}
+	if id != meetingID {
+		return nil, failure(CodeMeetingChanged, "")
+	}
+	return s.Slides(ctx, cmd, label)
+}
+
+func (j *Joiner) ShowSlide(ctx context.Context, meetingID string, page int, jpeg []byte) (bool, error) {
+	if !j.cfg.Slides {
+		return false, ErrEnded
+	}
+	j.mu.Lock()
+	id, s := j.id, j.now
+	j.mu.Unlock()
+	if s == nil {
+		return false, ErrEnded
+	}
+	if id != meetingID {
+		return false, failure(CodeMeetingChanged, "")
+	}
+	return s.ShowSlide(ctx, page, jpeg)
+}
+
 func (j *Joiner) Participants() <-chan State {
 	s := j.current()
 	if s == nil {

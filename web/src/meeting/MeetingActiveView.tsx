@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { SlideToEnd } from '../components/SlideToEnd'
+import { SlidesPanel } from './SlidesPanel'
+import { MeetingLeaveButton } from './MeetingLeaveButton'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
@@ -16,7 +17,6 @@ import {
   SPEAK_ON_ICON,
 } from './icons'
 import {
-  leaveMeetingAction,
   minimizeMeetingSheet,
   requestMeetingRepeat,
   setMeetingSpeakMode,
@@ -104,6 +104,7 @@ function SpeakGateButton({
     </button>
   )
 }
+
 
 export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botName: string }) {
   const t = useT()
@@ -340,8 +341,10 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </div>
         ) : null}
 
+        {meeting.slides && meeting.state === 'in_meeting' && meeting.ready ? <SlidesPanel meeting={meeting} /> : null}
+
         <div className="mtg-controls">
-          <SlideToEnd className="vc-ctrl-btn hangup mtg-leave-btn" meeting data-k="meeting-leave" disabled={leaveDisabled} onConfirm={leaveMeetingAction} icon={LEAVE_ICON} />
+          <MeetingLeaveButton name={assistantName} dataK="meeting-leave" className="vc-ctrl-btn hangup mtg-leave-btn" icon={LEAVE_ICON} label={t('離開會議')} labelClass="mtg-ctrl-label" disabled={leaveDisabled} />
 
           <button
             type="button"

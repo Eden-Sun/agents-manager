@@ -36,6 +36,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	if c.Notices != nil {
 		s.notices = newCourier(c.Notices, s.noticePath())
 	}
+	s.sweepSlides()
 	return s, nil
 }
 

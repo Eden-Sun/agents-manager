@@ -84,6 +84,8 @@ export function meetingCodeMessage(
       return t('Bot 在 90 秒後仍忙碌，無法接通語音。')
     case 'forbidden':
       return t('沒有權限執行這項會議操作。')
+    case 'not_found':
+      return t('找不到這項會議操作。')
     case 'meeting_not_due':
       return t('尚未核准或未到加入時間。')
     case 'bad_link':
@@ -189,6 +191,28 @@ export function meetingCodeMessage(
       return t('這顆 Bot 目前不支援加入會議。')
     case 'meeting_other_bot':
       return t('只有這個專案的總管或專家可以加入會議。')
+    case 'unsupported_type':
+      return t('不支援這種檔案')
+    case 'decode_failed':
+      return t('檔案無法轉成圖片')
+    case 'pdf_password':
+      return t('PDF 需要密碼，無法開啟')
+    case 'pdf_broken':
+      return t('PDF 無法開啟或已損壞')
+    case 'too_many_pages':
+      return t('最多 100 頁')
+    case 'file_too_large':
+      return t('檔案超過 50 MB')
+    case 'slides_staged_by_other':
+      return t('另一顆 Bot 已經備好簡報。')
+    case 'slides_none':
+      return t('檔案已過期或不存在')
+    case 'slides_disabled':
+      return t('簡報分享沒有開啟。')
+    case 'slides_other_project':
+      return t('這份投影片屬於另一個專案')
+    case 'deck_changed':
+      return t('簡報已換過一組，請重新上傳')
     case 'meeting_changed':
       return t('會議的情況剛剛變了，這次沒有打開任何開關。請看現在的狀態再按一次。')
     case 'meeting_state':

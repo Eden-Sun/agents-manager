@@ -1,5 +1,18 @@
 import { callDelivery, type CallDelivery } from '../lib/callTalk'
 
+export interface StagedSlides {
+  id: string
+  bot_id: string
+  bot_name: string
+  project_id: string
+  filename: string
+  content_type: string
+  size_bytes: number
+  pages: number
+  staged_at: string
+  expires_at: string
+}
+
 export type MeetingState = 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'failed'
 export type MeetingSpeakMode = 'off' | 'called' | 'free'
 export type MeetingRoleId = 'a' | 'b'
@@ -35,6 +48,7 @@ export interface Meeting {
   title?: string
   met?: boolean
   reconnecting?: boolean
+  slides?: boolean
   joined_at: string | null
   alone_until: string | null
   error?: MeetingError | null
@@ -87,6 +101,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined
   const met = typeof raw.met === 'boolean' ? raw.met : undefined
   const reconnecting = raw.reconnecting === true
+  const slidesOn = raw.slides === true
   const joinedAt = typeof raw.joined_at === 'string' && raw.joined_at ? raw.joined_at : null
   const aloneUntil = typeof raw.alone_until === 'string' && raw.alone_until ? raw.alone_until : null
   const endReason =
@@ -121,6 +136,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     ...(title !== undefined ? { title } : {}),
     ...(met !== undefined ? { met } : {}),
     ...(reconnecting ? { reconnecting: true } : {}),
+    ...(slidesOn ? { slides: true } : {}),
     ...(presentation ? { presentation } : {}),
     ...(qaUntil ? { qa_until: qaUntil } : {}),
     ...(followUpUntil ? { follow_up_until: followUpUntil } : {}),

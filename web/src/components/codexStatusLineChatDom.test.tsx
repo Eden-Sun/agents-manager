@@ -92,7 +92,7 @@ test('Codex 的 rollout context 在快取欄補顯，不再顯示手動壓縮按
   })
   await mount(<StatusLineBar botId="b1" status={{ ...status, context_used_pct: null, context_used_tokens: null, context_size: null }} text={null} />)
   const bar = document.querySelector('.statusline-bar')!
-  assert.match(bar.textContent ?? '', /38\.1%/)
+  assert.match(bar.textContent ?? '', /181k · 38%/)
   assert.match(bar.textContent ?? '', /快取熱（約剩 \d+ 分）/)
   assert.equal(document.querySelectorAll('.compact-btn').length, 0)
 })
@@ -123,8 +123,7 @@ for (const kind of ['claude', 'codex'] as const) {
     useStore.setState({ bots: [{ id: 'b1', kind } as Bot], runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle' } as Run } })
     await mount(<StatusLineBar botId="b1" status={{ ...status, context_used_pct: 13, context_used_tokens: 132000, context_size: 1000000 }} text={null} />)
     const context = document.querySelector('[data-k="context"]')!
-    const denom = kind === 'claude' ? '400k' : '1M'
-    assert.equal((context.textContent ?? '').match(new RegExp(`132k/${denom}`, 'g'))?.length, 1)
+    assert.equal(context.textContent, kind === 'claude' ? 'context132k · 33%' : 'context132k · 13%')
     assert.equal(context.querySelectorAll('.compact-btn:not(.keep-warm-skip-btn)').length, 0)
     assert.equal(document.querySelector('.context-card-trigger'), null)
     assert.equal(document.querySelector('[role="dialog"]'), null)

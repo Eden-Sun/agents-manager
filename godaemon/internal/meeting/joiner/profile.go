@@ -21,6 +21,8 @@ type pageProfile struct {
 	Join            string `json:"join"`
 	Leave           string `json:"leave"`
 	Count           string `json:"count"`
+	Share           string `json:"share"`
+	Controls        string `json:"controls"`
 	Recording       string `json:"recording"`
 	Language        string `json:"language"`
 	SpeakerTile     string `json:"speakerTile"`
@@ -29,6 +31,8 @@ type pageProfile struct {
 	SpeakerSelf     string `json:"speakerSelf"`
 	SpeakerDebounce int64  `json:"speakerDebounce"`
 	SpeakerGrace    int64  `json:"speakerGrace"`
+	Slides          bool   `json:"slides"`
+	SlidesToken     string `json:"slidesToken,omitempty"`
 	Silence         int64  `json:"silence"`
 	Alone           int64  `json:"alone"`
 	InitialWait     int64  `json:"initialWait"`
@@ -40,7 +44,7 @@ func loadProfile(raw []byte) (pageProfile, error) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return p, fmt.Errorf("meeting page profile: %w", err)
 	}
-	for _, s := range []string{p.Name, p.Password, p.Consent, p.Join, p.Leave, p.Count, p.Recording, p.Language} {
+	for _, s := range []string{p.Name, p.Password, p.Consent, p.Join, p.Leave, p.Count, p.Recording, p.Language, p.Share, p.Controls} {
 		if s == "" {
 			return p, fmt.Errorf("meeting page profile: a text is missing")
 		}
@@ -49,7 +53,7 @@ func loadProfile(raw []byte) (pageProfile, error) {
 	if err != nil {
 		return p, fmt.Errorf("meeting page profile: %w", err)
 	}
-	if recording.MatchString(p.Join) || recording.MatchString(p.Leave) {
+	if recording.MatchString(p.Join) || recording.MatchString(p.Leave) || recording.MatchString(p.Share) {
 		return p, fmt.Errorf("meeting page profile: a button to click is a recording control")
 	}
 	return p, nil

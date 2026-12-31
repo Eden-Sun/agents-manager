@@ -198,19 +198,6 @@
     height: 14px;
   }
 
-  .main-head.bot-head > .mobile-git-info.has-both {
-    padding: 2px 0;
-  }
-
-  .main-head.bot-head > .mobile-git-info.has-both.warn {
-    overflow: visible;
-  }
-
-  .main-head.bot-head > .mobile-git-info.has-both.warn::after {
-    top: -2px;
-    right: -2px;
-  }
-
   .main-head.bot-head > .mobile-git-info .mobile-ctx {
     display: flex;
     flex-direction: column;

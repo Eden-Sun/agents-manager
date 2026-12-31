@@ -28,16 +28,49 @@ const (
 	walkMaxDepth   = 32
 )
 
-func DirFor(dataDir, botID string) (string, bool) {
+func validBotID(botID string) bool {
 	if botID == "" {
-		return "", false
+		return false
 	}
 	for i := 0; i < len(botID); i++ {
 		if !isAlnum(botID[i]) {
-			return "", false
+			return false
 		}
 	}
+	return true
+}
+
+func DirFor(dataDir, botID string) (string, bool) {
+	if !validBotID(botID) {
+		return "", false
+	}
 	return filepath.Join(dataDir, "outbox", botID), true
+}
+
+func ExpiredDirFor(dataDir, botID string) (string, bool) {
+	if !validBotID(botID) {
+		return "", false
+	}
+	return filepath.Join(dataDir, "outbox-expired", botID), true
+}
+
+const DefaultExpiredKeepDays = 7
+
+func ExpiredKeepDaysOrDefault(n int) int {
+	if n < 1 {
+		return DefaultExpiredKeepDays
+	}
+	if n > 36500 {
+		return 36500
+	}
+	return n
+}
+
+type ExpiredFile struct {
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	ExpiredAt int64  `json:"expired_at"`
+	DeleteAt  int64  `json:"delete_at"`
 }
 
 func asciiLower(s string) string {

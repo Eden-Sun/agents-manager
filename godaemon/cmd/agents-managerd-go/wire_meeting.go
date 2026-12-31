@@ -67,6 +67,10 @@ func (m *meetings) open(ctx context.Context) {
 	j, err := joiner.New(joiner.Config{Dir: filepath.Join(m.dir, "browser"), Name: func() string {
 		name, _ := m.name()
 		return name
+	}, Slides: m.slides(), SlidesEvent: func(payload string) {
+		if m.svc != nil {
+			m.svc.SlidesEvent(payload)
+		}
 	}})
 	if err == nil {
 		m.svc, err = meeting.New(ctx, m.config(loggedJoiner{j}))
@@ -87,8 +91,8 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames, Again: func() [][]byte { return m.again.Text(introline.Repeat) }}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
-		GainDB: m.gainDB, Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
-		LeadMinutes: m.leadMinutes, NotifyGuest: m.notifyGuest,
+		GainDB: m.gainDB, Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m}, Slides: m.slides(),
+		LeadMinutes: m.leadMinutes, NotifyGuest: m.notifyGuest, Project: m.project, Member: m.member,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
@@ -187,6 +191,22 @@ func (n meetingNotices) Gone(ctx context.Context, bot string) bool {
 	return err == nil && live == 0
 }
 
+func (m *meetings) project() string {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return ""
+	}
+	return cfg.Meeting.Project
+}
+
+func (m *meetings) member(ctx context.Context, id string) (string, string, error) {
+	bot, _, _, _, err := m.c.callHost.load(ctx, id)
+	if err != nil || bot == nil {
+		return "", "", err
+	}
+	return bot.ProjectID, bot.Name, nil
+}
+
 func (m *meetings) eligible(ctx context.Context, id string) bool {
 	bot, project, run, shared, err := m.c.callHost.load(ctx, id)
 	return err == nil && bot != nil && run != nil && run.State == "running" && m.c.callHost.supported(*bot, project.Host, shared)
@@ -248,6 +268,14 @@ func (m *meetings) name() (string, []string) {
 		return config.MeetingNameDefault, nil
 	}
 	return cfg.Meeting.Name, cfg.Meeting.NameSounds
+}
+
+func (m *meetings) slides() bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil || cfg.Meeting.Slides == nil {
+		return true
+	}
+	return *cfg.Meeting.Slides
 }
 
 func (m *meetings) style() string {

@@ -33,6 +33,9 @@ const (
 //go:embed delete_remote.py
 var deleteRemotePy string
 
+//go:embed restore_remote.py
+var restoreRemotePy string
+
 var (
 	slotsMu sync.Mutex
 	slots   = map[string]chan struct{}{}
@@ -50,6 +53,14 @@ func FileSlot(host string) chan struct{} {
 }
 
 func RemoteDir(home, instance string, hasInstance bool, botID string) (string, bool) {
+	return remoteBotDir(home, instance, hasInstance, botID, "outbox")
+}
+
+func RemoteExpiredDir(home, instance string, hasInstance bool, botID string) (string, bool) {
+	return remoteBotDir(home, instance, hasInstance, botID, "outbox-expired")
+}
+
+func remoteBotDir(home, instance string, hasInstance bool, botID, leaf string) (string, bool) {
 	if botID == "" || !strings.HasPrefix(home, "/") {
 		return "", false
 	}
@@ -78,7 +89,7 @@ func RemoteDir(home, instance string, hasInstance bool, botID string) (string, b
 	if len(parts) > 0 {
 		prefix = "/" + strings.Join(parts, "/")
 	}
-	return prefix + "/" + hosts.RemoteRootFor(instance, hasInstance) + "/outbox/" + botID, true
+	return prefix + "/" + hosts.RemoteRootFor(instance, hasInstance) + "/" + leaf + "/" + botID, true
 }
 
 func UnreachableBody(host string) map[string]any {
@@ -114,19 +125,119 @@ am_dir_same() {
 `
 }
 
-func ListScript(dir string) string { return listScriptInner(dir, "", "", defaultLsof, false) }
-
-func ListScriptKeep(dir string) string { return listScriptInner(dir, "", "", defaultLsof, true) }
-
-func ListScriptRaceWithLsof(dir, beforeOpen, afterOpen, lsofPath string) string {
-	return listScriptInner(dir, beforeOpen, afterOpen, lsofPath, false)
+func ListScript(dir string, keepDays int) string {
+	return listScriptInner(dir, "", "", defaultLsof, false, keepDays, false)
 }
 
-func listScriptInner(dir, beforeOpen, afterOpen, lsofPath string, keep bool) string {
+func ListScriptKeep(dir string) string {
+	return listScriptInner(dir, "", "", defaultLsof, true, 0, false)
+}
+
+func ListExpiredScript(expiredDir string, keepDays int) string {
+	return listScriptInner(expiredDir, "", "", defaultLsof, false, keepDays, true)
+}
+
+func ListScriptRaceWithLsof(dir, beforeOpen, afterOpen, lsofPath string) string {
+	return listScriptInner(dir, beforeOpen, afterOpen, lsofPath, false, 0, false)
+}
+
+const expiredPurgeShell = `if [ ! -L "$EB" ] && [ ! -L "$ED" ] && [ -d "$ED" ]; then
+  find "$ED" -mindepth 1 -type f -mmin +%d -cmin +%d -delete 2>/dev/null
+  find "$ED" -mindepth 1 -type d -empty -delete 2>/dev/null
+fi
+`
+
+const blockedShell = `am_blocked() {
+  am_low=$(printf '/%s/' "$1" | LC_ALL=C tr 'A-Z' 'a-z')
+  case "$am_low" in
+    */.*|*.sqlite*|*.db/*|*.db-*|*.db.*) return 0 ;;
+    *.pem/*|*.key/*|*.p12/*|*.pfx/*|*.jks/*|*.keystore/*|*.ppk/*|*.kdbx/*|*.env/*|*.token/*|*.keychain/*|*.keychain-db/*) return 0 ;;
+    */auth.json/*|*/credentials.json/*|*/application_default_credentials.json/*|*/hosts.yml/*|*/ui-token/*) return 0 ;;
+    */id_rsa*|*/id_ed25519*|*/id_ecdsa*|*/id_dsa*) return 0 ;;
+  esac
+  am_head=$(head -c 64 < "$2" 2>/dev/null | od -An -v -tx1 | tr -s ' \n' ' ')
+  case "$am_head" in
+    " 53 51 4c 69 74 65 20 66 6f 72 6d 61 74 20 33 00 "*) return 0 ;;
+    " 2d 2d 2d 2d 2d 42 45 47 49 4e"*" 50 52 49 56 41 54 45 20 4b 45 59 "*) return 0 ;;
+  esac
+  return 1
+}
+`
+
+func moveExpiredPreamble(ttlMin, keepDays int) string {
+	keepMin := outbox.ExpiredKeepDaysOrDefault(keepDays) * 1440
+	return blockedShell + fmt.Sprintf(`umask 077
+EB=${D%%/*/*}/outbox-expired
+ED=$EB/${D##*/}
+am_prepare_expired() {
+  if [ -L "$EB" ] || [ -L "$ED" ]; then return 1; fi
+  if [ ! -d "$EB" ]; then mkdir "$EB" 2>/dev/null || [ -d "$EB" ] || return 1; fi
+  if [ ! -d "$ED" ]; then mkdir "$ED" 2>/dev/null || [ -d "$ED" ] || return 1; fi
+  [ ! -L "$EB" ] && [ ! -L "$ED" ] && [ -d "$ED" ]
+}
+am_ensure_subdir() {
+  am_dst_dir=$ED
+  rest=$1
+  while [ -n "$rest" ]; do
+    case "$rest" in
+      */*) comp=${rest%%%%/*}; rest=${rest#*/} ;;
+      *) comp=$rest; rest= ;;
+    esac
+    am_dst_dir=$am_dst_dir/$comp
+    if [ -L "$am_dst_dir" ]; then return 1; fi
+    if [ ! -d "$am_dst_dir" ]; then mkdir "$am_dst_dir" 2>/dev/null || [ -d "$am_dst_dir" ] || return 1; fi
+  done
+}
+am_move_one() {
+  f=$1
+  rel=${f#./}
+  case "$rel" in *[[:cntrl:]]*) return 0 ;; esac
+  sub=${rel%%/*}
+  if [ "$sub" = "$rel" ]; then sub=; fi
+  am_ensure_subdir "$sub" || return 0
+  base=${rel##*/}
+  stem=$base; ext=
+  case "$base" in
+    *.*) stem=${base%%.*}; ext=.${base##*.} ;;
+  esac
+  case "$stem" in '') stem=$base; ext= ;; esac
+  dst=$am_dst_dir/$base
+  n=1
+  while [ -e "$dst" ] || [ -L "$dst" ]; do n=$((n + 1)); dst=$am_dst_dir/$stem" ($n)"$ext; done
+  mv "$f" "$dst" 2>/dev/null || return 0
+  chmod 600 "$dst" 2>/dev/null
+  touch "$dst" 2>/dev/null
+}
+am_ready=
+if am_prepare_expired; then am_ready=1; fi
+am_nl='
+'
+find . -mindepth 1 -type f -mmin +%d -cmin +%d -path "*$am_nl*" -delete 2>/dev/null
+am_old=$(mktemp 2>/dev/null) || { printf 'AM_OUTBOX_UNTRUSTED\n'; exit 0; }
+if ! find . -mindepth 1 -type f -mmin +%d -cmin +%d -print > "$am_old" 2>/dev/null; then
+  rm -f "$am_old"
+  printf 'AM_OUTBOX_UNTRUSTED\n'
+  exit 0
+fi
+while IFS= read -r f; do
+  if am_blocked "${f#./}" "$f"; then rm -f -- "$f"; elif [ -n "$am_ready" ]; then am_move_one "$f"; fi
+done < "$am_old"
+rm -f "$am_old"
+find . -mindepth 1 -type d -empty -delete 2>/dev/null
+`+fmt.Sprintf(expiredPurgeShell, keepMin, keepMin), ttlMin, ttlMin, ttlMin, ttlMin)
+}
+
+func purgeExpiredPreamble(keepDays int) string {
+	keepMin := outbox.ExpiredKeepDaysOrDefault(keepDays) * 1440
+	return "EB=${D%/*}\nED=$D\n" + fmt.Sprintf(expiredPurgeShell, keepMin, keepMin)
+}
+
+func listScriptInner(dir, beforeOpen, afterOpen, lsofPath string, keep bool, keepDays int, expiredOnly bool) string {
 	gc := ""
-	if !keep {
-		ttl := outbox.TTLSecs / 60
-		gc = fmt.Sprintf("if ! find . -mindepth 1 -type f -mmin +%d -cmin +%d -exec rm -f {} + 2>/dev/null; then\n  printf 'AM_OUTBOX_UNTRUSTED\\n'\n  exit 0\nfi\nfind . -mindepth 1 -type d -empty -delete 2>/dev/null", ttl, ttl)
+	if expiredOnly {
+		gc = purgeExpiredPreamble(keepDays)
+	} else if !keep {
+		gc = moveExpiredPreamble(outbox.TTLSecs/60, keepDays)
 	}
 	return "D=" + hosts.SHQuote(dir) + "\n" + DirectoryIdentityHelpers() + `
 am_enter_dir
@@ -241,7 +352,13 @@ func parseSecNs(s string) (uint64, bool) {
 	return secs*1_000_000_000 + nanos, true
 }
 
-func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
+type listRow struct {
+	name                   string
+	size, modified, landed uint64
+	version, versionNs     string
+}
+
+func parseListRows(out string) ([]listRow, bool) {
 	payload, ok := strings.CutPrefix(out, "AM_OUTBOX_OK\n")
 	if !ok {
 		return nil, false
@@ -250,12 +367,7 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 	if !ok {
 		return nil, false
 	}
-	type row struct {
-		name                   string
-		size, modified, landed uint64
-		version, versionNs     string
-	}
-	var files []row
+	var files []listRow
 	for _, line := range rustLines(payload) {
 		parts := strings.SplitN(line, "\t", 3)
 		if len(parts) < 3 {
@@ -289,7 +401,15 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 		if _, ok := SafeName("", name); !ok || agyOutboxName(name) || outbox.ContentIsWithheld(HexBytes(parts[1])) {
 			continue
 		}
-		files = append(files, row{name, size, modified, max(modified, changed), version, versionNs})
+		files = append(files, listRow{name, size, modified, max(modified, changed), version, versionNs})
+	}
+	return files, true
+}
+
+func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
+	files, ok := parseListRows(out)
+	if !ok {
+		return nil, false
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		a, b := files[i], files[j]
@@ -312,6 +432,40 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 		entries = append(entries, e)
 	}
 	return entries, true
+}
+
+func ParseExpiredList(out string, keepDays int) ([]outbox.ExpiredFile, bool) {
+	rows, ok := parseListRows(out)
+	if !ok {
+		return nil, false
+	}
+	keep := int64(outbox.ExpiredKeepDaysOrDefault(keepDays)) * 86400
+	files := make([]outbox.ExpiredFile, 0, len(rows))
+	for _, r := range rows {
+		files = append(files, outbox.ExpiredFile{Name: r.name, Size: int64(r.size), ExpiredAt: int64(r.landed), DeleteAt: int64(r.landed) + keep})
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].ExpiredAt != files[j].ExpiredAt {
+			return files[i].ExpiredAt > files[j].ExpiredAt
+		}
+		return files[i].Name < files[j].Name
+	})
+	if len(files) > outbox.MaxEntries {
+		files = files[:outbox.MaxEntries]
+	}
+	return files, true
+}
+
+func ExpiredListBody(host string, keepDays int, out string, execErr error) map[string]any {
+	keepDays = outbox.ExpiredKeepDaysOrDefault(keepDays)
+	if execErr != nil {
+		return map[string]any{"files": []any{}, "keep_days": keepDays, "reason": "outbox_remote_unreachable", "host": host}
+	}
+	files, ok := ParseExpiredList(out, keepDays)
+	if !ok {
+		return map[string]any{"files": []any{}, "keep_days": keepDays, "reason": "outbox_untrusted"}
+	}
+	return map[string]any{"files": files, "keep_days": keepDays}
 }
 
 func ListBody(dir, host string, keep bool, out string, execErr error, now uint64) map[string]any {
@@ -558,6 +712,47 @@ func ReadOpening(r *bufio.Reader) (Opening, error) {
 
 func DeleteCommand() string {
 	return "if command -v python3 >/dev/null 2>&1; then exec python3 -I -c " + hosts.SHQuote(deleteRemotePy) + "; fi; printf 'unavailable\\n'"
+}
+
+func RestoreCommand() string {
+	return "if command -v python3 >/dev/null 2>&1; then exec python3 -I -c " + hosts.SHQuote(restoreRemotePy) + "; fi; printf 'unavailable\\n'"
+}
+
+func RestorePayload(expiredDir, liveDir, name string) ([]byte, error) {
+	return json.Marshal([]string{expiredDir, liveDir, name})
+}
+
+type RestoreOutcome int
+
+const (
+	RestoreDone RestoreOutcome = iota
+	RestoreGone
+	RestoreInvalid
+	RestoreChanged
+	RestoreUnavailable
+	RestoreFailed
+)
+
+func ParseRestoreResult(out string) (string, RestoreOutcome, string) {
+	s := strings.TrimSpace(out)
+	if rest, ok := strings.CutPrefix(s, "restored "); ok && rest != "" {
+		return rest, RestoreDone, ""
+	}
+	switch s {
+	case "gone":
+		return "", RestoreGone, ""
+	case "untrusted":
+		return "", RestoreInvalid, ""
+	case "changed":
+		return "", RestoreChanged, ""
+	case "unavailable":
+		return "", RestoreUnavailable, ""
+	default:
+		if m, ok := strings.CutPrefix(s, "failed: "); ok {
+			return "", RestoreFailed, m
+		}
+		return "", RestoreFailed, "remote outbox restore failed"
+	}
 }
 
 func DeletePayload(dir, name string) ([]byte, error) {

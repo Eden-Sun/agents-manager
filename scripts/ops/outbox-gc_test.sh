@@ -77,7 +77,7 @@ setup() {
   mkdir -p "$ROOT/agm/bin" "$HOME/.config/agents-manager/outbox" "$HOME/.ssh"
   cp "$HERE/outbox-gc.sh" "$ROOT/agm/bin/outbox-gc.sh"
   OB="$HOME/.config/agents-manager/outbox"; LOG="$ROOT/agm/outbox-gc.log"; : > "$LOG"
-  unset AM_OUTBOX_ROOT AM_DATA_DIR OUTBOX_MAX_AGE_MIN OUTBOX_SHARE_KEEP_DAYS OUTBOX_SHARE_CAP_BYTES OUTBOX_SHARE_CAP_FILES
+  unset AM_OUTBOX_ROOT AM_DATA_DIR OUTBOX_MAX_AGE_MIN OUTBOX_SHARE_KEEP_DAYS OUTBOX_SHARE_CAP_BYTES OUTBOX_SHARE_CAP_FILES OUTBOX_EXPIRED_KEEP_DAYS
   sqlite3 "$HOME/.config/agents-manager/${SHARE_DB_NAME}" "CREATE TABLE projects (id TEXT PRIMARY KEY, deleted_at TEXT); CREATE TABLE bots (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, deleted_at TEXT); CREATE TABLE shared_bots (bot_id TEXT PRIMARY KEY);"
 }
 teardown() { rm -rf "$ROOT"; }
@@ -107,7 +107,7 @@ exists "同目錄的新檔不刪" "$OB/botC/new.txt"
 gone   "同目錄的過期檔刪" "$OB/botC/old.txt"
 exists "outbox 根目錄直屬的檔不碰（mindepth 2）" "$OB/rootfile.txt"
 exists "outbox 根目錄本身還在" "$OB"
-check  "有刪就記 log（3 個）" "清掉 3 個超過 60 分鐘" "$LOG"
+check  "有移就記 log（3 個）" "移到過期保留區 3 個超過 60 分鐘" "$LOG"
 teardown
 
 setup
@@ -123,7 +123,7 @@ gone   "更深一層過期的檔被刪" "$OB/botE/報價_Q-1/附件/old.csv"
 exists "更深一層新的檔留著" "$OB/botE/報價_Q-1/附件/new.csv"
 exists "還有檔的子資料夾留著" "$OB/botE/報價_Q-1"
 gone   "本來就空的巢狀子資料夾（含更深一層）被收掉" "$OB/botE/空的"
-check  "log 記刪了 2 個" "清掉 2 個超過 60 分鐘" "$LOG"
+check  "log 記移了 2 個" "移到過期保留區 2 個超過 60 分鐘" "$LOG"
 teardown
 
 setup
@@ -159,7 +159,7 @@ exists "分享用 bot 的檔 7 天後還在" "$OB/share/report.pdf"
 exists "分享用 bot 子目錄的檔也在" "$OB/share/sub/deep.pdf"
 exists "標記檔本身不清" "$OB/share/.am-share-keep"
 gone   "一般 bot 照常清" "$OB/plain/old.txt"
-check  "log 只算一般 bot 那 1 個" "清掉 1 個超過 60 分鐘" "$LOG"
+check  "log 只算一般 bot 那 1 個" "移到過期保留區 1 個超過 60 分鐘" "$LOG"
 check_no "7 天內分享保留政策沒刪東西" "分享保留政策" "$LOG"
 equals "正常跑 exit 0" "$(run_at $((60 * 24 * 15)))" "0"
 gone   "超過 14 天的分享檔被刪" "$OB/share/report.pdf"
@@ -409,6 +409,133 @@ mkdir -p "$ROOT/empty-data/outbox/plain"; echo x > "$ROOT/empty-data/outbox/plai
 equals "資料目錄裡沒有 DB、預設位置有：exit 1，不回頭讀預設位置的 DB" "$(AM_DATA_DIR="$ROOT/empty-data" run)" "1"
 exists "沒讀到名單：資料目錄的一般過期檔也不刪" "$ROOT/empty-data/outbox/plain/old.txt"
 check  "沒讀到名單：log 寫明拒絕整輪" "拒絕整輪清理" "$LOG"
+teardown
+
+setup
+mkdir -p "$OB/botA/sub"
+echo moved-body > "$OB/botA/sub/old.txt"; old "$OB/botA/sub/old.txt"
+echo keep-body > "$OB/botA/fresh.txt"; fresh "$OB/botA/fresh.txt"
+EXPIRED="$HOME/.config/agents-manager/outbox-expired"
+REF_BEFORE="$ROOT/ref-before"; touch "$REF_BEFORE"; sleep 1
+equals "移到保留區 exit 0" "$(run)" "0"
+gone   "過期檔離開 outbox" "$OB/botA/sub/old.txt"
+exists "新檔留著" "$OB/botA/fresh.txt"
+exists "過期檔進保留區同路徑" "$EXPIRED/botA/sub/old.txt"
+equals "保留區內容不變" "$(cat "$EXPIRED/botA/sub/old.txt")" "moved-body"
+[ -n "$(find "$EXPIRED/botA/sub/old.txt" -maxdepth 0 -perm 600)" ] && { echo "ok   - 保留區檔案 0600"; PASS=$((PASS + 1)); } || { echo "FAIL - 保留區檔案權限不是 600"; FAIL=$((FAIL + 1)); }
+[ -n "$(find "$EXPIRED/botA" -maxdepth 0 -perm 700)" ] && { echo "ok   - 保留區目錄 0700"; PASS=$((PASS + 1)); } || { echo "FAIL - 保留區目錄權限不是 700"; FAIL=$((FAIL + 1)); }
+[ "$EXPIRED/botA/sub/old.txt" -nt "$REF_BEFORE" ] && { echo "ok   - 搬進保留區時 mtime 更新成搬移時間"; PASS=$((PASS + 1)); } || { echo "FAIL - 保留區檔案 mtime 沒更新"; FAIL=$((FAIL + 1)); }
+teardown
+
+setup
+mkdir -p "$OB/botA" "$HOME/.config/agents-manager/outbox-expired/botA"
+echo first > "$HOME/.config/agents-manager/outbox-expired/botA/report.pdf"
+echo second > "$OB/botA/report.pdf"; old "$OB/botA/report.pdf"
+run >/dev/null
+EXPIRED="$HOME/.config/agents-manager/outbox-expired"
+equals "保留區原檔不被覆蓋" "$(cat "$EXPIRED/botA/report.pdf")" "first"
+equals "同名第二次進保留區加 (2)" "$(cat "$EXPIRED/botA/report (2).pdf")" "second"
+teardown
+
+setup
+mkdir -p "$OB/share"
+share_bot share
+: > "$OB/share/.am-share-keep"
+echo x > "$OB/share/old.txt"; old "$OB/share/old.txt"
+run_at $((60 * 24 * 7)) >/dev/null
+exists "分享 bot 的檔留 live" "$OB/share/old.txt"
+gone   "分享 bot 的檔不進保留區" "$HOME/.config/agents-manager/outbox-expired/share/old.txt"
+teardown
+
+setup
+mkdir -p "$OB/botA" "$HOME/.config/agents-manager/outbox-expired/botA/sub"
+echo p > "$HOME/.config/agents-manager/outbox-expired/botA/purge.txt"
+echo s > "$HOME/.config/agents-manager/outbox-expired/botA/sub/purge2.txt"
+run_at $((60 * 24 * 8)) >/dev/null
+gone "超過 7 天保留期的過期檔被清" "$HOME/.config/agents-manager/outbox-expired/botA/purge.txt"
+gone "子目錄裡超過保留期的檔也清" "$HOME/.config/agents-manager/outbox-expired/botA/sub/purge2.txt"
+gone "清光後保留區 bot 目錄收掉" "$HOME/.config/agents-manager/outbox-expired/botA"
+check "purge 有記 log" "清掉 2 個超過 7 天保留期" "$LOG"
+teardown
+
+setup
+mkdir -p "$OB/botA" "$HOME/.config/agents-manager/outbox-expired/botA"
+echo k > "$HOME/.config/agents-manager/outbox-expired/botA/keep.txt"
+echo x > "$OB/botA/fresh.txt"; fresh "$OB/botA/fresh.txt"
+equals "還在保留期 exit 0" "$(run)" "0"
+exists "保留期內的過期檔留著" "$HOME/.config/agents-manager/outbox-expired/botA/keep.txt"
+check_no "沒清就沒有保留期 log" "保留期" "$LOG"
+teardown
+
+setup
+mkdir -p "$OB/botA" "$HOME/.config/agents-manager/outbox-expired/botA"
+echo p > "$HOME/.config/agents-manager/outbox-expired/botA/purge.txt"
+echo x > "$OB/botA/fresh.txt"; fresh "$OB/botA/fresh.txt"
+OUTBOX_EXPIRED_KEEP_DAYS=1 run_at $((60 * 24 * 2)) >/dev/null
+gone "OUTBOX_EXPIRED_KEEP_DAYS=1 時超過 1 天就清" "$HOME/.config/agents-manager/outbox-expired/botA/purge.txt"
+check "log 寫實際保留天數" "超過 1 天保留期" "$LOG"
+teardown
+
+setup
+mkdir -p "$OB/botA" "$HOME/.config/agents-manager/outbox-expired/botA"
+printf '[server]\noutbox_expired_keep_days = 1\n' > "$HOME/.config/agents-manager/config.toml"
+echo p > "$HOME/.config/agents-manager/outbox-expired/botA/purge.txt"
+echo x > "$OB/botA/fresh.txt"; fresh "$OB/botA/fresh.txt"
+run_at $((60 * 24 * 2)) >/dev/null
+gone "設定檔 outbox_expired_keep_days=1 時超過 1 天就清" "$HOME/.config/agents-manager/outbox-expired/botA/purge.txt"
+teardown
+
+setup
+mkdir -p "$OB/botA" "$ROOT/outside"
+echo x > "$OB/botA/old.txt"; old "$OB/botA/old.txt"
+echo precious > "$ROOT/outside/precious.txt"; old "$ROOT/outside/precious.txt"
+ln -s "$ROOT/outside" "$HOME/.config/agents-manager/outbox-expired"
+equals "保留區根是 symlink exit 1" "$(run)" "1"
+exists "根被拒時 live 過期檔不被移" "$OB/botA/old.txt"
+exists "外面檔案沒被碰" "$ROOT/outside/precious.txt"
+check "拒絕有記 log" "OUTBOX_EXPIRED 是 symlink" "$LOG"
+teardown
+
+setup
+mkdir -p "$OB/botS" "$ROOT/outside" "$HOME/.config/agents-manager/outbox-expired"
+echo x > "$OB/botS/old.txt"; old "$OB/botS/old.txt"
+echo precious > "$ROOT/outside/precious.txt"
+ln -s "$ROOT/outside" "$HOME/.config/agents-manager/outbox-expired/botS"
+run >/dev/null
+exists "bot 保留目錄是 symlink 時檔留 live" "$OB/botS/old.txt"
+gone   "沒有-through-symlink 搬進外面" "$ROOT/outside/old.txt"
+exists "外面檔案沒被碰" "$ROOT/outside/precious.txt"
+check "跳過有記 log" "跳過 1 個" "$LOG"
+teardown
+
+setup
+mkdir -p "$OB/botA" "$ROOT/outside"
+echo x > "$ROOT/outside/old.txt"; old "$ROOT/outside/old.txt"
+ln -s "$ROOT/outside" "$OB/botA/linkdir"
+run >/dev/null
+exists "live symlink 子目錄裡的檔不被移" "$ROOT/outside/old.txt"
+gone   "保留區沒有從 symlink 搬來的檔" "$HOME/.config/agents-manager/outbox-expired/botA/linkdir/old.txt"
+teardown
+
+setup
+mkdir -p "$OB/botA/.hidden" "$OB/botA/x.db"
+EXPIRED="$HOME/.config/agents-manager/outbox-expired"
+BLOCKED_NAMES="key.pem KEY.PEM .env prod.env copy.db app.sqlite3 app.db-wal auth.json ui-token id_ed25519.pub .hidden/note.txt x.db/note.txt"
+for n in $BLOCKED_NAMES; do echo x > "$OB/botA/$n"; old "$OB/botA/$n"; done
+printf -- '-----BEGIN PRIVATE KEY-----\nabc\n' > "$OB/botA/notes.txt"
+printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n' > "$OB/botA/ssh.txt"
+printf 'SQLite format 3\000rest' > "$OB/botA/data.txt"
+printf -- '-----BEGIN CERTIFICATE-----\nabc\n' > "$OB/botA/cert.txt"
+echo x > "$OB/botA/report.txt"
+old "$OB/botA/notes.txt" "$OB/botA/ssh.txt" "$OB/botA/data.txt" "$OB/botA/cert.txt" "$OB/botA/report.txt"
+equals "有不可叫回的檔案時照跑 exit 0" "$(run)" "0"
+for n in $BLOCKED_NAMES notes.txt ssh.txt data.txt; do
+  gone "到期直接刪：$n" "$OB/botA/$n"
+  gone "不進保留區：$n" "$EXPIRED/botA/$n"
+done
+exists "憑證不是私鑰，照常進保留區" "$EXPIRED/botA/cert.txt"
+exists "一般檔照常進保留區" "$EXPIRED/botA/report.txt"
+check "直接刪有記 log" "直接刪掉 15 個" "$LOG"
 teardown
 
 fi

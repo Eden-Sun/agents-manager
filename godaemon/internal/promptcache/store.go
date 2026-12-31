@@ -45,6 +45,9 @@ type entry struct {
 	rate            *ColdRate
 	recache         int64
 	status          *statusCall
+	compactBefore   int64
+	compacting      bool
+	compactAfter    int64
 }
 
 type Store struct {
@@ -127,9 +130,41 @@ func (s *Store) CodexContextTokens(runID string) (int64, bool) {
 	return e.usage.Input, true
 }
 
+func (s *Store) CompactBefore(runID string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entries[runID]
+	if e == nil || e.compactBefore <= 0 {
+		return 0, false
+	}
+	return e.compactBefore, true
+}
+
+func (s *Store) TakeCompactAfter(runID string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entries[runID]
+	if e == nil || e.compactAfter <= 0 {
+		return 0, false
+	}
+	n := e.compactAfter
+	e.compactAfter = 0
+	return n, true
+}
+
+func trackCompactLocked(e *entry, u CodexUsage) {
+	if e.usage != nil && !e.usage.Compacted && e.usage.Input > 0 && (u.Compacted || u.Input == 0) && !e.compacting {
+		e.compactBefore, e.compacting = e.usage.Input, true
+	}
+	if e.compacting && !u.Compacted && u.Input > 0 {
+		e.compactAfter, e.compacting = u.Input, false
+	}
+}
+
 func applyReadingLocked(e *entry, u CodexUsage, t *CodexTotalUsage, found bool) (bool, *SyncTotals) {
 	changed := found && (e.usage == nil || *e.usage != u)
 	if found {
+		trackCompactLocked(e, u)
 		e.usage = &u
 	}
 	if !found || t == nil || (e.total != nil && *e.total == *t) {

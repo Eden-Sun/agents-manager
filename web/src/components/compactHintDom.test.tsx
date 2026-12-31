@@ -50,7 +50,7 @@ test('a primary codex bot shows the hint from its prompt-cache reading with a co
   setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 350_000, context_size: 1_000_000 } }))
   const el = await mount(<CompactHint botId="bot-1" />)
   assert.match(text(el), /350k/)
-  assert.match(text(el), /context 上限 1000k/)
+  assert.match(text(el), /context 上限 1.0M/)
   assert.doesNotMatch(text(el), /自動壓縮/)
   assert.ok(button(el, '壓縮'))
 })
@@ -73,7 +73,7 @@ test('English shows the same amounts in K with the context limit wording', async
   try {
     setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 350_000, context_size: 1_000_000 } }))
     const el = await mount(<CompactHint botId="bot-1" />)
-    assert.equal(text(el), 'Context at 350k (context limit 1000k), consider compacting')
+    assert.equal(text(el), 'Context at 350k (context limit 1.0M), consider compacting')
     await unmountAll()
     setBot(bot(), run({ status: { context_used_tokens: 440_000, context_limit_tokens: 512_000 } }))
     const claude = await mount(<CompactHint botId="bot-1" />)

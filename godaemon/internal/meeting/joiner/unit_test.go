@@ -58,13 +58,16 @@ func TestTheProfileCannotNameARecordingControl(t *testing.T) {
 }
 
 func TestThereIsOneWayToClickAndNoRawInput(t *testing.T) {
-	if n := strings.Count(pageJS, ".click("); n != 1 {
-		t.Errorf("%d clicks in the page script, want the one behind the fixed list", n)
+	if n := strings.Count(pageJS, ".click("); n != 2 {
+		t.Errorf("%d clicks in the page script, want the fixed-list one plus the slide-trial share press", n)
+	}
+	if !strings.Contains(pageJS, "if (cmd === 'share')") {
+		t.Error("the second click is not the slides share press")
 	}
 	if !strings.Contains(pageJS, "['consent', 'join', 'leave'].includes(what)") {
 		t.Error("the fixed list of clicks changed")
 	}
-	if strings.Contains(pageJS, "dispatchEvent") || strings.Contains(pageJS, ".submit(") {
+	if strings.Count(pageJS, "dispatchEvent(new N.Event('ended'))") != 1 || strings.Count(pageJS, "dispatchEvent") != 1 || strings.Contains(pageJS, ".submit(") {
 		t.Error("the page script has another way to act")
 	}
 	files, _ := filepath.Glob("*.go")
@@ -273,5 +276,31 @@ func TestAnUnreadableRecordBlocksNothingAndKillsNothingUnknown(t *testing.T) {
 	case <-gone:
 		t.Error("an unknown process was killed")
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestJoinerSlidesRefusesAnotherMeeting(t *testing.T) {
+	j := &Joiner{cfg: Config{Slides: true}}
+	j.id = "B"
+	j.now = &session{}
+	_, err := j.Slides(context.Background(), "A", "state", "")
+	var coded interface{ Problem() (string, string) }
+	if !errors.As(err, &coded) {
+		t.Fatalf("Slides for meeting A against joiner meeting B: err = %v, want coded meeting_changed", err)
+	}
+	if code, _ := coded.Problem(); code != CodeMeetingChanged {
+		t.Fatalf("Slides for meeting A against joiner meeting B: code = %q, want %q", code, CodeMeetingChanged)
+	}
+	_, err = j.ShowSlide(context.Background(), "A", 1, []byte{0xFF, 0xD8, 0xFF})
+	if !errors.As(err, &coded) {
+		t.Fatalf("ShowSlide for meeting A against joiner meeting B: err = %v, want coded meeting_changed", err)
+	}
+	if code, _ := coded.Problem(); code != CodeMeetingChanged {
+		t.Fatalf("ShowSlide for meeting A against joiner meeting B: code = %q, want %q", code, CodeMeetingChanged)
+	}
+	empty := &Joiner{cfg: Config{Slides: true}}
+	empty.id = "B"
+	if _, err := empty.Slides(context.Background(), "A", "state", ""); !errors.Is(err, ErrEnded) {
+		t.Fatalf("Slides with no session: err = %v, want ErrEnded", err)
 	}
 }

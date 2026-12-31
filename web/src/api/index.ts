@@ -62,7 +62,7 @@ let transport: Transport = new HttpTransport()
 
 export let isMock = transport.mock
 
-export let rawTransport: Pick<Transport, 'request' | 'mock'> = transport
+export let rawTransport: Pick<Transport, 'request' | 'mock' | 'upload' | 'blobUrl'> = transport
 
 export function installMockTransport(next: Transport): void {
   transport = next
@@ -393,6 +393,41 @@ export async function fetchOutbox(
     kept: pick(o, 'kept') === true,
     files: files.filter((f) => f.name),
   }
+}
+
+export type OutboxExpiredFile = {
+  name: string
+  size: number
+  expiredAt: number
+  deleteAt: number
+}
+
+export async function fetchOutboxExpired(
+  botId: string,
+): Promise<{ reason: string | null; keepDays: number; files: OutboxExpiredFile[] }> {
+  const raw = await transport.request('GET', `/bots/${encodeURIComponent(botId)}/outbox/expired`)
+  const o = isRec(raw) ? raw : {}
+  const rows = pick(o, 'files')
+  const keepDays = num(pick(o, 'keep_days'))
+  const files = Array.isArray(rows)
+    ? rows
+        .filter(isRec)
+        .map((r) => ({
+          name: str(pick(r, 'name')),
+          size: num(pick(r, 'size')),
+          expiredAt: num(pick(r, 'expired_at')),
+          deleteAt: num(pick(r, 'delete_at')),
+        }))
+        .filter((f) => f.name && f.expiredAt > 0)
+    : []
+  return { reason: optStr(pick(o, 'reason')), keepDays: keepDays > 0 ? keepDays : 7, files }
+}
+
+export async function restoreOutboxExpired(botId: string, name: string): Promise<string> {
+  const raw = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/outbox/expired/restore`, { name })
+  const restored = isRec(raw) ? optStr(pick(raw, 'restored_name')) : undefined
+  if (!restored) throw new ApiError(0, { error: 'bad_response' }, 'outbox restore missing restored_name')
+  return restored
 }
 
 export async function deleteOutboxFile(botId: string, name: string): Promise<string | undefined> {

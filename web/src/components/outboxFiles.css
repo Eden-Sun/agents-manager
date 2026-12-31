@@ -55,6 +55,51 @@
   border: 1px solid var(--border);
 }
 
+.outbox-expired-pill {
+  flex: none;
+  padding: 0 8px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-sunken, rgba(127, 127, 127, 0.08));
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.outbox-expired-pill:hover {
+  color: var(--text);
+  border-color: var(--text-faint);
+}
+
+.outbox-expired-pill.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.outbox-expired-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+  line-height: 1.4;
+  padding: 2px 2px 4px;
+}
+
+.outbox-restore-btn {
+  align-self: flex-end;
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 .outbox-empty {
   margin: 0;
   font-size: 11px;
@@ -164,6 +209,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.outbox-expired-item .outbox-meta {
+  flex-wrap: wrap;
+}
+
+.outbox-expired-item .outbox-meta-text {
+  flex: none;
+  overflow: visible;
 }
 
 .outbox-meta-time,

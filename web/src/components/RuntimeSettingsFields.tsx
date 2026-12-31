@@ -1,8 +1,9 @@
 import { useId, type CSSProperties } from 'react'
 import type { RuntimeSettings } from '../api/types'
 import { useT } from '../lib/i18n'
-import { CONTEXT_TICKS, HOT_COMPACT_MAX, HOT_COMPACT_MIN, HOT_PCT_MAX, KEEP_WARM_MAX, KEEP_WARM_MIN, formatContext, nearestTickIndex, numberOrNull } from '../lib/runtimePolicy'
+import { CONTEXT_TICKS, HOT_COMPACT_MAX, HOT_COMPACT_MIN, HOT_PCT_MAX, KEEP_WARM_MAX, KEEP_WARM_MIN, nearestTickIndex, numberOrNull } from '../lib/runtimePolicy'
 import './runtimeSettings.css'
+import { tokenCountLabel } from '../lib/contextSize'
 
 export function RuntimeSettingsFields({
   value,
@@ -31,7 +32,7 @@ export function RuntimeSettingsFields({
       <div className="field">
         <div className="rt-ctx-head">
           <span id={`${ctxId}-label`}>{t('context 上限')}</span>
-          <span className="rt-ctx-value">{value.context_tokens == null ? inheritLabel : formatContext(value.context_tokens)}</span>
+          <span className="rt-ctx-value">{value.context_tokens == null ? inheritLabel : tokenCountLabel(value.context_tokens)}</span>
           {value.context_tokens != null ? (
             <button type="button" className="rt-ctx-reset" disabled={disabled} onClick={() => set({ context_tokens: null })}>
               {inheritLabel}
@@ -43,7 +44,7 @@ export function RuntimeSettingsFields({
           <input
             type="range"
             aria-labelledby={`${ctxId}-label`}
-            aria-valuetext={value.context_tokens == null ? inheritLabel : formatContext(value.context_tokens)}
+            aria-valuetext={value.context_tokens == null ? inheritLabel : tokenCountLabel(value.context_tokens)}
             min={0}
             max={CONTEXT_TICKS.length - 1}
             step={1}
@@ -54,7 +55,7 @@ export function RuntimeSettingsFields({
           <div className="rt-ticks" aria-hidden="true">
             {CONTEXT_TICKS.map((n, i) => (
               <span key={n} className={value.context_tokens === n ? 'on' : undefined} style={{ '--rt-i': i } as CSSProperties}>
-                {formatContext(n)}
+                {tokenCountLabel(n)}
               </span>
             ))}
           </div>

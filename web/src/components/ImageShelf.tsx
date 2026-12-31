@@ -9,7 +9,7 @@ import { MAX_BYTES, SHELF_MAX, SHELF_MIME, useShelf } from '../store/shelf'
 import type { ShelfItem } from '../store/shelf'
 import { useStore } from '../store/store'
 import { OutboxFiles } from './OutboxFiles'
-import { useOutboxFiles } from './useOutboxFiles'
+import { useOutboxExpired, useOutboxFiles } from './useOutboxFiles'
 import { MobilePreviewButton } from './MobilePreview'
 import { useMobilePreviewOpen } from '../store/mobilePreview'
 import './imageShelf.css'
@@ -88,6 +88,8 @@ export function ImageShelf() {
   const notify = useStore((s) => s.notify)
   const [stored, setStored] = useState(readStoredOpen)
   const [outboxCount, setOutboxCount] = useState(0)
+  const [expiredCount, setExpiredCount] = useState(0)
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const atBottom = useMediaQuery(DRAWER_QUERY)
   const isPhone = usePhoneChat()
   const isNarrowPhone = useMediaQuery(PHONE_QUERY)
@@ -95,7 +97,7 @@ export function ImageShelf() {
   const isTablet = useMediaQuery(TABLET_QUERY)
   const isWide = useMediaQuery(WIDE_QUERY)
   const fileDrag = useFileDragActive()
-  const autoOpen = isWide ? items.length > 0 || outboxCount > 0 : isLandscapePhone ? false : !isTablet || items.length > 0
+  const autoOpen = isWide ? items.length > 0 || outboxCount > 0 || expiredCount > 0 : isLandscapePhone ? false : !isTablet || items.length > 0
   const layout = isWide ? 'wide' : isLandscapePhone ? 'landscape' : isTablet ? 'tablet' : 'narrow'
   const [latched, setLatched] = useState<string | null>(null)
   const [landscapeOpen, setLandscapeOpen] = useState(false)
@@ -223,7 +225,7 @@ export function ImageShelf() {
   return (
     <aside
       ref={shelfRef}
-      className={`shelf${open ? ' open' : ''}${count > 0 ? ' has-items' : ''}${drop.over ? ' dropping' : ''}${!open && fileDrag ? ' armed' : ''}`}
+      className={`shelf${open ? ' open' : ''}${count > 0 ? ' has-items' : ''}${expiredCount > 0 ? ' with-expired' : ''}${drop.over ? ' dropping' : ''}${!open && fileDrag ? ' armed' : ''}`}
       aria-label={t("檔案暫存區")}
       onPaste={(e) => {
         const imgs = Array.from(e.clipboardData?.files ?? [])
@@ -252,6 +254,7 @@ export function ImageShelf() {
                 {count}
               </span>
             ) : null}
+            <span className="shelf-outbox-slot" ref={setHeadSlot} />
             <button
               type="button"
               className={`icon-btn shelf-add${hideEmptyHelp ? '' : ' icon-tip'}`}
@@ -306,7 +309,7 @@ export function ImageShelf() {
             </div>
           ) : null}
           {}
-          {isPhone ? null : <OutboxFiles onCount={setOutboxCount} />}
+          {isPhone ? null : <OutboxFiles onCount={setOutboxCount} onExpiredCount={setExpiredCount} headSlot={headSlot} />}
           {drop.over ? (
             <div className="shelf-veil" aria-hidden="true">
               {t("放開以暫存")}
@@ -320,15 +323,16 @@ export function ImageShelf() {
             type="button"
             className="shelf-handle"
             aria-expanded={false}
-            aria-label={count > 0 ? t('展開檔案暫存區，目前 {n} 個', { n: count }) : t('展開檔案暫存區')}
+            aria-label={count > 0 ? t('展開檔案暫存區，目前 {n} 個', { n: count }) : expiredCount > 0 ? t('展開檔案暫存區，有 {n} 個已過期檔案', { n: expiredCount }) : t('展開檔案暫存區')}
             title={t('檔案暫存區：先放著，之後再拖進任何對話')}
             onClick={() => setOpenPersisted(true)}
           >
             <FileIcon />
             {count > 0 ? <span className="shelf-count">{count}</span> : null}
+            {count === 0 && expiredCount > 0 ? <span className="shelf-expired-badge">{t('已過期 {n}', { n: expiredCount })}</span> : null}
             <span className="shelf-handle-label">{t("檔案暫存")}</span>
           </button>
-          {isWide && stored === null ? <OutboxProbe onCount={setOutboxCount} /> : null}
+          {isWide && stored === null ? <OutboxProbe onCount={setOutboxCount} onExpiredCount={setExpiredCount} /> : null}
           {fileDrag ? (
             <div className={`shelf-pad${drop.over ? ' over' : ''}`} {...drop.props}>
               {t('放到這裡先暫存')}
@@ -340,12 +344,17 @@ export function ImageShelf() {
   )
 }
 
-function OutboxProbe({ onCount }: { onCount: (n: number) => void }) {
-  const { botId, files, loadedFor } = useOutboxFiles()
+function OutboxProbe({ onCount, onExpiredCount }: { onCount: (n: number) => void; onExpiredCount: (n: number) => void }) {
+  const { botId, files, fetchedAt, loadedFor } = useOutboxFiles()
+  const expired = useOutboxExpired({ after: fetchedAt })
   const settled = !botId || loadedFor === botId
+  const expiredSettled = !botId || expired.loadedFor === botId
   useEffect(() => {
     if (settled) onCount(files.length)
   }, [settled, files.length, onCount])
+  useEffect(() => {
+    if (expiredSettled) onExpiredCount(expired.files.length)
+  }, [expiredSettled, expired.files.length, onExpiredCount])
   return null
 }
 

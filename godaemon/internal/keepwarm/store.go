@@ -97,8 +97,8 @@ func (s *Service) markNoteWritten(ctx context.Context, botID, anchor string) err
 
 func (s *Service) hasWarmCompactNote(ctx context.Context, bot db.Bot, anchor string, ageMin int64) (bool, error) {
 	return s.exists(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
-WHERE c.bot_id = ? AND m.role = 'system' AND (m.id = ? OR (m.content = ? AND m.created_at >= ?)))`,
-		bot.ID, WarmCompactNoteID(bot.ID, anchor), noteFor(bot, ageMin), anchor)
+WHERE c.bot_id = ? AND m.role = 'system' AND (m.id = ? OR (substr(m.content, 1, length(?)) = ? AND m.created_at >= ?)))`,
+		bot.ID, WarmCompactNoteID(bot.ID, anchor), noteFor(bot, ageMin), noteFor(bot, ageMin), anchor)
 }
 
 type pendingNote struct {

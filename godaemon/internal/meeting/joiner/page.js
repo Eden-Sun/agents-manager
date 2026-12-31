@@ -132,9 +132,12 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   };
   const dropped = () => pcs.some(c => c.amUp && c.connectionState !== 'connected');
   const quit = () => { gates(0, 0); return press('leave') };
-  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()) };
+  let stopSlides = null;
+  let stopCause = '';
+  let dropCause = 'leave';
+  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (stopSlides) { stopCause = dropCause; stopSlides(); stopCause = '' } };
 
-  const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
+  const goodbye = () => { quit(); dropCause = 'expired'; expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
   const spkOn = new Set(), spkPend = new Map(), spkAt = new Map();
   let spkSeen = false, spkNoneAt = 0, spkNoneSent = false, spkTick = 0, spkLater = 0;
   const spkDebounce = p.speakerDebounce > 0 ? p.speakerDebounce : 200;
@@ -232,7 +235,350 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     }).observe(document, { subtree: true, childList: true, attributeFilter: ['class'] });
   }
 
-  Object.defineProperty(window, '__am', { value: Object.freeze({
+  let slides = null;
+  if (p.slides) {
+    slides = (() => {
+      'use strict';
+      const N = {
+        Generator: window.MediaStreamTrackGenerator,
+        OffCanvas: window.OffscreenCanvas,
+        VFrame: window.VideoFrame,
+        Stream: window.MediaStream,
+        Bitmap: window.createImageBitmap ? window.createImageBitmap.bind(window) : null,
+        Blob: window.Blob,
+        Atob: window.atob.bind(window),
+        ParseJSON: JSON.parse.bind(JSON),
+        Uint8ArrayFrom: Uint8Array.from.bind(Uint8Array),
+        Event: window.Event,
+        Set: window.Set,
+        WeakSet: window.WeakSet,
+        setInterval: window.setInterval.bind(window),
+        clearInterval: window.clearInterval.bind(window),
+        now: performance.now.bind(performance),
+      };
+      let slideCanvas = null, sg = null;
+      let slideNo = 1, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
+      let slideWriter = null, slideTs = 0;
+      let slideBitmap = null, slideLoadError = false;
+      const slideTracks = new N.Set();
+      const pumpBusy = new N.WeakSet();
+      let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false;
+      let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
+      let lastPressAt = 0, grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
+      let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
+      let pendingEnd = null, pendingStopByPage = false, pendingStopAt = 0;
+      const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
+      const markEnded = reason => { lastEnd = reason; endedSinceGrant = true };
+      const errName = err => String(err && err.name ? err.name : 'Error').slice(0, 40);
+      const senderOf = () => {
+        let best = null, bestScore = -1;
+        for (const pc of pcs) {
+          try {
+            if (pc.signalingState === 'closed') continue;
+            for (const s of pc.getSenders()) {
+              if (!s.track || !slideTracks.has(s.track)) continue;
+              const live = s.track.readyState !== 'ended';
+              const connected = pc.connectionState === 'connected';
+              const score = live ? (connected ? 3 : 2) : (connected ? 1 : 0);
+              if (score > bestScore) { bestScore = score; best = { pc, sender: s } }
+            }
+          } catch {}
+        }
+        return best;
+      };
+      const attachedNow = () => { const a = senderOf(); return !!a && a.sender.track.readyState !== 'ended' };
+      const anyVideoSender = () => pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && x.track.kind === 'video') } catch { return false } });
+      const connCount = () => pcs.filter(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && slideTracks.has(x.track)) } catch { return false } }).length;
+      const resolvePendingStop = () => {
+        if (!pendingStopByPage) return;
+        if (N.now() - pendingStopAt < 200) return;
+        pendingStopByPage = false;
+        pendingStopAt = 0;
+        if (stopCause) return;
+        if (attachedNow()) { slideEvent('clone_stopped', { connections: connCount() }); return }
+        if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
+      };
+      const runningShare = () => {
+        if (pendingStopByPage) return true;
+        const nowMs = N.now();
+        return attachedNow() || (grantedAt > 0 && !endedSinceGrant && (nowMs - grantedAt < 15000 || (lastAttachedAt >= grantedAt && nowMs - lastAttachedAt <= 10000)));
+      };
+      const registerTrack = t => {
+        if (slideTracks.has(t)) return t;
+        slideTracks.add(t);
+        const origStop = t.stop.bind(t);
+        t.stop = () => {
+          if (!stopCause) {
+            const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
+            const mine = senderOf();
+            const wasSending = !!mine && mine.sender.track === t;
+            const othersSending = [...slideTracks].some(x => x !== t && x.readyState !== 'ended' && pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(sd => sd.track === x) } catch { return false } }));
+            if (!othersLive) { pendingStopByPage = false; if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+            else if (wasSending && !othersSending) {
+              if (!slideTimer) { if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+              else { pendingStopByPage = true; pendingStopAt = N.now() }
+            }
+            else slideEvent('clone_stopped', { connections: connCount() });
+          }
+          t.__amStopLogged = true;
+          origStop();
+        };
+        const origClone = t.clone.bind(t);
+        t.clone = () => registerTrack(origClone());
+        const origAC = t.applyConstraints.bind(t);
+        t.applyConstraints = c => window.Promise.resolve(origAC(c)).catch(err => { slideEvent('constraints_failed', { name: errName(err) }); throw err });
+        t.addEventListener('ended', () => {
+          if (t.__amStopLogged || stopCause) return;
+          if (wasAttached && lastEnd !== 'stopped_by_page' && lastEnd !== 'ended_other') {
+            const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
+            if (othersLive && attachedNow()) slideEvent('clone_stopped', { connections: connCount() });
+            else { slideEvent('ended_other', termExtra()); markEnded('ended_other') }
+          }
+        });
+        t.addEventListener('mute', () => slideEvent('muted', {}));
+        t.addEventListener('unmute', () => slideEvent('unmuted', {}));
+        return t;
+      };
+      const collectStats = async () => {
+        const a = senderOf();
+        if (!a) return null;
+        try {
+          const stats = await a.pc.getStats();
+          let frames = 0, bytes = 0, w = 0, h = 0;
+          stats.forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { frames += r.framesSent || 0; bytes += r.bytesSent || 0; w = Math.max(w, r.frameWidth || 0); h = Math.max(h, r.frameHeight || 0) } });
+          return { frames, bytes, w, h };
+        } catch { return null }
+      };
+      const noteStats = (st, nowMs) => { if (st && st.frames > lastSentFrames) lastRiseAt = nowMs };
+      const sendStats = async () => {
+        const nowMs = N.now();
+        if (nowMs - lastSendAt < 10000) return;
+        lastSendAt = nowMs;
+        const st = await collectStats();
+        if (!st) return;
+        noteStats(st, nowMs);
+        const delta = Math.max(0, st.frames - lastSentFrames);
+        const deltaBytes = Math.max(0, st.bytes - lastSentBytes);
+        lastSentFrames = st.frames;
+        lastSentBytes = st.bytes;
+        slideEvent('sending', { frames: delta, bytes: deltaBytes, width: st.w, height: st.h, connections: connCount(), written: writesOk, writeFailures: writesFail, writeError: writesFail ? lastWriteErr : '', visible: document.visibilityState === 'visible' });
+        writesOk = 0;
+        writesFail = 0;
+        lastWriteErr = '';
+      };
+      const confirmLost = () => {
+        if (!pendingEnd || endedSinceGrant || attachedNow()) return;
+        if (lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) { const reason = pendingEnd; pendingEnd = null; markEnded(reason); slideEvent('lost', Object.assign({ reason }, termExtra())) }
+      };
+      const computePhase = () => {
+        if (pendingStopByPage) return 'unknown';
+        confirmLost();
+        const a = senderOf();
+        const attached = !!a && a.sender.track.readyState !== 'ended';
+        if (attached) { lastAttachedAt = N.now(); seenAttached = true }
+        const connected = !!a && a.pc.connectionState === 'connected';
+        const rising = lastRiseAt > 0 && N.now() - lastRiseAt <= 10000;
+        if (attached && connected && rising) return 'sharing';
+        if (slideTracks.size > 0 && [...slideTracks].every(t => t.readyState === 'ended')) return 'lost';
+        if (!attached && (lastEnd === 'detached' || lastEnd === 'replaced' || lastEnd === 'stopped_by_page')) return 'lost';
+        if (seenAttached && !attached && lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) return 'lost';
+        if (endedSinceGrant) return 'idle';
+        const startRef = grantedAt || lastPressAt;
+        if (startRef && lastRiseAt === 0 && N.now() - startRef <= (grantedAt ? 30000 : 10000)) return 'starting';
+        if (seenAttached || grantedAt) return 'unknown';
+        return 'idle';
+      };
+      window.addEventListener('unhandledrejection', e => {
+        if (grantedAt && !endedSinceGrant && N.now() - grantedAt < 15000) slideEvent('page_error', { name: errName(e.reason) });
+      });
+      const ensureCanvas = () => {
+        if (!slideCanvas) {
+          slideCanvas = new N.OffCanvas(1280, 720);
+          sg = slideCanvas.getContext('2d');
+        }
+      };
+      const drawSlide = () => {
+        ensureCanvas();
+        sg.fillStyle = '#ffffff';
+        sg.fillRect(0, 0, 1280, 720);
+        if (slideBitmap) {
+          const scale = Math.min(1280 / slideBitmap.width, 720 / slideBitmap.height);
+          const dw = Math.max(1, Math.round(slideBitmap.width * scale)), dh = Math.max(1, Math.round(slideBitmap.height * scale));
+          sg.drawImage(slideBitmap, Math.round((1280 - dw) / 2), Math.round((720 - dh) / 2), dw, dh);
+        }
+      };
+      const pumpFrame = async () => {
+        if (!slideWriter || pumpBusy.has(slideWriter) || !slideCanvas) return;
+        const writer = slideWriter;
+        pumpBusy.add(writer);
+        const vf = new N.VFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
+        slideTs += 200000;
+        try {
+          await writer.write(vf);
+          writesOk++;
+        } catch (err) { writesFail++; lastWriteErr = errName(err) } finally {
+          vf.close();
+          pumpBusy.delete(writer);
+        }
+      };
+      stopSlides = () => {
+        if (slideTimer) { N.clearInterval(slideTimer); slideTimer = null }
+        if (slideWriter) { const w = slideWriter; slideWriter = null; try { w.releaseLock() } catch {} }
+        for (const t of [...slideTracks]) { try { t.stop() } catch {} try { t.dispatchEvent(new N.Event('ended')) } catch {} }
+        slideTracks.clear();
+        slideTrack = null;
+        slideStream = null;
+        slideTs = 0;
+        wasAttached = false;
+        seenAttached = false;
+        pendingEnd = null;
+        pendingStopByPage = false;
+        pendingStopAt = 0;
+        endedSinceGrant = true;
+        lastSentFrames = 0;
+        lastSentBytes = 0;
+        lastRiseAt = 0;
+        lastSendAt = 0;
+        if (sg) sg.clearRect(0, 0, 1280, 720);
+      };
+      const registerOurClones = (before, c) => {
+        const after = c.getTracks();
+        before.forEach((t, i) => { if (slideTracks.has(t) && t.kind === 'video' && after[i] && after[i].kind === t.kind) registerTrack(after[i]) });
+      };
+      const wrapStreamClone = st => {
+        if (!st || st.__amWrapped) return st;
+        st.__amWrapped = true;
+        const origClone = st.clone.bind(st);
+        st.clone = () => { const before = st.getTracks(); const c = origClone(); wrapStreamClone(c); registerOurClones(before, c); return c };
+        return st;
+      };
+      try {
+        if (N.Stream && N.Stream.prototype && !N.Stream.prototype.__amCloneWrapped) {
+          N.Stream.prototype.__amCloneWrapped = true;
+          const origStreamClone = N.Stream.prototype.clone;
+          N.Stream.prototype.clone = function () {
+            const before = this.getTracks();
+            const c = origStreamClone.call(this);
+            if (before.some(t => slideTracks.has(t))) { wrapStreamClone(c); registerOurClones(before, c) }
+            return c;
+          };
+        }
+      } catch {}
+      media.getDisplayMedia = async () => {
+        if (expired) { slideEvent('asked', { result: 'refused', why: 'expired' }); return denied() }
+        if (!armedUntil || N.now() > armedUntil) { slideEvent('asked', { result: 'refused', why: 'not_armed' }); return denied() }
+        armedUntil = 0;
+        if (typeof N.Generator === 'undefined') { slideEvent('asked', { result: 'refused', why: 'no_generator' }); return denied() }
+        if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = '' }
+        grantedAt = N.now();
+        grantedSincePress = true;
+        endedSinceGrant = false;
+        seenAttached = false;
+        lastEnd = null;
+        slideEvent('asked', { result: 'granted' });
+        if (!slideStream) {
+          slideTrack = registerTrack(new N.Generator({ kind: 'video' }));
+          slideWriter = slideTrack.writable.getWriter();
+          try { slideTrack.contentHint = 'detail' } catch {}
+          slideStream = wrapStreamClone(new N.Stream([slideTrack]));
+          drawSlide();
+          void pumpFrame();
+          slideTimer = N.setInterval(() => {
+            resolvePendingStop();
+            const cur = attachedNow();
+            if (cur) { seenAttached = true; lastAttachedAt = N.now(); lastEnd = null; endedSinceGrant = false }
+            const aNow = senderOf();
+            if (aNow && aNow.pc.connectionState !== lastConnState) { lastConnState = aNow.pc.connectionState; slideEvent('conn', { state: lastConnState, connections: connCount() }) }
+            if (!cur && (wasAttached || seenAttached) && grantedAt && !endedSinceGrant) {
+              if (anyVideoSender()) { if (pendingEnd !== 'replaced') { slideEvent('replaced', termExtra()); pendingEnd = 'replaced' } }
+              else if ([...slideTracks].some(t => t.readyState !== 'ended')) { if (pendingEnd !== 'detached') { slideEvent('detached', termExtra()); pendingEnd = 'detached' } }
+            }
+            if (!wasAttached && cur) { const reattached = pendingEnd !== null; pendingEnd = null; lastEnd = null; endedSinceGrant = false; slideEvent(reattached ? 'reattached' : 'attached', { connections: connCount() }) }
+            confirmLost();
+            wasAttached = cur;
+            if (cur) void sendStats();
+            if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = ''; return }
+            drawSlide();
+            void pumpFrame();
+          }, 200);
+        }
+        return slideStream;
+      };
+      const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
+      let pinnedControl = null, lastWasPageReset = false;
+      const toolbarEl = () => [...document.querySelectorAll('[role="group"]')].find(g => g.getAttribute('aria-label') === p.controls) || null;
+      const shareControls = () => {
+        if (pinnedControl) {
+          const e = pinnedControl;
+          const lab = e.getAttribute('aria-label') || '';
+          const group = toolbarEl();
+          if (e.isConnected && shown(e) && group && group.contains(e) && !isRec(e) && (lab.trim() === p.share.trim() || (lab.trim().includes('分享') && lab.trim() !== p.leave.trim()))) return [e];
+          pinnedControl = null;
+        }
+        const group = toolbarEl();
+        if (!group) return [];
+        return [...group.querySelectorAll('button')].filter(e => shown(e) && (e.getAttribute('aria-label') || '').trim() === p.share.trim() && !isRec(e));
+      };
+      const termExtra = () => {
+        const c = shareControls();
+        if (!c.length) return { connections: connCount(), controlExists: false, controlDisabled: false, controlPressed: false };
+        const e = c[0];
+        return { connections: connCount(), controlExists: true, controlDisabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', controlPressed: e.getAttribute('aria-pressed') === 'true' };
+      };
+      const sharePress = () => {
+        if (runningShare()) return { ok: true, already: true, candidates: 0 };
+        const controls = shareControls();
+        if (!controls.length) return { ok: false, reason: 'not_found', buttons: [], candidates: 0 };
+        if (controls.length > 1) return { ok: false, reason: 'not_unique', buttons: [], candidates: controls.length };
+        const e = controls[0];
+        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: [], candidates: 1 };
+        const nowMs = N.now();
+        if (!lastWasPageReset && lastPressAt && !grantedSincePress && nowMs - lastPressAt < 5000) return { ok: false, reason: 'wait', buttons: [], candidates: 1 };
+        const pressedBefore = e.getAttribute('aria-pressed') === 'true';
+        pinnedControl = e;
+        armedUntil = nowMs + 10000;
+        lastPressAt = nowMs;
+        grantedSincePress = false;
+        e.click();
+        setTimeout(() => {
+          if (expired) return;
+          const c = shareControls()[0];
+          slideEvent('after_press', {
+            asked: grantedSincePress,
+            controlExists: !!c,
+            pressed: c ? c.getAttribute('aria-pressed') === 'true' : false,
+            pressed_before: pressedBefore,
+            toolbar_exists: !!toolbarEl(),
+          });
+        }, 1000);
+        if (pressedBefore) { lastWasPageReset = true; lastPressAt = 0; armedUntil = 0; return { ok: false, reason: 'page_reset', buttons: [], candidates: 1 } }
+        lastWasPageReset = false;
+        return { ok: true, candidates: 1 };
+      };
+      return (cmd, token, label) => {
+        if (token !== p.slidesToken || expired) return false;
+        if (cmd === 'stop') { armedUntil = 0; stopCause = 'user'; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stopCause = ''; return true }
+        if (cmd === 'share') return sharePress(label);
+        if (cmd === 'buttons') return [];
+        if (cmd === 'page') {
+          let parsed = null;
+          try { parsed = N.ParseJSON(label || ''); } catch { return false }
+          if (!parsed || !N.Bitmap) return false;
+          const bytes = N.Uint8ArrayFrom(N.Atob(parsed.b64 || ''), c => c.charCodeAt(0));
+          return N.Bitmap(new N.Blob([bytes], { type: 'image/jpeg' })).then(bmp => {
+            slideBitmap = bmp;
+            slideNo = parsed.n || slideNo;
+            slideLoadError = false;
+            drawSlide();
+            return true;
+          }).catch(() => { slideLoadError = true; return false });
+        }
+        if (cmd === 'state') return (async () => { noteStats(await collectStats(), N.now()); const phase = computePhase(); return { sharing: phase === 'sharing' || phase === 'unknown', phase, slide: slideNo, error: slideLoadError, ended: lastEnd } })();
+        return false;
+      };
+    })();
+  }
+  const api = {
     gates, press, ticked, quit, drop,
     push: (e, b) => {
       if (!speak || e !== speak || !play) return;
@@ -253,5 +599,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const j = find.join(), n = check();
       return { people: n, met, alone: alone === null ? -1 : Math.max(0, Math.ceil(alone - performance.now())), linked: linked(), dropped: dropped(), asked, expired, form: !!find.password() && !!j && !j.disabled };
     }
-  }) });
+  };
+  if (slides) api.slides = slides;
+  Object.defineProperty(window, '__am', { value: Object.freeze(api) });
 })

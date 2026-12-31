@@ -52,3 +52,11 @@ func DeleteAttachment(dataDir, botID, name string) error {
 func ShareUsage(dataDir, botID string) map[string]any {
 	return shareUsageJSON(Usage{})
 }
+
+func ListExpiredLocal(dataDir, botID string, keepDays int) ([]ExpiredFile, bool) {
+	return nil, false
+}
+
+func RestoreExpiredLocal(dataDir, botID, requested string) (string, error) {
+	return "", errors.ErrUnsupported
+}

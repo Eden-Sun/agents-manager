@@ -261,5 +261,7 @@ func init() {
 	deps.RouteWrite(http.MethodDelete, base+"/file", "outbox", deps.UserOnly, serve(needPath(remove)))
 	deps.RouteGroup("/api/bots/{id}/local-image", "outbox", deps.UserOnly, serve(needPath(image)))
 	deps.RouteWrite(http.MethodPost, base+"/ticket", "outbox", deps.UserOnly, http.HandlerFunc(ticketPost))
+	deps.RouteGroup(base+"/expired", "outbox", deps.UserOnly, http.HandlerFunc(expiredList))
+	deps.RouteWrite(http.MethodPost, base+"/expired/restore", "outbox", deps.UserOnly, http.HandlerFunc(expiredRestore))
 	deps.RouteGroup("/api/outbox-ticket/{ticket}/{name}", "outbox", deps.SelfAuthenticated, http.HandlerFunc(ticketGet))
 }
