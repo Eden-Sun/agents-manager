@@ -570,11 +570,13 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 	if cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said) {
 		r.voice.echo()
 	} else {
-		r.voice.user(said, now)
-		s.syncFollow(r)
+		var known []string
 		if r.speakers != nil {
 			cap.Speaker = r.speakers.AttributeAt(cap.At, r.lastUserAt)
+			known = r.speakers.Names()
 		}
+		r.voice.user(said, cap.Speaker, known, now)
+		s.syncFollow(r)
 		r.lastUserAt = cap.At
 	}
 	s.tell(r, cap)
