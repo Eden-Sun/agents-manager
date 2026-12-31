@@ -84,6 +84,14 @@ if (mode === 'slides') {
     window.__shareStream = st;
     window.__shareTrack = st.getVideoTracks()[0];
     window.__shareSender = pc.addTrack(window.__shareTrack, st);
+    if (window.__autoStopMs < 0) window.__shareTrack.stop();
+    else if (window.__autoStopMs) setTimeout(function stopCaller() { (function namedInnerStopper() { window.__shareTrack.stop() })() }, window.__autoStopMs);
+    if (window.__toast) {
+      const toast = document.createElement('div');
+      toast.setAttribute('role', window.__toast);
+      toast.textContent = 'toast text';
+      document.body.append(toast);
+    }
     window.__shareTrack.addEventListener('ended', () => { window.__endedFired = true; $('share').setAttribute('aria-pressed', 'false'); if (window.__shareSender) { pc.removeTrack(window.__shareSender); window.__shareSender = null } });
     const o = await pc.createOffer(); await pc.setLocalDescription(o);
     post('send?to=other', { offer: { type: o.type, sdp: o.sdp } });

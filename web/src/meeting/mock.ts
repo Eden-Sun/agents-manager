@@ -216,6 +216,8 @@ export const mockMeetingClient: MeetingApiClient = {
         return true
       case 'state':
         return { sharing: slideMock.sharing, slide: slideMock.slide, page: slideMock.slide, pages: slideMock.pages, error: false, phase: slideMock.sharing ? 'sharing' : 'idle', ended: slideMock.ended }
+      case 'no_share':
+        return true
       case 'buttons':
         return ['分享畫面']
       default:

@@ -255,6 +255,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         setInterval: window.setInterval.bind(window),
         clearInterval: window.clearInterval.bind(window),
         now: performance.now.bind(performance),
+        Error: window.Error,
+        setTimeout: window.setTimeout.bind(window),
+        clearTimeout: window.clearTimeout.bind(window),
+        MutationObserver: window.MutationObserver,
+        Promise: window.Promise,
       };
       let slideCanvas = null, sg = null;
       let slideNo = 1, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
@@ -294,8 +299,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (N.now() - pendingStopAt < 200) return;
         pendingStopByPage = false;
         pendingStopAt = 0;
+        const diag = pendingDiag;
+        pendingDiag = null;
         if (stopCause) return;
         if (attachedNow()) { slideEvent('clone_stopped', { connections: connCount() }); return }
+        sendStopDiag(diag);
         if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
       };
       const runningShare = () => {
@@ -303,20 +311,121 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         const nowMs = N.now();
         return attachedNow() || (grantedAt > 0 && !endedSinceGrant && (nowMs - grantedAt < 15000 || (lastAttachedAt >= grantedAt && nowMs - lastAttachedAt <= 10000)));
       };
+      let diagAttachAt = 0, diagStopSent = false, diagProbe = null, shareNo = 0, pendingDiag = null;
+      const diagMs = (from, to) => from > 0 && to >= from ? Math.round(to - from) : -1;
+      const videoSenders = pc => pc.getSenders().filter(s => s.track && s.track.kind === 'video').length;
+      const callerSpots = stack => {
+        const frames = String(stack || '').split('\n').map(l => /^\s+at (?:.*\()?(.*?):(\d{1,9}):(\d{1,9})\)?$/.exec(l)).filter(Boolean);
+        return frames.filter(f => f[1] !== frames[0][1]).slice(0, 4).map(f => f[2] + ':' + f[3]).join(',');
+      };
+      const liveRegions = () => [...document.querySelectorAll('[role="alert"],[role="status"]')];
+      const watchGrant = () => {
+        const share = shareNo;
+        diagAttachAt = 0;
+        diagStopSent = false;
+        try {
+          if (diagProbe) N.clearInterval(diagProbe);
+          const until = N.now() + 2000;
+          const probe = diagProbe = N.setInterval(() => {
+            try { if (!diagAttachAt && attachedNow()) diagAttachAt = N.now() } catch {}
+            if (diagAttachAt || N.now() >= until) N.clearInterval(probe);
+          }, 20);
+        } catch {}
+        try {
+          const before = new N.Set(liveRegions()), found = new N.Set();
+          const scan = () => {
+            try {
+              const bar = toolbarEl();
+              for (const e of liveRegions()) if (!before.has(e) && !(bar && bar.contains(e))) found.add(e);
+            } catch {}
+          };
+          const watcher = new N.MutationObserver(scan);
+          watcher.observe(document, { subtree: true, childList: true, attributeFilter: ['role'] });
+          N.setTimeout(() => {
+            try {
+              scan();
+              watcher.disconnect();
+              for (const kind of ['alert', 'status']) {
+                const count = [...found].filter(e => e.getAttribute('role') === kind).length;
+                if (count) slideEvent('toast', { kind, count, share });
+              }
+            } catch {}
+          }, 2000);
+        } catch {}
+      };
+      const finalReading = (mine, share, at) => {
+        let reading = null;
+        const read = () => {
+          if (reading || !mine) return;
+          try { reading = N.Promise.resolve(mine.sender.getStats()).then(stats => ({ stats }), () => ({})) }
+          catch { reading = N.Promise.resolve({}) }
+        };
+        const send = () => {
+          let done = false, timer = 0;
+          const gone = () => { try { return mine.pc.signalingState === 'closed' || !mine.pc.getSenders().includes(mine.sender) } catch { return true } };
+          const report = (result, frames, bytes) => {
+            if (done) return;
+            done = true;
+            N.clearTimeout(timer);
+            let senders = -1;
+            try { if (mine) senders = videoSenders(mine.pc) } catch {}
+            slideEvent('stop_final', { result, frames, bytes, senders, share });
+          };
+          read();
+          if (!mine) { N.Promise.resolve().then(() => report('gone', -1, -1)); return }
+          timer = N.setTimeout(() => report('timeout', -1, -1), Math.max(0, 900 - (N.now() - at)));
+          reading.then(({ stats }) => {
+            let rtp = false, frames = 0, bytes = 0;
+            try { stats.forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { rtp = true; frames += r.framesSent || 0; bytes += r.bytesSent || 0 } }) }
+            catch { report(gone() ? 'gone' : 'error', -1, -1); return }
+            if (rtp) report('ok', frames, bytes);
+            else report(gone() ? 'gone' : 'no_rtp', -1, -1);
+          });
+        };
+        return { read, send };
+      };
+      const stopSample = t => {
+        if (diagStopSent) return null;
+        try {
+          const at = N.now();
+          let mine = null;
+          try { mine = senderOf() } catch {}
+          const read = (f, otherwise) => { try { return f() } catch { return otherwise } };
+          const info = {
+            stopAt: read(() => N.Error.prepareStackTrace === undefined ? callerSpots(new N.Error().stack) : '', ''),
+            signaling: read(() => mine.pc.signalingState, 'other'),
+            ice: read(() => mine.pc.iceConnectionState, 'other'),
+            connection: read(() => mine.pc.connectionState, 'other'),
+            senders: mine ? read(() => videoSenders(mine.pc), -1) : 0,
+            grantAttachMs: diagMs(grantedAt, diagAttachAt),
+            attachStopMs: diagMs(diagAttachAt, at),
+            grantStopMs: diagMs(grantedAt, at),
+            muted: read(() => t.muted === true, false),
+            share: shareNo,
+          };
+          return { info, final: finalReading(mine, shareNo, at) };
+        } catch { return null }
+      };
+      const sendStopDiag = diag => {
+        if (!diag || (diagStopSent && diag.info.share === shareNo)) return;
+        if (diag.info.share === shareNo) diagStopSent = true;
+        try { slideEvent('stop_info', diag.info); diag.final.send() } catch {}
+      };
       const registerTrack = t => {
         if (slideTracks.has(t)) return t;
         slideTracks.add(t);
         const origStop = t.stop.bind(t);
         t.stop = () => {
           if (!stopCause) {
+            const diag = stopSample(t);
             const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
             const mine = senderOf();
             const wasSending = !!mine && mine.sender.track === t;
             const othersSending = [...slideTracks].some(x => x !== t && x.readyState !== 'ended' && pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(sd => sd.track === x) } catch { return false } }));
-            if (!othersLive) { pendingStopByPage = false; if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+            if (!othersLive) { sendStopDiag(wasSending ? diag : pendingDiag || diag); pendingDiag = null; pendingStopByPage = false; if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
             else if (wasSending && !othersSending) {
-              if (!slideTimer) { if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
-              else { pendingStopByPage = true; pendingStopAt = N.now() }
+              if (!slideTimer) { sendStopDiag(diag); if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+              else { pendingDiag = diag; if (diag) diag.final.read(); pendingStopByPage = true; pendingStopAt = N.now() }
             }
             else slideEvent('clone_stopped', { connections: connCount() });
           }
@@ -434,6 +543,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         pendingEnd = null;
         pendingStopByPage = false;
         pendingStopAt = 0;
+        pendingDiag = null;
         endedSinceGrant = true;
         lastSentFrames = 0;
         lastSentBytes = 0;
@@ -475,7 +585,9 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         endedSinceGrant = false;
         seenAttached = false;
         lastEnd = null;
-        slideEvent('asked', { result: 'granted' });
+        shareNo++;
+        slideEvent('asked', { result: 'granted', share: shareNo });
+        watchGrant();
         if (!slideStream) {
           slideTrack = registerTrack(new N.Generator({ kind: 'video' }));
           slideWriter = slideTrack.writable.getWriter();
