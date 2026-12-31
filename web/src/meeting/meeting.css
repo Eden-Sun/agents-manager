@@ -1059,7 +1059,7 @@
 .meeting-float .upcoming-meetings.is-pop.is-sheet {
   position: fixed;
   z-index: 1;
-  inset: 8px 8px auto;
+  inset: calc(8px + var(--vvt, 0px)) 8px auto;
   width: auto;
   max-width: 560px;
   margin-inline: auto;
