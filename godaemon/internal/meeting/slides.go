@@ -42,6 +42,8 @@ type slidePages struct {
 	currentAttempt int
 	pressing       bool
 	finalFrames    int64
+	share          int64
+	shareAttempts  map[int64]int
 	lastPhase      string
 	queue          *slideEventQueue
 }
@@ -748,6 +750,7 @@ type slideEventPayload struct {
 	Muted           *bool  `json:"muted"`
 	Kind            string `json:"kind"`
 	Count           *int64 `json:"count"`
+	Share           *int64 `json:"share"`
 }
 
 type slideControl struct {
@@ -838,6 +841,20 @@ func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) 
 	if ev.Code == "asked" && p.pressing {
 		attempt = p.attempts + 1
 	}
+	share, current := slideClamp(ev.Share, 1000000), true
+	switch ev.Code {
+	case "asked":
+		if ev.Result == "granted" {
+			if p.shareAttempts == nil {
+				p.shareAttempts = map[int64]int{}
+			}
+			p.share, p.shareAttempts[share] = share, attempt
+		}
+	case "stop_info", "stop_final", "toast":
+		if share != p.share {
+			attempt, current = p.shareAttempts[share], false
+		}
+	}
 	if slideRateLimitedCodes[ev.Code] {
 		cutoff := now.Add(-time.Minute)
 		kept := p.events[:0]
@@ -917,9 +934,11 @@ func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) 
 		result, frames, sent := slideAllowed(slideFinalResults, ev.Result), int64(-1), int64(-1)
 		if result == "ok" {
 			frames, sent = slideMeasure(ev.Frames, 1000000000), slideMeasure(ev.Bytes, 1000000000000)
-			p.mu.Lock()
-			p.finalFrames = frames
-			p.mu.Unlock()
+			if current {
+				p.mu.Lock()
+				p.finalFrames = frames
+				p.mu.Unlock()
+			}
 		}
 		attrs = append(attrs, "result", result, "frames", frames, "bytes", sent, "senders", slideMeasure(ev.Senders, 1000))
 	case "toast":

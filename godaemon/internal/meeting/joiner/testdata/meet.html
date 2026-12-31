@@ -84,7 +84,8 @@ if (mode === 'slides') {
     window.__shareStream = st;
     window.__shareTrack = st.getVideoTracks()[0];
     window.__shareSender = pc.addTrack(window.__shareTrack, st);
-    if (window.__autoStopMs) setTimeout(function stopCaller() { (function namedInnerStopper() { window.__shareTrack.stop() })() }, window.__autoStopMs);
+    if (window.__autoStopMs < 0) window.__shareTrack.stop();
+    else if (window.__autoStopMs) setTimeout(function stopCaller() { (function namedInnerStopper() { window.__shareTrack.stop() })() }, window.__autoStopMs);
     if (window.__toast) {
       const toast = document.createElement('div');
       toast.setAttribute('role', window.__toast);

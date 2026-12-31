@@ -107,3 +107,27 @@ func TestSlidesPhaseChangesAndNoShare(t *testing.T) {
 		t.Fatalf("unexpected lines or joiner calls %v:\n%s", f.slideCmds, log)
 	}
 }
+
+func TestSlidesLateStopReadingStaysWithItsGrant(t *testing.T) {
+	s, _, r := diagSession(t)
+	out := captureSlideLogs(t)
+	grant := func(share string, attempt int) {
+		r.slides.mu.Lock()
+		r.slides.attempts, r.slides.currentAttempt = attempt, attempt
+		r.slides.mu.Unlock()
+		s.handleSlidesEvent(r, `{"code":"asked","result":"granted","share":`+share+`}`)
+		s.handleSlidesEvent(r, `{"code":"attached","connections":1}`)
+	}
+	grant("1", 1)
+	s.handleSlidesEvent(r, `{"code":"stopped_by_page","connections":1}`)
+	grant("2", 2)
+	s.handleSlidesEvent(r, `{"code":"stop_final","result":"ok","frames":9,"bytes":90,"share":1}`)
+	s.handleSlidesEvent(r, `{"code":"stopped_by_page","connections":1}`)
+	log := out.String()
+	if !strings.Contains(log, "attempt=1 event=stop_final result=ok frames=9") {
+		t.Fatalf("late reading must keep its own attempt:\n%s", log)
+	}
+	if !strings.Contains(log, "attempt=2 action=end result=stopped_by_page") || strings.Contains(log, "frames_sent=9 ") {
+		t.Fatalf("late reading must not count for the next share:\n%s", log)
+	}
+}
