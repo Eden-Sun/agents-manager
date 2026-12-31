@@ -1357,7 +1357,7 @@ function PopWindow({
   )
 }
 
-function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned }: { entry: QuotaEntry; host: string; onMove: (dir: 1 | -1) => void; moveUpDisabled: boolean; moveDownDisabled: boolean; pinned: boolean }) {
+function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinned }: { entry: QuotaEntry; host: string; onMove: (dir: 1 | -1) => void; moveLeftDisabled: boolean; moveRightDisabled: boolean; pinned: boolean }) {
   const t = useT()
   const q = useEntryQuota(entry)
   const now = useMinuteNow()
@@ -1414,11 +1414,11 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
         {supported ? <RiskDot level={worst(q)} /> : null}
         {q?.plan ? <span className="quota-plan">{q.plan}</span> : null}
         <span className="quota-move">
-          <button type="button" className="mini-btn quota-move-btn" disabled={moveUpDisabled} aria-label={t('上移 {name}', { name: entryLabel(entry) })} onClick={() => onMove(-1)}>
-            ↑
+          <button type="button" className="mini-btn quota-move-btn" disabled={moveLeftDisabled} aria-label={t('左移 {name}', { name: entryLabel(entry) })} onClick={() => onMove(-1)}>
+            ←
           </button>
-          <button type="button" className="mini-btn quota-move-btn" disabled={moveDownDisabled} aria-label={t('下移 {name}', { name: entryLabel(entry) })} onClick={() => onMove(1)}>
-            ↓
+          <button type="button" className="mini-btn quota-move-btn" disabled={moveRightDisabled} aria-label={t('右移 {name}', { name: entryLabel(entry) })} onClick={() => onMove(1)}>
+            →
           </button>
         </span>
         {entry.kind === 'agy' && pool ? <span className="quota-head-break" aria-hidden="true" /> : null}
@@ -1761,8 +1761,8 @@ export function QuotaStrip({
                 entry={entry}
                 host={host}
                 pinned={isPinned(entry)}
-                moveUpDisabled={idx <= 0}
-                moveDownDisabled={idx < 0 || idx >= ordered.length - 1}
+                moveLeftDisabled={idx <= 0}
+                moveRightDisabled={idx < 0 || idx >= ordered.length - 1}
                 onMove={(dir) => setQuotaOrder(movedQuotaOrder(ordered, quotaOrder, (e) => quotaEntryKey(host, e.kind, e.identity), quotaEntryKey(host, entry.kind, entry.identity), dir))}
               />
             )

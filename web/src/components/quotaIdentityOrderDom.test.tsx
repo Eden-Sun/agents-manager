@@ -32,7 +32,7 @@ test('claude 身份照自然順序排：cc0、cc1、cc2、cc10（不是字典序
   assert.deepEqual(order.slice(0, 4), ['cc0', 'cc1', 'cc2', 'cc10'], JSON.stringify(order))
 })
 
-test('popover 的上下移按鈕可以調整額度條排序，並存進 localStorage', async () => {
+test('popover 的左右移按鈕可以調整額度條排序，並存進 localStorage', async () => {
   mockApi(sharedMock)
   await useStore.getState().refreshState()
   useStore.setState({ identities: ['cc10', 'cc2', 'cc0', 'cc1'].map(ident) } as never)
@@ -41,8 +41,8 @@ test('popover 的上下移按鈕可以調整額度條排序，並存進 localSto
   await until(() => document.querySelectorAll('.quota-hp.claude').length >= 4, '四個 claude 身份的格畫出來')
   await click(document.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開了')
-  const down = document.querySelector<HTMLButtonElement>('button[aria-label="下移 claude · cc0"]')!
-  assert.ok(down, 'cc0 那列有下移按鈕')
+  const down = document.querySelector<HTMLButtonElement>('button[aria-label="右移 claude · cc0"]')!
+  assert.ok(down, 'cc0 那列有右移按鈕')
   await click(down)
   await until(() => {
     const order = [...document.querySelectorAll<HTMLElement>('.quota-hp.claude')].map((el) => el.querySelector('.quota-identity')?.textContent)
