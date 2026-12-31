@@ -846,7 +846,11 @@
   .lastq.open .lastq-body {
     grid-column: 1 / -1;
     grid-row: 2;
-    max-height: 40vh;
+    max-height: calc(var(--vvh, 100dvh) * 0.3);
+  }
+
+  :root[data-kb-open='1'] .lastq.open .lastq-body {
+    max-height: calc(var(--vvh, 100dvh) * 0.15);
   }
 
   .sl-item.sl-account:not(.sl-warn) {

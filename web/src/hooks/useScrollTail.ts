@@ -65,6 +65,11 @@ export function useScrollTail<T extends HTMLElement = HTMLDivElement>(deps: unkn
     setAtBottom((prev) => (prev === near ? prev : near))
   }
 
+  const release = useCallback(() => {
+    stick.current = false
+    anchor.current = null
+  }, [])
+
   const toBottom = () => {
     const el = ref.current
     if (!el) return
@@ -74,5 +79,5 @@ export function useScrollTail<T extends HTMLElement = HTMLDivElement>(deps: unkn
     setAtBottom(true)
   }
 
-  return { ref, onScroll, atBottom, toBottom }
+  return { ref, onScroll, atBottom, toBottom, release }
 }
