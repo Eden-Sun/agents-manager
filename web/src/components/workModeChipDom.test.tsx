@@ -8,12 +8,13 @@ import { UnreadChip } from './UnreadChip'
 
 let timers: ReturnType<typeof installManualTimers>
 let origMatchMedia: typeof window.matchMedia | undefined
+let desktopViewport = false
 
 before(async () => {
   await setupDom()
   origMatchMedia = window.matchMedia
   window.matchMedia = ((query: string) => ({
-    matches: query.includes('720px'),
+    matches: query.includes('720px') && !desktopViewport,
     media: query,
     onchange: null,
     addListener: () => {},
@@ -26,6 +27,7 @@ before(async () => {
 
 beforeEach(() => {
   timers = installManualTimers()
+  desktopViewport = false
 })
 
 afterEach(async () => {
@@ -82,8 +84,8 @@ function stubFetch(): FakeRequest[] {
   return requests
 }
 
-const ptr = (type: string, x: number, y: number, pointerId = 1) =>
-  new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType: 'touch', button: 0, pointerId })
+const ptr = (type: string, x: number, y: number, pointerId = 1, pointerType = 'touch') =>
+  new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType, button: 0, pointerId })
 
 const chip = (id: string) => document.querySelector<HTMLButtonElement>(`.unread-chip[data-bot-id="${id}"]`)!
 const popover = () => document.querySelector<HTMLElement>('[data-k="wm-chip-popover"]')
@@ -328,4 +330,45 @@ test('popover closes if the chip is unpinned or loses eligibility while open', a
     }),
   )
   assert.equal(popover(), null, 'unpinning chip closes open popover')
+})
+
+test('desktop: expert manager pinned chip shows the work-mode marker, other chips never do, and hold does not open the popover', async () => {
+  desktopViewport = true
+  const requests = stubFetch()
+  const selected: string[] = []
+  await seed(
+    [mkBot('mgr', { primary_position: 1 }), mkBot('exe', { role: 'executor', primary_position: 2 })],
+    [mkProj({ id: 'p1', work_mode: false })],
+  )
+  useStore.setState({ selectBot: ((id: string) => selected.push(id)) as never })
+  await mount(<UnreadChip />)
+
+  assert.equal(chip('mgr').querySelector('.unread-chip-wm-badge'), null, 'OFF hides the badge on desktop')
+  assert.equal(chip('mgr').classList.contains('work-mode-on'), false, 'OFF has no work-mode-on class')
+  assert.doesNotMatch(chip('mgr').textContent ?? '', /工作模式開啟/)
+
+  await act(() => useStore.setState({ projects: [mkProj({ id: 'p1', work_mode: true })] as never }))
+
+  assert.ok(chip('mgr').querySelector('.unread-chip-wm-badge'), 'ON shows the badge on desktop')
+  assert.equal(chip('mgr').classList.contains('work-mode-on'), true, 'ON adds work-mode-on on desktop')
+  assert.match(chip('mgr').textContent ?? '', /工作模式開啟/)
+  assert.match(chip('mgr').getAttribute('title') ?? '', /工作模式開啟/)
+  assert.equal(chip('exe').querySelector('.unread-chip-wm-badge'), null, 'non-manager chip never shows the badge')
+  assert.equal(chip('exe').classList.contains('work-mode-on'), false, 'non-manager chip never gets work-mode-on')
+
+  for (const pointerType of ['mouse', 'touch']) {
+    await act(async () => {
+      chip('mgr').dispatchEvent(ptr('pointerdown', 10, 50, 1, pointerType))
+      await timers.clock.advance(400)
+      window.dispatchEvent(ptr('pointerup', 10, 50, 1, pointerType))
+      await timers.clock.advance(10)
+    })
+    assert.equal(popover(), null, `desktop ${pointerType} hold must not open the popover`)
+  }
+  assert.equal(workModeCalls(requests).length, 0, 'desktop hold does not flip work_mode')
+
+  await click(chip('mgr'))
+  assert.deepEqual(selected, ['mgr'], 'desktop click still selects the bot')
+  assert.equal(popover(), null)
+  assert.equal(workModeCalls(requests).length, 0, 'desktop click does not flip work_mode')
 })

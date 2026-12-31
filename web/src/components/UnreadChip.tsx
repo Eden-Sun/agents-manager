@@ -264,7 +264,8 @@ export function UnreadChip() {
       const codexFigures = pinned && b.kind === 'codex' ? contextFigures({ tokens: codexUsage !== null ? used ?? null : null, pct: codexUsage !== null ? codexUsage * 100 : null, size: size ?? null }) : null
       const codexUsageTitle = codexFigures ? `context ${contextText(codexFigures) ?? t('未知')}` : null
       const proj = projectMap.get(b.project_id)
-      const canWorkMode = narrow && pinned && !b.parent_bot_id && b.role === 'manager' && proj?.mode === 'expert' && proj.work_mode !== undefined
+      const isWorkModeManager = pinned && !b.parent_bot_id && b.role === 'manager' && proj?.mode === 'expert' && proj.work_mode !== undefined
+      const canWorkMode = narrow && isWorkModeManager
       const chipName = pinned ? withProjectInitial(b.name, projectLabels.get(b.project_id)) : b.name
       out.push({
         id: b.id,
@@ -295,7 +296,7 @@ export function UnreadChip() {
         codexUsageTitle,
         noWarm: pinned && runs[b.id]?.keep_warm_skip === true,
         limitTitle: pinned ? limitTitleOf(b.kind, b.limit_hit, now, t) : null,
-        workModeOn: canWorkMode && proj.work_mode === true,
+        workModeOn: isWorkModeManager && proj.work_mode === true,
         workModeProjectId: canWorkMode ? proj.id : null,
         workModeLabel: canWorkMode ? (proj.label || chipName) : null,
       })
