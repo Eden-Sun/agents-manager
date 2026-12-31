@@ -105,6 +105,7 @@ type Config struct {
 	Slides   bool
 
 	LeadMinutes func() int
+	AutoJoinNew func() bool
 	NotifyGuest func(bot, id string, atLead bool)
 
 	Project func() string

@@ -33,6 +33,7 @@ type MeetingCfg struct {
 	Project      string           `toml:"project,omitempty"`
 	Slides       *bool            `toml:"slides,omitempty"`
 	LeadMinutes  int              `toml:"lead_minutes,omitempty"`
+	AutoJoinNew  bool             `toml:"auto_join_new,omitempty"`
 	OutputGainDB int              `toml:"output_gain_db,omitempty"`
 	Roles        []MeetingRoleCfg `toml:"roles,omitempty"`
 }

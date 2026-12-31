@@ -92,7 +92,7 @@ func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames, Again: func() [][]byte { return m.again.Text(introline.Repeat) }}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
 		GainDB: m.gainDB, Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m}, Slides: m.slides(),
-		LeadMinutes: m.leadMinutes, NotifyGuest: m.notifyGuest, Project: m.project, Member: m.member,
+		LeadMinutes: m.leadMinutes, AutoJoinNew: m.autoJoinNew, NotifyGuest: m.notifyGuest, Project: m.project, Member: m.member,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
@@ -500,6 +500,14 @@ func (m *meetings) leadMinutes() int {
 		return config.MeetingLeadMinutesDefault
 	}
 	return cfg.Meeting.LeadMinutes
+}
+
+func (m *meetings) autoJoinNew() bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return false
+	}
+	return cfg.Meeting.AutoJoinNew
 }
 
 func (m *meetings) notifyGuest(bot, id string, atLead bool) {

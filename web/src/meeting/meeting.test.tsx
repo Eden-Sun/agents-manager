@@ -1907,6 +1907,27 @@ test('only the latest unplayed answer offers a repeat, which waits and reports a
   assert.equal(k('meeting-repeat'), null)
 })
 
+test('the auto-join-new switch is off by default and is saved alone', async () => {
+  const saved: unknown[] = []
+  const roles = [{ id: 'a', name: '弱雞', style: '' }, { id: 'b', name: '若姬', style: '' }] as [MeetingRole, MeetingRole]
+  setMeetingSettingsApiForTest({
+    get: async () => ({ name: '弱雞', project: 'p1', lead_minutes: 5, roles }),
+    save: async (change) => {
+      saved.push(change)
+      return { ok: true, settings: { name: '弱雞', project: 'p1', lead_minutes: 5, roles, auto_join_new: change.auto_join_new } }
+    },
+  })
+  await mount(<MeetingSettings />)
+  await settle()
+  const box = document.querySelector<HTMLInputElement>('[data-testid="meeting-auto-join-new"]')!
+  assert.equal(box.checked, false)
+  await click(box)
+  await click(document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!)
+  await settle()
+  assert.deepEqual(saved, [{ auto_join_new: true }])
+  assert.equal(box.checked, true)
+})
+
 test('meeting lead minutes accept 1 to 15 and are saved alone', async () => {
   const saved: MeetingSettingsChange[] = []
   const roles = [

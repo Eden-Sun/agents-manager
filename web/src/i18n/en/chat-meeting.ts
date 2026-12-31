@@ -46,6 +46,8 @@ const dict: Dict = {
   '尚未核准或未到加入時間。': 'Not approved or not yet due.',
   '自動加入': 'Auto-join',
   '不用參加': 'Not attending',
+  '新會議預設自動加入': 'Auto-join new meetings by default',
+  '打開後，新出現的會議會先勾好自動加入；不想參加的再勾「不用參加」。': 'When on, newly listed meetings start with auto-join ticked; mark the ones you will not attend as Not attending.',
   '已略過 {n}': '{n} skipped',
   '{time} 自動加入': 'Auto-join at {time}',
   '訪客連結還沒開，請先到會議裡打開': 'Enable the guest link in the meeting first.',

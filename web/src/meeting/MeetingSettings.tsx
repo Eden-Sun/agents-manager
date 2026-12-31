@@ -21,6 +21,7 @@ export function MeetingSettings() {
   const [project, setProject] = useState('')
   const [gainDB, setGainDB] = useState(0)
   const [lead, setLead] = useState('5')
+  const [autoNew, setAutoNew] = useState(false)
   const projects = useStore((s) => s.projects)
   const bots = useStore((s) => s.bots)
   const [busy, setBusy] = useState(false)
@@ -38,6 +39,7 @@ export function MeetingSettings() {
           setProject(s.project)
           setGainDB(s.output_gain_db ?? 0)
           setLead(String(s.lead_minutes))
+          setAutoNew(Boolean(s.auto_join_new))
         }
       })
       .catch(() => {
@@ -80,6 +82,7 @@ export function MeetingSettings() {
     ...(project !== settings.project ? { project } : {}),
     ...(gainDB !== (settings.output_gain_db ?? 0) ? { output_gain_db: gainDB } : {}),
     ...(leadValid && leadValue !== settings.lead_minutes ? { lead_minutes: leadValue } : {}),
+    ...(autoNew !== Boolean(settings.auto_join_new) ? { auto_join_new: autoNew } : {}),
   }
   const dirty = Object.keys(change).length > 0
   const choices = projects
@@ -112,6 +115,7 @@ export function MeetingSettings() {
           setProject(r.settings.project)
           setGainDB(r.settings.output_gain_db ?? 0)
           setLead(String(r.settings.lead_minutes))
+          setAutoNew(Boolean(r.settings.auto_join_new))
           setMeetingEntry(r.settings.project, r.settings.name, r.settings.roles)
           setNote({ ok: true, text: change.project === undefined ? t('已儲存，下一場會議生效。') : t('已儲存。') })
         } else {
@@ -183,6 +187,21 @@ export function MeetingSettings() {
         <span className="hint">{t('1 到 15 分鐘，預設 5 分鐘')}</span>
         {!leadValid ? <span className="hint" role="alert">{t('請填 1 到 15 的整數。')}</span> : null}
       </label>
+      <div className="field">
+        <label className="meeting-auto-new">
+          <input
+            type="checkbox"
+            data-testid="meeting-auto-join-new"
+            checked={autoNew}
+            onChange={(e) => {
+              setAutoNew(e.target.checked)
+              if (note) setNote(null)
+            }}
+          />
+          <span>{t('新會議預設自動加入')}</span>
+        </label>
+        <span className="hint">{t('打開後，新出現的會議會先勾好自動加入；不想參加的再勾「不用參加」。')}</span>
+      </div>
       {([0, 1] as const).map((idx) => (
         <fieldset key={roles[idx].id} className="meeting-role-block" data-testid={`meeting-role-${roles[idx].id}`}>
           <legend>{roleLabels[idx]}</legend>

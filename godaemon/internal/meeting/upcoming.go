@@ -19,6 +19,10 @@ import (
 
 const freshFor = 15 * time.Minute
 
+const baselineKey = "/"
+
+const seenRoom = 896
+
 var eventID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.:@+-]{0,191}$`)
 var errNotDue = errors.New("meeting_not_due")
 
@@ -215,9 +219,12 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 		allowed[b] = s.cfg.Entry(ctx, b)
 	}
 	lead := s.leadTime()
+	autoNew := s.cfg.AutoJoinNew != nil && s.cfg.AutoJoinNew()
 	s.mu.Lock()
 	now := time.Now()
 	next := maps.Clone(a.ticks)
+	_, baselined := next[baselineKey]
+	next[baselineKey] = tick{End: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)}
 
 	join := []string{}
 	delay := 300
@@ -238,6 +245,14 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 				}
 			}
 			continue
+		}
+		_, seen := next[suffix]
+		fresh := !seen && len(tickBots(next, v.ID)) == 0
+		if seen || len(next) < seenRoom {
+			next[suffix] = tick{Start: v.Start, End: v.End}
+			if autoNew && baselined && fresh && v.Start.After(now) {
+				next[bot+suffix] = tick{Start: v.Start, End: v.End, Auto: true}
+			}
 		}
 		for _, b := range tickBots(next, v.ID) {
 			k := b + suffix
@@ -398,6 +413,7 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		next := maps.Clone(a.ticks)
 		t := next[k]
 		t.Start, t.End = v.Start, v.End
+		next["/"+id] = tick{Start: v.Start, End: v.End}
 		if body.Auto != nil {
 			t.Auto = *body.Auto
 			if body.Silent == nil {

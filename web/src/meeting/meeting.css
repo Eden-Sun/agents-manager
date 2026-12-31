@@ -1042,3 +1042,6 @@
   min-height: 44px;
   margin-top: 4px;
 }
+
+.meeting-auto-new { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.meeting-auto-new input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
