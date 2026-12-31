@@ -19,8 +19,13 @@ export function useViewportPin() {
     const root = document.documentElement
     const apply = () => {
       const vv = keyboardHeight.current ? { height: window.innerHeight - keyboardHeight.current, offsetTop: 0 } : viewport
-      if (vv) root.style.setProperty('--vvh', `${Math.round(vv.height)}px`)
-      else root.style.removeProperty('--vvh')
+      if (vv) {
+        root.style.setProperty('--vvh', `${Math.round(vv.height)}px`)
+        root.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`)
+      } else {
+        root.style.removeProperty('--vvh')
+        root.style.removeProperty('--vvt')
+      }
       if (vv && vv.height < window.innerHeight - 100) root.dataset.kbOpen = '1'
       else delete root.dataset.kbOpen
       if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0)
@@ -49,6 +54,7 @@ export function useViewportPin() {
       window.removeEventListener('focusin', onFocus)
       window.removeEventListener('focusout', onFocus)
       root.style.removeProperty('--vvh')
+      root.style.removeProperty('--vvt')
       delete root.dataset.kbOpen
     }
   }, [narrow])

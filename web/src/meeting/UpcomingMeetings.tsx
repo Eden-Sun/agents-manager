@@ -55,6 +55,23 @@ function Card({ botId }: { botId: string }) {
     observer.observe(slot)
     return () => observer.disconnect()
   }, [popOpen, slot, items?.length])
+  const placeRef = useRef<{ top: number; end: boolean; client: number } | null>(null)
+  const sheetRef = useRef(sheet)
+  useLayoutEffect(() => {
+    placeRef.current = null
+  }, [items?.length])
+  useLayoutEffect(() => {
+    const pop = popRef.current
+    if (!popOpen) {
+      placeRef.current = null
+      sheetRef.current = sheet
+      return
+    }
+    if (!pop || sheetRef.current === sheet) return
+    sheetRef.current = sheet
+    const place = placeRef.current
+    if (place) pop.scrollTop = place.end ? pop.scrollHeight - pop.clientHeight : place.top
+  }, [popOpen, sheet])
   const floatRef = useMemo(() => ({ current: slot ?? null }), [slot])
   useDismiss(popOpen, floatRef, via => {
     if (dialogOpen() || document.querySelector('[role="menu"]')) return
@@ -174,7 +191,13 @@ function Card({ botId }: { botId: string }) {
       )}
       {slot && createPortal(<>
         {popOpen && (
-          <div ref={popRef} className={`upcoming-meetings is-pop${sheet ? ' is-sheet' : ''}`} role="dialog" aria-label={label} data-k="upcoming-later-list">
+          <div ref={popRef} className={`upcoming-meetings is-pop${sheet ? ' is-sheet' : ''}`} role="dialog" aria-label={label} data-k="upcoming-later-list" onScroll={e => {
+            const el = e.currentTarget
+            const max = el.scrollHeight - el.clientHeight
+            const place = placeRef.current
+            if (max <= 0 || (place && el.clientHeight !== place.client && el.scrollTop >= max - 1 && max < place.top)) return
+            placeRef.current = { top: el.scrollTop, end: el.scrollTop >= max - 1, client: el.clientHeight }
+          }}>
             <div className="upcoming-pop-head">
               <span data-k="upcoming-later-summary">{footer}</span>
               <button type="button" className="upcoming-pop-close" aria-label={t('關閉')} data-k="upcoming-pop-close" onClick={close}>✕</button>
