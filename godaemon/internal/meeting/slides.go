@@ -464,8 +464,9 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 		s.slideLog(r, "finish", slideErrResult(err), nil, false, false)
 		return 0, err
 	}
+	before := r.slides.stamp()
 	sharing, phase, _, serr := s.slideStateInfo(ctx, r.view.ID)
-	sharing = sharing || phase == "starting" || phase == "sharing" || phase == "unknown"
+	sharing = sharing || phase == "starting" || phase == "sharing" || phase == "unknown" || r.slides.stamp() != before
 	if serr != nil {
 		r.slides.restore(prevShown, prevCurrent)
 		serr = slidesJoinerErr(serr)
@@ -758,11 +759,12 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		s.slideLog(r, "stop", result, nil, false, false)
 		return out, serr
 	case "clear_mark":
+		gen := pages.markGeneration()
 		held := pages.markOn(pages.currentNow())
 		if err := s.clearScriptMark(ctx, r.view.ID); err == ErrChanged {
 			return nil, ErrChanged
 		} else if err != nil {
-			s.putMarkBack(ctx, r, held)
+			s.putMarkBack(ctx, r, held, gen)
 			s.slideLog(r, cmd, err.Error(), nil, false, false, "", []any{"index", 0})
 			return map[string]any{"ok": false, "reason": err.Error()}, nil
 		}
@@ -780,6 +782,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, cmd, label)
 		return out, slidesJoinerErr(serr)
 	case "state":
+		before := pages.stamp()
 		out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, "state", "")
 		if serr != nil {
 			return nil, slidesJoinerErr(serr)
@@ -788,7 +791,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		if m == nil {
 			m = map[string]any{}
 		}
-		s.slidePhaseLog(r, m["phase"])
+		s.slidePhaseLog(r, m["phase"], before)
 		count, current := pages.counts()
 		m["pages"] = count
 		m["page"] = current
@@ -835,7 +838,7 @@ func slideStopAt(value string) string {
 	return value
 }
 
-func (s *Service) slidePhaseLog(r *session, value any) {
+func (s *Service) slidePhaseLog(r *session, value any, before slideStamp) {
 	phase, ok := value.(string)
 	if !ok {
 		return
@@ -843,6 +846,10 @@ func (s *Service) slidePhaseLog(r *session, value any) {
 	phase = slideAllowed(slidePhases, phase)
 	p := r.slides
 	p.mu.Lock()
+	if p.stampLocked() != before {
+		p.mu.Unlock()
+		return
+	}
 	from := p.lastPhase
 	if from == "" {
 		from = "idle"

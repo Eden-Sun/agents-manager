@@ -101,6 +101,7 @@ type fake struct {
 	slideMarkErr     error
 	slideClearErr    error
 	slideOnMark      func()
+	slideOnClear     func()
 	slideMarkSent    []string
 	slideShown       []*SlideMark
 	slideDecks       []int
@@ -198,6 +199,9 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 		if f.slideMarkReply != nil || f.slideMarkErr != nil {
 			return f.slideMarkReply, f.slideMarkErr
 		}
+	}
+	if cmd == "clear_mark" && f.slideOnClear != nil {
+		f.slideOnClear()
 	}
 	if cmd == "clear_mark" && f.slideClearErr != nil {
 		return nil, f.slideClearErr

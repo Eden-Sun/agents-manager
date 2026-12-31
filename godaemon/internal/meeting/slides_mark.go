@@ -78,6 +78,21 @@ func (p *slidePages) markGeneration() uint64 {
 	return p.markGen
 }
 
+type slideStamp struct {
+	attempt int
+	gen     uint64
+}
+
+func (p *slidePages) stamp() slideStamp {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stampLocked()
+}
+
+func (p *slidePages) stampLocked() slideStamp {
+	return slideStamp{p.currentAttempt, p.markGen}
+}
+
 func (p *slidePages) setMark(m SlideMark, gen uint64) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -159,10 +174,11 @@ func (s *Service) MarkSlide(ctx context.Context, meetingID string, deck int, mar
 		return done(out.(string))
 	}
 	if ok, _ := out.(bool); err != nil || !ok {
-		s.putMarkBack(ctx, r, held)
+		s.putMarkBack(ctx, r, held, gen)
 		return done(errSlideUnconfirmed.Error())
 	}
 	if !pages.setMark(mark, gen) {
+		_ = s.clearScriptMark(ctx, r.view.ID)
 		return done(errSlideNotSharing.Error())
 	}
 	return done("")
@@ -184,22 +200,32 @@ func (s *Service) sendScriptMark(ctx context.Context, meetingID string, deck int
 	return s.cfg.Joiner.Slides(ctx, meetingID, "mark", string(payload))
 }
 
-func (s *Service) putMarkBack(ctx context.Context, r *session, held *SlideMark) {
-	gen := r.slides.markGeneration()
-	confirmed := false
-	if held == nil {
-		confirmed = s.clearScriptMark(ctx, r.view.ID) == nil
-	} else {
-		out, err := s.sendScriptMark(ctx, r.view.ID, r.slides.deckShown(), *held)
-		ok, _ := out.(bool)
-		confirmed = err == nil && ok
-	}
+func (s *Service) putMarkBack(ctx context.Context, r *session, held *SlideMark, gen uint64) {
 	p := r.slides
+	if p.markGeneration() == gen {
+		confirmed := false
+		if held == nil {
+			confirmed = s.clearScriptMark(ctx, r.view.ID) == nil
+		} else {
+			out, err := s.sendScriptMark(ctx, r.view.ID, p.deckShown(), *held)
+			ok, _ := out.(bool)
+			confirmed = err == nil && ok
+		}
+		if p.settleMark(gen, confirmed) {
+			return
+		}
+	}
+	_ = s.clearScriptMark(ctx, r.view.ID)
+}
+
+func (p *slidePages) settleMark(gen uint64, confirmed bool) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.markGen == gen {
-		p.markUnknown = !confirmed
+	if p.markGen != gen {
+		return false
 	}
+	p.markUnknown = !confirmed
+	return true
 }
 
 func (s *Service) clearScriptMark(ctx context.Context, meetingID string) error {
