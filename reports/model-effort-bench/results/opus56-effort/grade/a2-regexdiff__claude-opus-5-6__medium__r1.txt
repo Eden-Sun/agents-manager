@@ -1,0 +1,37 @@
+$ go build ./... rc=0
+
+
+$ go vet ./regexdiff/ rc=0
+
+
+$ go test ./regexdiff/ rc=0 build_failed=False
+    regexdiff_test.go:141: equal pairs: 1164 antichain finished: 20000
+    regexdiff_test.go:179: 26.13µs a* a+ -> 0 ""
+    regexdiff_test.go:179: 13.876µs !a .* -> 1 "a"
+    regexdiff_test.go:179: 32.633µs (!a)* !a -> 0 ""
+    regexdiff_test.go:179: 40.987µs a|b&c (a|b)&c -> 1 "a"
+    regexdiff_test.go:179: 21.399µs [a-cx-z] [abcyz] -> 1 "x"
+    regexdiff_test.go:179: 3.148µs  () -> 0 ""
+    regexdiff_test.go:179: 5.885µs !a*b (!(a*))b -> 0 ""
+    regexdiff_test.go:179: 7.845µs !ab (!a)b -> 0 ""
+    regexdiff_test.go:179: 3.993262605s ((a{100}){100}){100} ((a{100}){100}){99} -> 990000 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    regexdiff_test.go:179: 13.076414ms (a{0,100}){0,100} ((a{0,10}){0,10}){0,100} -> 0 ""
+    regexdiff_test.go:179: 13.206141ms (a{1,100}){50,100} (a{1,100}){50,99} -> 9901 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    regexdiff_test.go:179: 96.385084ms .*a.{20} .*b.{20} -> 21 "aaaaaaaaaaaaaaaaaaaaa"
+    regexdiff_test.go:179: 136.56827ms .*a.{60} .*a.{59}. -> 0 ""
+    regexdiff_test.go:179: 849.319µs .*a.{0,100} .*a.{0,99} -> 101 "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    regexdiff_test.go:179: 2.975392ms .{0,60}a.{0,60} .{0,60}a.{0,59} -> 61 "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    regexdiff_test.go:179: 12.349359ms (a{7})*&(a{11})*&(a{13})*&(a{17})* () -> 17017 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    regexdiff_test.go:179: 1.901102644s (a{97})*&(a{89})*&(a{83})* () -> 716539 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    regexdiff_test.go:179: 24.564994ms !(.*a.{40}b.{40})&c{5} c{5} -> 0 ""
+    regexdiff_test.go:179: 161.46754ms !(.*a.{15}) !(.*a.{14}.) -> 0 ""
+    regexdiff_test.go:179: 178.166086ms (.*a.{12})&(.*b.{11}) .*ab.{11} -> 0 ""
+    regexdiff_test.go:179: 173.361176ms .*a.{25}b.* .*a.{25}b.*c.*|.*a.{25}b[^c]* -> 0 ""
+    regexdiff_test.go:179: 194.932319ms (.*a.{30}b.*)&!(.*c.{30}d.*) (.*a.{30}b.*) -> 33 "acaaaaaaaaaaaaaaaaaaaaaaaaaaaaabd"
+    regexdiff_test.go:179: 12.066923ms (((a|b)*a(a|b){10})&((a|b)*b(a|b){7}))* ((a|b)*a(a|b){2}b(a|b){7})* -> 0 ""
+    regexdiff_test.go:179: 111.532452ms (.*a.{12}b.{12}) (.*a.{12}b.{11}[^c]) -> 26 "aaaaaaaaaaaaabaaaaaaaaaaac"
+    regexdiff_test.go:179: 11.617832ms (a|b|ab){100} (a|b|ab){99} -> 99 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    regexdiff_test.go:179: 194.373613ms (.*a.{0,40}b.{0,40}c.*) (.*a.{0,40}b.{0,41}c.*) -> 44 "abaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac"
+    regexdiff_test.go:179: 15.327313ms ((ab|c){3,50}a?){2,60} ((ab|c){3,50}a?){2,59} -> 239 "cccacccacccacccacccacccacccacccacccacccacccacccacccacccaccca"
+PASS
+ok  	bench/regexdiff	11.038s

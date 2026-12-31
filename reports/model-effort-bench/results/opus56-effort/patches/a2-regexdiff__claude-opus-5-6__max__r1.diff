@@ -1,0 +1,2716 @@
+diff --git a/regexdiff/regexdiff.go b/regexdiff/regexdiff.go
+index de654af..f385adb 100644
+--- a/regexdiff/regexdiff.go
++++ b/regexdiff/regexdiff.go
+@@ -1,5 +1,1424 @@
+ package regexdiff
+ 
++import (
++	"math"
++	"math/bits"
++	"slices"
++	"sync/atomic"
++)
++
+ func Distinguish(a, b string) (witness string, differ bool) {
+-	panic("not implemented")
++	x, y := parse(a), parse(b)
++	reps := splitLetters(x, y)
++	e := newEngine(reps, false)
++	w, d, _ := e.search(e.build(x), e.build(y), math.MaxInt)
++	return w, d
++}
++
++// ---------------------------------------------------------------- parsing
++
++type op uint8
++
++const (
++	opSet op = iota
++	opCat
++	opOr
++	opAnd
++	opNot
++	opRep
++)
++
++const inf = math.MaxInt32
++
++const letters = 1<<26 - 1
++
++type expr struct {
++	op     op
++	set    uint32
++	lo, hi int32
++	args   []*expr
++}
++
++type parser struct {
++	src string
++	pos int
++}
++
++func parse(src string) *expr {
++	p := &parser{src: src}
++	return p.either()
++}
++
++func (p *parser) peek() byte {
++	if p.pos < len(p.src) {
++		return p.src[p.pos]
++	}
++	return 0
++}
++
++func (p *parser) accept(c byte) bool {
++	if p.peek() != c {
++		return false
++	}
++	p.pos++
++	return true
++}
++
++func (p *parser) either() *expr { return p.list(opOr, '|', p.both) }
++func (p *parser) both() *expr   { return p.list(opAnd, '&', p.concat) }
++
++func (p *parser) list(o op, sep byte, operand func() *expr) *expr {
++	args := []*expr{operand()}
++	for p.accept(sep) {
++		args = append(args, operand())
++	}
++	if len(args) == 1 {
++		return args[0]
++	}
++	return &expr{op: o, args: args}
++}
++
++func (p *parser) concat() *expr {
++	x := &expr{op: opCat}
++	for {
++		switch p.peek() {
++		case 0, '|', '&', ')':
++			if len(x.args) == 1 {
++				return x.args[0]
++			}
++			return x
++		}
++		x.args = append(x.args, p.item())
++	}
++}
++
++func (p *parser) item() *expr {
++	if p.accept('!') {
++		return &expr{op: opNot, args: []*expr{p.item()}}
++	}
++	x := p.atom()
++	var lo, hi int32
++	switch {
++	case p.accept('*'):
++		lo, hi = 0, inf
++	case p.accept('+'):
++		lo, hi = 1, inf
++	case p.accept('?'):
++		lo, hi = 0, 1
++	case p.accept('{'):
++		lo = p.number()
++		hi = lo
++		if p.accept(',') {
++			hi = inf
++			if p.peek() != '}' {
++				hi = p.number()
++			}
++		}
++		p.accept('}')
++	default:
++		return x
++	}
++	return &expr{op: opRep, lo: lo, hi: hi, args: []*expr{x}}
++}
++
++func (p *parser) number() int32 {
++	n := int32(0)
++	for c := p.peek(); '0' <= c && c <= '9'; c = p.peek() {
++		n = n*10 + int32(c-'0')
++		p.pos++
++	}
++	return n
++}
++
++func (p *parser) atom() *expr {
++	c := p.peek()
++	p.pos++
++	switch c {
++	case '(':
++		x := p.either()
++		p.accept(')')
++		return x
++	case '.':
++		return &expr{op: opSet, set: letters}
++	case '[':
++		negated := p.accept('^')
++		set := uint32(0)
++		for !p.accept(']') {
++			lo := p.peek()
++			p.pos++
++			hi := lo
++			if p.accept('-') {
++				hi = p.peek()
++				p.pos++
++			}
++			for ; lo <= hi; lo++ {
++				set |= 1 << (lo - 'a')
++			}
++		}
++		if negated {
++			set ^= letters
++		}
++		return &expr{op: opSet, set: set}
++	}
++	return &expr{op: opSet, set: 1 << (c - 'a')}
++}
++
++func splitLetters(xs ...*expr) []byte {
++	classes := []uint32{letters}
++	var visit func(x *expr, f func(x *expr))
++	visit = func(x *expr, f func(x *expr)) {
++		if x.op == opSet {
++			f(x)
++		}
++		for _, a := range x.args {
++			visit(a, f)
++		}
++	}
++	for _, x := range xs {
++		visit(x, func(x *expr) {
++			for i, c := range classes {
++				if in, out := c&x.set, c&^x.set; in != 0 && out != 0 {
++					classes[i] = in
++					classes = append(classes, out)
++				}
++			}
++		})
++	}
++	slices.SortFunc(classes, func(a, b uint32) int {
++		return bits.TrailingZeros32(a) - bits.TrailingZeros32(b)
++	})
++	reps := make([]byte, len(classes))
++	for i, c := range classes {
++		reps[i] = 'a' + byte(bits.TrailingZeros32(c))
++	}
++	for _, x := range xs {
++		visit(x, func(x *expr) {
++			set := uint32(0)
++			for i, c := range classes {
++				if c&x.set != 0 {
++					set |= 1 << i
++				}
++			}
++			x.set = set
++		})
++	}
++	return reps
++}
++
++// ---------------------------------------------------------------- languages
++
++type lang int32
++
++const (
++	none lang = iota
++	all
++	eps
++	some
++)
++
++type kind uint8
++
++const (
++	kConst kind = iota // node 0 (none, all) and node 1 (eps, some)
++	kSet               // [x]·tail
++	kRep               // x{y,z}·tail
++	kNot               // x·tail, x a complement
++	kDFA               // state y of dfa x · tail
++	kOr                // union of kids[x:x+y]
++)
++
++type node struct {
++	kind    kind
++	null    bool
++	x, y, z int32
++	tail    lang
++	hash    uint32
++	row     int32
++	same    lang
++	seen    [2]uint32 // the last union that had the node (its complement) as operand
++	slot    [2]int32  // where a letter set followed by this tail is in the current union
++	min     int32     // bounds on the length of strings, only used to skip hopeless tests
++	max     int32
++	first   int32 // letters a string can start with
++}
++
++type engine struct {
++	reps     []byte
++	k        int
++	full     int32
++	reversed bool
++	limit    int // compile subexpressions up to this many states
++
++	nodes []node
++	kids  []lang
++	table []int32
++	rows  []lang
++	buf   []lang
++	epoch uint32
++	cats  pairMap
++	leq   pairMap
++	dfas  []*dfa
++	names map[string]int32
++	stop  *atomic.Bool
++	noInc bool
++}
++
++var debugHook func(e *engine, op string, args []lang, lo, hi int32, r lang)
++
++func newEngine(reps []byte, reversed bool) *engine {
++	e := &engine{
++		reps:     reps,
++		k:        len(reps),
++		full:     1<<len(reps) - 1,
++		reversed: reversed,
++		table:    make([]int32, 1<<10),
++		names:    map[string]int32{},
++	}
++	e.nodes = append(e.nodes,
++		node{kind: kConst, same: none, row: 0},
++		node{kind: kConst, null: true, same: eps, row: 0})
++	e.rows = make([]lang, e.k) // row 0: all derivatives empty
++	return e
++}
++
++func mix(h, v uint32) uint32 {
++	h = (h ^ v) * 0x9E3779B1
++	return h ^ h>>15
++}
++
++func (e *engine) null(x lang) bool { return e.nodes[x>>1].null != (x&1 != 0) }
++
++func (e *engine) add(n node, slot uint32) lang {
++	id := int32(len(e.nodes))
++	n.same = lang(id << 1)
++	n.row = -1
++	e.nodes = append(e.nodes, n)
++	e.table[slot] = id
++	if len(e.nodes)*2 > len(e.table) {
++		t := make([]int32, 2*len(e.table))
++		m := uint32(len(t) - 1)
++		for id := 2; id < len(e.nodes); id++ {
++			i := e.nodes[id].hash & m
++			for t[i] != 0 {
++				i = (i + 1) & m
++			}
++			t[i] = int32(id)
++		}
++		e.table = t
++	}
++	return lang(id << 1)
++}
++
++// bounds returns a range for the length of the strings in x and the letters
++// they can start with.
++func (e *engine) bounds(x lang) (lo, hi, first int32) {
++	n := &e.nodes[x>>1]
++	switch {
++	case x&1 == 0:
++		return n.min, n.max, n.first
++	case n.null:
++		return 1, inf, e.full
++	}
++	return 0, inf, e.full
++}
++
++func addLen(a, b int32) int32 {
++	if a >= inf-b {
++		return inf
++	}
++	return a + b
++}
++
++func mulLen(a, b int32) int32 {
++	if a == 0 || b == 0 {
++		return 0
++	}
++	if a > inf/b {
++		return inf
++	}
++	return a * b
++}
++
++// seq interns a head followed by a tail.
++func (e *engine) seq(k kind, x, y, z int32, tail lang) lang {
++	h := mix(mix(mix(mix(uint32(k), uint32(x)), uint32(y)), uint32(z)), uint32(tail))
++	m := uint32(len(e.table) - 1)
++	i := h & m
++	for ; e.table[i] != 0; i = (i + 1) & m {
++		id := e.table[i]
++		if n := &e.nodes[id]; n.hash == h && n.kind == k && n.x == x && n.y == y && n.z == z && n.tail == tail {
++			return lang(id << 1)
++		}
++	}
++	lo, hi, first := e.bounds(tail)
++	null := e.null(tail)
++	switch k {
++	case kSet:
++		lo, hi, first, null = addLen(lo, 1), addLen(hi, 1), x, false
++	case kRep:
++		l, h, f := e.bounds(lang(x))
++		lo, hi = addLen(lo, mulLen(l, y)), addLen(hi, mulLen(h, z))
++		if y > 0 {
++			first, null = 0, false
++		}
++		first |= f
++	case kNot:
++		l, _, f := e.bounds(lang(x))
++		lo, hi = addLen(lo, l), inf
++		if !e.null(lang(x)) {
++			first, null = 0, false
++		}
++		first |= f
++	case kDFA:
++		d := e.dfas[x]
++		hi = inf
++		if !d.accept[y] {
++			lo = addLen(lo, 1)
++			first, null = 0, false
++		}
++		for c := range e.k {
++			if d.next[int(y)*e.k+c] != d.dead {
++				first |= 1 << c
++			}
++		}
++	}
++	return e.add(node{kind: k, null: null, x: x, y: y, z: z, tail: tail, hash: h, min: lo, max: hi, first: first}, i)
++}
++
++// isSet reports whether x is a single letter from mask.
++func (e *engine) isSet(x lang, mask int32) bool {
++	n := &e.nodes[x>>1]
++	return x&1 == 0 && n.kind == kSet && n.x == mask && n.tail == eps
++}
++
++// set returns [mask]·tail.
++func (e *engine) set(mask int32, tail lang) lang {
++	r := e.set1(mask, tail)
++	if debugHook != nil {
++		debugHook(e, "set", []lang{tail}, mask, 0, r)
++	}
++	return r
++}
++
++func (e *engine) set1(mask int32, tail lang) lang {
++	if mask == 0 || tail == none {
++		return none
++	}
++	if tail == all && mask == e.full {
++		return some
++	}
++	if t := &e.nodes[tail>>1]; tail&1 == 0 {
++		// aa·T = a{2}·T and a·a{m,n}·T = a{m+1,n+1}·T
++		if t.kind == kSet && t.x == mask {
++			rest := t.tail
++			return e.rep(e.seq(kSet, mask, 0, 0, eps), 2, 2, rest)
++		}
++		if t.kind == kRep && e.isSet(lang(t.x), mask) && t.y < maxCount {
++			return e.rep(lang(t.x), t.y+1, addLen(t.z, 1), t.tail)
++		}
++	}
++	return e.seq(kSet, mask, 0, 0, tail)
++}
++
++const maxCount = 1 << 29
++
++// rep returns body{lo,hi}·tail.
++func (e *engine) rep(body lang, lo, hi int32, tail lang) lang {
++	r := e.rep1(body, lo, hi, tail)
++	if debugHook != nil {
++		debugHook(e, "rep", []lang{body, tail}, lo, hi, r)
++	}
++	return r
++}
++
++func (e *engine) rep1(body lang, lo, hi int32, tail lang) lang {
++	switch {
++	case tail == none:
++		return none
++	case hi == 0 || body == eps:
++		return tail
++	case body == none:
++		if lo == 0 {
++			return tail
++		}
++		return none
++	case body == all:
++		return e.rep(e.set(e.full, eps), 0, inf, tail)
++	case body == some:
++		return e.rep(e.set(e.full, eps), lo, inf, tail)
++	}
++	if e.null(body) {
++		lo = 0
++	}
++	if lo == 1 && hi == 1 {
++		return e.cat(body, tail)
++	}
++	if b := e.nodes[body>>1]; body&1 == 0 {
++		if b.kind == kOr && lo == 0 {
++			// (|x){0,n} = x{0,n}
++			if kids := e.kids[b.x : b.x+b.y]; slices.Contains(kids, eps) {
++				base := len(e.buf)
++				for _, y := range kids {
++					if y != eps {
++						e.buf = append(e.buf, y)
++					}
++				}
++				return e.rep(e.union(base), lo, hi, tail)
++			}
++		}
++		if b.kind == kRep && b.tail == eps {
++			// x{p,q}{m,n} = x{pm,qn} unless the numbers between leave gaps
++			p, q, m, n := int64(b.y), int64(b.z), int64(lo), int64(hi)
++			l, h := p*m, q*n
++			if q == inf || n == inf {
++				h = inf
++			}
++			if (m == n || p <= 1 || m > 0 && (q == inf || p*(m+1) <= q*m+1)) && l <= maxCount && (h == inf || h <= maxCount) {
++				return e.rep(lang(b.x), int32(l), int32(h), tail)
++			}
++		}
++	}
++	if t := e.nodes[tail>>1]; tail&1 == 0 && lo < maxCount && (hi == inf || hi < maxCount) {
++		if t.kind == kSet && e.isSet(body, t.x) {
++			return e.rep(body, lo+1, addLen(hi, 1), t.tail)
++		}
++		if t.kind == kRep && lang(t.x) == body && t.y <= maxCount && (t.z == inf || t.z <= maxCount) {
++			h := int32(inf)
++			if hi != inf && t.z != inf {
++				h = hi + t.z
++			}
++			return e.rep(body, lo+t.y, h, t.tail)
++		}
++	}
++	if lo == 0 && tail == all {
++		return all
++	}
++	if hi == inf && lo <= 1 && e.null(tail) && e.isSet(body, e.full) {
++		// Σ*·T = Σ* and Σ+·T = Σ+
++		return all ^ lang(lo)<<1
++	}
++	return e.seq(kRep, int32(body), lo, hi, tail)
++}
++
++// cat returns x·tail.
++func (e *engine) cat(x, tail lang) lang {
++	r := e.cat1(x, tail)
++	if debugHook != nil {
++		debugHook(e, "cat", []lang{x, tail}, 0, 0, r)
++	}
++	return r
++}
++
++func (e *engine) cat1(x, tail lang) lang {
++	switch {
++	case x == none || tail == none:
++		return none
++	case tail == eps:
++		return x
++	case x == eps:
++		return tail
++	case x == all:
++		return e.rep(e.set(e.full, eps), 0, inf, tail)
++	case x == some:
++		return e.rep(e.set(e.full, eps), 1, inf, tail)
++	case x&1 != 0:
++		if tail == all && e.null(x) {
++			return all
++		}
++		return e.seq(kNot, int32(x), 0, 0, tail)
++	}
++	n := e.nodes[x>>1]
++	switch n.kind {
++	case kSet:
++		return e.set(n.x, e.cat(n.tail, tail))
++	case kRep:
++		return e.rep(lang(n.x), n.y, n.z, e.cat(n.tail, tail))
++	case kNot:
++		return e.cat(lang(n.x), e.cat(n.tail, tail))
++	case kDFA:
++		return e.state(n.x, n.y, e.cat(n.tail, tail))
++	}
++	if y, ok := e.cats.get(x, tail); ok {
++		return y
++	}
++	base := len(e.buf)
++	for i := n.x; i < n.x+n.y; i++ {
++		y := e.cat(e.kids[i], tail)
++		e.buf = append(e.buf, y)
++	}
++	y := e.union(base)
++	e.cats.put(x, tail, y)
++	return y
++}
++
++// state returns the language of a dfa state, followed by tail.
++func (e *engine) state(d, q int32, tail lang) lang {
++	a := e.dfas[d]
++	switch {
++	case tail == none || q == a.dead:
++		return none
++	case q == a.full:
++		return e.cat(all, tail)
++	case q == a.unit:
++		return tail
++	case a.accept[q] && tail == all:
++		return all
++	}
++	return e.seq(kDFA, d, q, 0, tail)
++}
++
++func (e *engine) or(x, y lang) lang {
++	if x == y || y == none {
++		return x
++	}
++	if x == none {
++		return y
++	}
++	e.buf = append(e.buf, x, y)
++	return e.union(len(e.buf) - 2)
++}
++
++func (e *engine) and(x, y lang) lang { return e.or(x^1, y^1) ^ 1 }
++
++// union pops the languages pushed on buf since base and returns their union.
++func (e *engine) union(base int) lang {
++	var args []lang
++	if debugHook != nil {
++		args = slices.Clone(e.buf[base:])
++	}
++	r, done := e.unite(base)
++	for !done {
++		r, done = e.unite(base)
++	}
++	e.buf = e.buf[:base]
++	if debugHook != nil {
++		debugHook(e, "union", args, 0, 0, r)
++	}
++	return r
++}
++
++// unite does one round of simplification on the operands at the end of buf.
++// If it is not done, it has replaced them by simpler ones.
++func (e *engine) unite(base int) (r lang, done bool) {
++	mid := len(e.buf)
++	for i := base; i < mid; i++ {
++		x := e.buf[i]
++		if n := &e.nodes[x>>1]; x&1 == 0 && n.kind == kOr {
++			e.buf = append(e.buf, e.kids[n.x:n.x+n.y]...)
++		} else {
++			e.buf = append(e.buf, x)
++		}
++	}
++	e.epoch++
++	epoch := e.epoch
++	xs := e.buf[mid:]
++	size := 0
++	unit := -1     // index of eps
++	null := false  // whether another operand has the empty string
++	merge := false // whether two operands start with letters and have the same tail
++	sets, ors := 0, 0
++	for _, x := range xs {
++		if x <= all {
++			if x == all {
++				return all, true
++			}
++			continue
++		}
++		n := &e.nodes[x>>1]
++		if n.seen[x&1] == epoch {
++			continue
++		}
++		if n.seen[x&1^1] == epoch {
++			return all, true
++		}
++		n.seen[x&1] = epoch
++		if x == eps {
++			unit = size
++		} else if n.null != (x&1 != 0) {
++			null = true
++		}
++		switch n.kind {
++		case kSet:
++			if x&1 != 0 {
++				sets++
++			} else {
++				t := &e.nodes[n.tail>>1].slot[n.tail&1]
++				if j := int(*t); j < size && xs[j]&1 == 0 && e.nodes[xs[j]>>1].kind == kSet && e.nodes[xs[j]>>1].tail == n.tail {
++					merge = true
++				} else {
++					*t = int32(size)
++				}
++			}
++		case kOr:
++			ors++
++		}
++		xs[size] = x
++		size++
++	}
++	xs = xs[:size]
++	e.buf = e.buf[:mid+size]
++	again := func() (lang, bool) {
++		e.buf = append(e.buf[:base], xs...)
++		return none, false
++	}
++	if null && e.nodes[1].seen[1] == epoch {
++		return all, true
++	}
++	if e.nodes[1].seen[1] == epoch {
++		return some, true // everything else is a set of non-empty strings
++	}
++	if null && unit >= 0 {
++		xs[unit] = xs[size-1]
++		size--
++		xs = xs[:size]
++		e.nodes[1].seen[0] = 0
++	}
++	if merge {
++		// aT|bT = [ab]T
++		w := 0
++		for i, x := range xs {
++			if n := e.nodes[x>>1]; x&1 == 0 && n.kind == kSet {
++				mask := n.x
++				for j := i + 1; j < len(xs); j++ {
++					if m := &e.nodes[xs[j]>>1]; xs[j]&1 == 0 && m.kind == kSet && m.tail == n.tail {
++						mask |= m.x
++						xs[j] = none
++					}
++				}
++				if mask != n.x {
++					x = e.set(mask, n.tail)
++				}
++			}
++			if x != none {
++				xs[w] = x
++				w++
++			}
++		}
++		xs = xs[:w]
++		return again()
++	}
++	if sets > 1 {
++		// !(aT)|!(bU) = !((a&b)(T&U))
++		mask, tail := e.full, all
++		w := 0
++		for _, x := range xs {
++			if n := e.nodes[x>>1]; x&1 != 0 && n.kind == kSet {
++				mask &= n.x
++				tail = e.and(tail, n.tail)
++			} else {
++				xs[w] = x
++				w++
++			}
++		}
++		xs[w] = e.set(mask, tail) ^ 1
++		xs = xs[:w+1]
++		return again()
++	}
++	if ors > 0 {
++		if y, changed := e.absorb(xs); changed {
++			xs = y
++			return again()
++		}
++	}
++	if !e.noInc && len(xs) > 1 {
++		if n := e.drop(xs); n != len(xs) {
++			if n < 0 {
++				return all, true
++			}
++			xs = xs[:n]
++		}
++		e.epoch++
++		epoch = e.epoch
++		for _, x := range xs {
++			e.nodes[x>>1].seen[x&1] = epoch
++		}
++	}
++	switch len(xs) {
++	case 0:
++		return none, true
++	case 1:
++		return xs[0], true
++	}
++	return e.internUnion(xs), true
++}
++
++// absorb applies x|(x&y) = x and x|(!x&y) = x|y.
++func (e *engine) absorb(xs []lang) ([]lang, bool) {
++	epoch := e.epoch
++	for i, x := range xs {
++		a := e.nodes[x>>1]
++		if x&1 == 0 || a.kind != kOr {
++			continue
++		}
++		kids := e.kids[a.x : a.x+a.y]
++		for j, k := range kids {
++			if e.nodes[k>>1].seen[k&1^1] == epoch {
++				xs[i] = xs[len(xs)-1]
++				return xs[:len(xs)-1], true
++			}
++			if e.nodes[k>>1].seen[k&1] == epoch {
++				base := len(e.buf)
++				e.buf = append(e.buf, kids[:j]...)
++				e.buf = append(e.buf, kids[j+1:]...)
++				xs[i] = e.union(base) ^ 1
++				return xs, true
++			}
++		}
++		for _, y := range xs {
++			b := &e.nodes[y>>1]
++			if y != x && y&1 != 0 && b.kind == kOr && b.y < a.y && subset(e.kids[b.x:b.x+b.y], kids) {
++				xs[i] = xs[len(xs)-1]
++				return xs[:len(xs)-1], true
++			}
++		}
++	}
++	return xs, false
++}
++
++func subset(a, b []lang) bool {
++	for _, x := range a {
++		if !slices.Contains(b, x) {
++			return false
++		}
++	}
++	return true
++}
++
++// drop removes operands that are known to be subsets of other operands. It
++// returns the number of operands left, or -1 if the union is everything.
++func (e *engine) drop(xs []lang) int {
++	for i := 0; i < len(xs); i++ {
++		y := xs[i]
++		n := &e.nodes[y>>1]
++		if n.kind == kOr || y&1 == 0 && n.min == n.max {
++			continue
++		}
++		w, at := 0, -1
++		for _, x := range xs {
++			if x != y && e.nodes[x>>1].kind != kOr && e.within(x, y) {
++				continue
++			}
++			if x == y {
++				at = w
++			}
++			xs[w] = x
++			w++
++		}
++		xs = xs[:w]
++		i = at
++	}
++	return len(xs)
++}
++
++// within reports whether x is known to be a subset of y.
++func (e *engine) within(x, y lang) bool {
++	if x == y || x == none || y == all {
++		return true
++	}
++	if x == all || y == none || e.null(x) && !e.null(y) {
++		return false
++	}
++	if x == eps || y == some {
++		return true
++	}
++	if x == some || y == eps {
++		return false
++	}
++	if x&1 != 0 && y&1 != 0 {
++		x, y = y^1, x^1
++	}
++	l, h, f := e.bounds(x)
++	m, n, g := e.bounds(y)
++	if l < m || h > n || f&^g != 0 {
++		return false
++	}
++	if v, ok := e.leq.get(x, y); ok {
++		return v != 0
++	}
++	e.leq.put(x, y, 0) // assume the worst while computing
++	if !e.within1(x, y) {
++		return false
++	}
++	e.leq.put(x, y, 1)
++	return true
++}
++
++func (e *engine) within1(x, y lang) bool {
++	a, b := e.nodes[x>>1], e.nodes[y>>1]
++	if x&1 == 0 && a.kind == kOr {
++		for i := a.x; i < a.x+a.y; i++ {
++			if !e.within(e.kids[i], y) {
++				return false
++			}
++		}
++		return true
++	}
++	if y&1 != 0 && b.kind == kOr {
++		for i := b.x; i < b.x+b.y; i++ {
++			if !e.within(x, e.kids[i]^1) {
++				return false
++			}
++		}
++		return true
++	}
++	if b.kind == kOr {
++		for i := b.x; i < b.x+b.y; i++ {
++			if e.within(x, e.kids[i]) {
++				return true
++			}
++		}
++	}
++	if a.kind == kOr {
++		for i := a.x; i < a.x+a.y; i++ {
++			if e.within(e.kids[i]^1, y) {
++				return true
++			}
++		}
++	}
++	if a.kind == kOr || b.kind == kOr || x&1 != 0 {
++		return false
++	}
++	if y&1 != 0 {
++		return a.first&b.first == 0 && !(a.null && b.null)
++	}
++	if a.kind == b.kind && e.within(a.tail, b.tail) {
++		switch a.kind {
++		case kSet:
++			if a.x&^b.x == 0 {
++				return true
++			}
++		case kRep:
++			if a.y >= b.y && a.z <= b.z && e.within(lang(a.x), lang(b.x)) {
++				return true
++			}
++		case kNot:
++			if e.within(lang(a.x), lang(b.x)) {
++				return true
++			}
++		}
++	}
++	switch b.kind {
++	case kRep:
++		if b.y == 0 {
++			if e.within(x, b.tail) {
++				return true
++			}
++			if b.z == inf {
++				// h·T is within r*·U if h is within r* and T is within r*·U.
++				r := &e.nodes[b.x>>1]
++				if b.x&1 == 0 && r.kind == kSet && r.tail == eps {
++					in := false
++					switch a.kind {
++					case kSet:
++						in = a.x&^r.x == 0
++					case kRep:
++						q := &e.nodes[a.x>>1]
++						in = r.x == e.full || a.x&1 == 0 && q.kind == kSet && q.tail == eps && q.x&^r.x == 0
++					default:
++						in = r.x == e.full
++					}
++					if in && e.within(a.tail, y) {
++						return true
++					}
++				}
++			}
++		}
++	case kNot:
++		if e.null(lang(b.x)) && e.within(x, b.tail) {
++			return true
++		}
++	case kDFA:
++		if e.dfas[b.x].accept[b.y] && e.within(x, b.tail) {
++			return true
++		}
++	}
++	return false
++}
++
++func (e *engine) internUnion(xs []lang) lang {
++	epoch := e.epoch
++	h := uint32(0)
++	for _, x := range xs {
++		h += mix(uint32(kOr), uint32(x))
++	}
++	h = mix(h, uint32(len(xs)))
++	m := uint32(len(e.table) - 1)
++	i := h & m
++next:
++	for ; e.table[i] != 0; i = (i + 1) & m {
++		id := e.table[i]
++		n := &e.nodes[id]
++		if n.hash != h || n.kind != kOr || int(n.y) != len(xs) {
++			continue
++		}
++		for _, y := range e.kids[n.x : n.x+n.y] {
++			if e.nodes[y>>1].seen[y&1] != epoch {
++				continue next
++			}
++		}
++		return lang(id << 1)
++	}
++	n := node{kind: kOr, x: int32(len(e.kids)), y: int32(len(xs)), hash: h, min: inf}
++	for _, x := range xs {
++		lo, hi, first := e.bounds(x)
++		n.null = n.null || e.null(x)
++		n.min, n.max, n.first = min(n.min, lo), max(n.max, hi), n.first|first
++	}
++	e.kids = append(e.kids, xs...)
++	return e.add(n, i)
++}
++
++type pairMap struct {
++	keys []uint64
++	vals []lang
++	n    int
++}
++
++func (m *pairMap) slot(k uint64) int {
++	mask := len(m.keys) - 1
++	i := int(k*0x9E3779B97F4A7C15>>32) & mask
++	for m.keys[i] != 0 && m.keys[i] != k {
++		i = (i + 1) & mask
++	}
++	return i
++}
++
++func (m *pairMap) get(x, y lang) (lang, bool) {
++	if m.n == 0 {
++		return 0, false
++	}
++	k := uint64(x)<<32 | uint64(y)
++	i := m.slot(k)
++	return m.vals[i], m.keys[i] == k
++}
++
++func (m *pairMap) put(x, y, v lang) {
++	if 2*m.n >= len(m.keys) {
++		old := *m
++		n := max(64, 2*len(old.keys))
++		m.keys, m.vals = make([]uint64, n), make([]lang, n)
++		for i, k := range old.keys {
++			if k != 0 {
++				j := m.slot(k)
++				m.keys[j], m.vals[j] = k, old.vals[i]
++			}
++		}
++	}
++	k := uint64(x)<<32 | uint64(y)
++	i := m.slot(k)
++	if m.keys[i] != k {
++		m.n++
++	}
++	m.keys[i], m.vals[i] = k, v
++}
++
++// ---------------------------------------------------------------- derivatives
++
++func (e *engine) after(x lang, c int) lang {
++	return e.rows[int(e.nodes[x>>1].row)+c] ^ x&1
++}
++
++func (e *engine) derive(x lang) {
++	id := x >> 1
++	n := e.nodes[id]
++	if n.row >= 0 {
++		return
++	}
++	var out [26]lang
++	k := e.k
++	switch n.kind {
++	case kSet:
++		for c := range k {
++			if n.x>>c&1 != 0 {
++				out[c] = n.tail
++			}
++		}
++	case kOr:
++		for i := n.x; i < n.x+n.y; i++ {
++			e.derive(e.kids[i])
++		}
++		for c := range k {
++			base := len(e.buf)
++			for i := n.x; i < n.x+n.y; i++ {
++				e.buf = append(e.buf, e.after(e.kids[i], c))
++			}
++			out[c] = e.union(base)
++		}
++	default:
++		var headNull bool
++		head := lang(n.x)
++		rest := n.tail
++		var a *dfa
++		switch n.kind {
++		case kRep:
++			hi := n.z
++			if hi != inf {
++				hi--
++			}
++			rest = e.rep(head, max(n.y-1, 0), hi, n.tail)
++			headNull = n.y == 0
++			e.derive(head)
++		case kNot:
++			headNull = e.null(head)
++			e.derive(head)
++		case kDFA:
++			a = e.dfas[n.x]
++			headNull = a.accept[n.y]
++		}
++		if headNull {
++			e.derive(n.tail)
++		}
++		for c := range k {
++			var y lang
++			if a != nil {
++				y = e.state(n.x, a.next[int(n.y)*k+c], rest)
++			} else {
++				y = e.cat(e.after(head, c), rest)
++			}
++			if headNull {
++				y = e.or(y, e.after(n.tail, c))
++			}
++			out[c] = y
++		}
++	}
++	e.nodes[id].row = int32(len(e.rows))
++	e.rows = append(e.rows, out[:k]...)
++}
++
++// ---------------------------------------------------------------- building
++
++func (e *engine) build(x *expr) lang {
++	y := e.build1(x)
++	if e.limit > 0 {
++		if z, ok := e.compile(y, e.limit); ok {
++			return z
++		}
++	}
++	return y
++}
++
++func (e *engine) build1(x *expr) lang {
++	switch x.op {
++	case opSet:
++		return e.set(int32(x.set), eps)
++	case opCat:
++		y := eps
++		for i := range x.args {
++			if !e.reversed {
++				i = len(x.args) - 1 - i
++			}
++			y = e.cat(e.build(x.args[i]), y)
++		}
++		return y
++	case opOr:
++		y := none
++		for _, a := range x.args {
++			y = e.or(y, e.build(a))
++		}
++		return y
++	case opAnd:
++		y := all
++		for _, a := range x.args {
++			y = e.and(y, e.build(a))
++		}
++		return y
++	case opNot:
++		return e.build(x.args[0]) ^ 1
++	default:
++		return e.rep(e.build(x.args[0]), x.lo, x.hi, eps)
++	}
++}
++
++// ---------------------------------------------------------------- search
++
++func (e *engine) find(x lang) lang {
++	for {
++		p := e.nodes[x>>1].same
++		if p>>1 == x>>1 {
++			return x
++		}
++		e.nodes[x>>1].same = e.nodes[p>>1].same ^ p&1
++		x = p ^ x&1
++	}
++}
++
++type step struct {
++	x, y lang
++	from int32
++	c    int32
++}
++
++func (e *engine) search(x, y lang, limit int) (string, bool, bool) {
++	if e.null(x) != e.null(y) {
++		return "", true, true
++	}
++	if x == y {
++		return "", false, true
++	}
++	steps := []step{{x, y, -1, 0}}
++	e.merge(x, y)
++	for lo := 0; lo < len(steps); {
++		size := len(steps) - lo
++		for i := range size * e.k {
++			var j, c int
++			if e.reversed {
++				j, c = lo+i%size, i/size
++			} else {
++				j, c = lo+i/e.k, i%e.k
++			}
++			if e.stop != nil && e.stop.Load() {
++				return "", false, false
++			}
++			s := steps[j]
++			e.derive(s.x)
++			e.derive(s.y)
++			x, y := e.after(s.x, c), e.after(s.y, c)
++			if x == y {
++				continue
++			}
++			if e.null(x) != e.null(y) {
++				return e.path(steps, step{from: int32(j), c: int32(c)}), true, true
++			}
++			if !e.merge(x, y) {
++				continue
++			}
++			if len(steps) >= limit {
++				return "", false, false
++			}
++			steps = append(steps, step{x, y, int32(j), int32(c)})
++		}
++		lo += size
++	}
++	return "", false, true
++}
++
++func (e *engine) path(steps []step, s step) string {
++	var w []byte
++	for ; s.from >= 0; s = steps[s.from] {
++		w = append(w, e.reps[s.c])
++	}
++	if !e.reversed {
++		slices.Reverse(w)
++	}
++	return string(w)
++}
++
++// merge records that x and y are being compared; it reports false if they
++// already follow from earlier pairs.
++func (e *engine) merge(x, y lang) bool {
++	x, y = e.find(x), e.find(y)
++	if x == y {
++		return false
++	}
++	if x>>1 != y>>1 {
++		e.nodes[x>>1].same = y ^ x&1
++	}
++	return true
++}
++
++// ---------------------------------------------------------------- compiling
++
++type dfa struct {
++	next             []int32
++	accept           []bool
++	dead, full, unit int32
++}
++
++// compile returns x as the start state of a minimal dfa.
++func (e *engine) compile(x lang, limit int) (lang, bool) {
++	if x <= some {
++		return x, true
++	}
++	if n := &e.nodes[x>>1]; n.kind == kDFA && n.tail == eps && x&1 == 0 {
++		return x, true
++	}
++	k := e.k
++	states := []lang{x}
++	var next []int32
++	index := map[lang]int32{x: 0}
++	for i := 0; i < len(states); i++ {
++		if e.stop != nil && e.stop.Load() {
++			return x, false
++		}
++		s := states[i]
++		e.derive(s)
++		for c := range k {
++			t := e.after(s, c)
++			j, ok := index[t]
++			if !ok {
++				if len(states) >= limit {
++					return x, false
++				}
++				j = int32(len(states))
++				index[t] = j
++				states = append(states, t)
++			}
++			next = append(next, j)
++		}
++	}
++	accept := make([]bool, len(states))
++	for i, s := range states {
++		accept[i] = e.null(s)
++	}
++	class := minimize(next, accept, k)
++	// Number the classes in breadth-first order from the start.
++	num := make([]int32, len(states))
++	for i := range num {
++		num[i] = -1
++	}
++	d := &dfa{dead: -1, full: -1, unit: -1}
++	rep := []int32{0}
++	num[class[0]] = 0
++	for i := 0; i < len(rep); i++ {
++		s := rep[i]
++		loop := true
++		for c := range k {
++			t := next[int(s)*k+c]
++			if num[class[t]] < 0 {
++				num[class[t]] = int32(len(rep))
++				rep = append(rep, t)
++			}
++			d.next = append(d.next, num[class[t]])
++			loop = loop && num[class[t]] == int32(i)
++		}
++		d.accept = append(d.accept, accept[s])
++		if loop {
++			if accept[s] {
++				d.full = int32(i)
++			} else {
++				d.dead = int32(i)
++			}
++		}
++	}
++	only := func(q, t int32) bool { // whether q goes to t whatever the letter
++		return !slices.ContainsFunc(d.next[int(q)*k:int(q+1)*k], func(u int32) bool { return u != t })
++	}
++	for q := range int32(len(rep)) {
++		if d.accept[q] && only(q, d.dead) {
++			d.unit = q
++		}
++	}
++	switch {
++	case d.dead == 0:
++		return none, true
++	case d.full == 0:
++		return all, true
++	case d.unit == 0:
++		return eps, true
++	case !d.accept[0] && only(0, d.full):
++		return some, true
++	}
++	name := make([]byte, 0, 4*len(d.next)+len(rep))
++	for _, t := range d.next {
++		name = append(name, byte(t), byte(t>>8), byte(t>>16), byte(t>>24))
++	}
++	for _, a := range d.accept {
++		name = append(name, byte(b2i(a)))
++	}
++	id, ok := e.names[string(name)]
++	if !ok {
++		id = int32(len(e.dfas))
++		e.names[string(name)] = id
++		e.dfas = append(e.dfas, d)
++	}
++	return e.state(id, 0, eps), true
++}
++
++func b2i(b bool) int32 {
++	if b {
++		return 1
++	}
++	return 0
++}
++
++// minimize returns the class of each state of a dfa: states share a class if
++// they accept the same strings. This is Hopcroft's algorithm.
++func minimize(next []int32, accept []bool, k int) []int32 {
++	n := len(accept)
++	// prev[start[t*k+c]:start[t*k+c+1]] are the states that go to t on c.
++	start := make([]int32, n*k+1)
++	prev := make([]int32, n*k)
++	for i, t := range next {
++		start[int(t)*k+i%k]++
++	}
++	sum := int32(0)
++	for i := range start {
++		sum += start[i]
++		start[i] = sum
++	}
++	for i, t := range next {
++		j := int(t)*k + i%k
++		start[j]--
++		prev[start[j]] = int32(i / k)
++	}
++	// The states of class b are items[from[b]:to[b]], those already found to
++	// go to the splitter first.
++	items := make([]int32, 0, n)
++	for i := range n {
++		if accept[i] {
++			items = append(items, int32(i))
++		}
++	}
++	mid := int32(len(items))
++	for i := range n {
++		if !accept[i] {
++			items = append(items, int32(i))
++		}
++	}
++	if mid == 0 || mid == int32(n) {
++		return make([]int32, n)
++	}
++	class := make([]int32, n)
++	where := make([]int32, n)
++	for i, s := range items {
++		where[s] = int32(i)
++		class[s] = b2i(int32(i) >= mid)
++	}
++	from, to, hits := []int32{0, mid}, []int32{mid, int32(n)}, []int32{0, 0}
++	work := []int32{0, 1}
++	var splitter, touched []int32
++	for len(work) > 0 {
++		b := work[len(work)-1]
++		work = work[:len(work)-1]
++		splitter = append(splitter[:0], items[from[b]:to[b]]...)
++		for c := range k {
++			touched = touched[:0]
++			for _, t := range splitter {
++				j := int(t)*k + c
++				for _, s := range prev[start[j]:start[j+1]] {
++					b := class[s]
++					if hits[b] == 0 {
++						touched = append(touched, b)
++					}
++					i, j := where[s], from[b]+hits[b]
++					u := items[j]
++					items[i], items[j] = u, s
++					where[u], where[s] = i, j
++					hits[b]++
++				}
++			}
++			for _, b := range touched {
++				cut := from[b] + hits[b]
++				hits[b] = 0
++				if cut == to[b] {
++					continue
++				}
++				// Split off the smaller part as a new class.
++				d := int32(len(from))
++				if cut-from[b] <= to[b]-cut {
++					from, to = append(from, from[b]), append(to, cut)
++					from[b] = cut
++				} else {
++					from, to = append(from, cut), append(to, to[b])
++					to[b] = cut
++				}
++				hits = append(hits, 0)
++				for _, s := range items[from[d]:to[d]] {
++					class[s] = d
++				}
++				work = append(work, d)
++			}
++		}
++	}
++	return class
+ }
+diff --git a/regexdiff/zz_check_test.go b/regexdiff/zz_check_test.go
+new file mode 100644
+index 0000000..b634385
+--- /dev/null
++++ b/regexdiff/zz_check_test.go
+@@ -0,0 +1,137 @@
++package regexdiff
++
++import (
++	"fmt"
++	"math"
++	"math/rand"
++	"os"
++	"strconv"
++	"testing"
++)
++
++type config struct {
++	name     string
++	reversed bool
++	limit    int
++}
++
++var configs = []config{{"fwd", false, 0}, {"rev", true, 0}, {"cfwd", false, 5000}, {"crev", true, 5000}}
++
++func runConfig(c config, a, b string) (string, bool) {
++	x, y := parse(a), parse(b)
++	reps := splitLetters(x, y)
++	e := newEngine(reps, c.reversed)
++	e.limit = c.limit
++	w, d, ok := e.search(e.build(x), e.build(y), math.MaxInt)
++	if !ok {
++		panic("not ok")
++	}
++	return w, d
++}
++
++func TestZZExamples(t *testing.T) {
++	for _, x := range []struct {
++		a, b, w string
++		d       bool
++	}{
++		{"a*", "a+", "", true},
++		{"!a", ".*", "a", true},
++		{"(!a)*", "!a", "", false},
++		{"a|b&c", "(a|b)&c", "a", true},
++		{"[a-cx-z]", "[abcyz]", "x", true},
++	} {
++		for _, c := range configs {
++			if w, d := runConfig(c, x.a, x.b); w != x.w || d != x.d {
++				t.Errorf("%s: %q %q: got %q %v want %q %v", c.name, x.a, x.b, w, d, x.w, x.d)
++			}
++		}
++	}
++}
++
++func envInt(name string, def int) int {
++	if v, err := strconv.Atoi(os.Getenv(name)); err == nil {
++		return v
++	}
++	return def
++}
++
++func mutate(g *gen, s string) string {
++	// replace a random parsable fragment: letters only, or quantifier tweak
++	b := []byte(s)
++	for try := 0; try < 20 && len(b) > 0; try++ {
++		i := g.r.Intn(len(b))
++		if b[i] >= 'a' && b[i] <= 'z' {
++			b2 := append([]byte(nil), b...)
++			b2[i] = g.letter()
++			if valid(string(b2)) {
++				return string(b2)
++			}
++		} else if b[i] == '*' {
++			b[i] = '+'
++			return string(b)
++		} else if b[i] == '+' {
++			b[i] = '*'
++			return string(b)
++		}
++	}
++	return s
++}
++
++func valid(s string) (ok bool) {
++	defer func() {
++		if recover() != nil {
++			ok = false
++		}
++	}()
++	// ranges must be ordered
++	for i := 1; i+1 < len(s); i++ {
++		if s[i] == '-' && s[i-1] > s[i+1] {
++			return false
++		}
++	}
++	oParse(s)
++	return true
++}
++
++func TestZZRandom(t *testing.T) {
++	n := envInt("N", 20000)
++	seed := int64(envInt("SEED", 1))
++	big, diffs, long := 0, 0, 0
++	for i := 0; i < n; i++ {
++		r := rand.New(rand.NewSource(seed*1000003 + int64(i)))
++		g := &gen{r: r, letters: []string{"ab", "abc", "az", "abcxyz"}[r.Intn(4)], maxRep: 1 + r.Intn(4)}
++		d := 1 + r.Intn(3)
++		a := g.expr(d)
++		b := g.expr(d)
++		switch r.Intn(4) {
++		case 0:
++			b = mutate(g, a)
++		case 1:
++			b = "(" + a + ")" + g.quant()
++		}
++		if len(a) > 80 || len(b) > 80 {
++			continue
++		}
++		w, df, ok := oSolve(a, b)
++		if !ok {
++			big++
++			continue
++		}
++		if df {
++			diffs++
++			if oMatch(oParse(a), w) == oMatch(oParse(b), w) {
++				t.Fatalf("oracle self-check failed: %q %q %q", a, b, w)
++			}
++			if len(w) > 3 {
++				long++
++			}
++		}
++		for _, c := range configs {
++			gw, gd := runConfig(c, a, b)
++			if gw != w || gd != df {
++				t.Fatalf("%s: %q %q: got %q %v want %q %v (i=%d)", c.name, a, b, gw, gd, w, df, i)
++			}
++		}
++	}
++	fmt.Printf("random: n=%d differ=%d longwitness=%d skipped(big)=%d\n", n, diffs, long, big)
++}
+diff --git a/regexdiff/zz_dbg_test.go b/regexdiff/zz_dbg_test.go
+new file mode 100644
+index 0000000..1347ecb
+--- /dev/null
++++ b/regexdiff/zz_dbg_test.go
+@@ -0,0 +1,61 @@
++package regexdiff
++
++import (
++	"fmt"
++	"testing"
++)
++
++func (e *engine) show(x lang) string {
++	switch x {
++	case none:
++		return "0"
++	case all:
++		return "ALL"
++	case eps:
++		return "e"
++	case some:
++		return "SOME"
++	}
++	if x&1 != 0 {
++		return "!" + e.show(x^1)
++	}
++	n := e.nodes[x>>1]
++	tail := ""
++	if n.kind != kOr && n.tail != eps {
++		tail = "." + e.show(n.tail)
++	}
++	switch n.kind {
++	case kSet:
++		return fmt.Sprintf("[%b]%s", n.x, tail)
++	case kRep:
++		return fmt.Sprintf("(%s){%d,%d}%s", e.show(lang(n.x)), n.y, n.z, tail)
++	case kNot:
++		return fmt.Sprintf("<%s>%s", e.show(lang(n.x)), tail)
++	case kDFA:
++		return fmt.Sprintf("D%d.%d%s", n.x, n.y, tail)
++	}
++	s := "("
++	for i, y := range e.kids[n.x : n.x+n.y] {
++		if i > 0 {
++			s += "|"
++		}
++		s += e.show(y)
++	}
++	return s + ")"
++}
++
++func TestZZDebug(t *testing.T) {
++	for _, s := range []string{"[za]?", "([za]?){3,}", "!([za]?){3,}", "!([za]?){3,}(a{1,2})", "!z!([za]?){3,}(a{1,2})", "!z!([za]?){3,}(a{1,2})&a{2}"} {
++		x := parse(s)
++		reps := splitLetters(x)
++		for _, lim := range []int{0, 5000} {
++			e := newEngine(reps, false)
++			e.limit = lim
++			y := e.build(x)
++			fmt.Printf("%-30s lim=%d reps=%s: %s\n", s, lim, reps, e.show(y))
++			for i, d := range e.dfas {
++				fmt.Printf("    D%d next=%v acc=%v dead=%d full=%d unit=%d\n", i, d.next, d.accept, d.dead, d.full, d.unit)
++			}
++		}
++	}
++}
+diff --git a/regexdiff/zz_oracle_test.go b/regexdiff/zz_oracle_test.go
+new file mode 100644
+index 0000000..c4d3494
+--- /dev/null
++++ b/regexdiff/zz_oracle_test.go
+@@ -0,0 +1,677 @@
++package regexdiff
++
++// Scratch oracle: deliberately naive and sharing no code with the implementation.
++
++import (
++	"fmt"
++	"math/rand"
++	"sort"
++	"strconv"
++	"strings"
++)
++
++// ---- independent parser to a tree ----
++
++type oNode struct {
++	op   string // "set","cat","or","and","not","rep"
++	set  [26]bool
++	m, n int // n<0: unbounded
++	kids []*oNode
++}
++
++type oParser struct {
++	s string
++	i int
++}
++
++func oParse(s string) *oNode {
++	p := &oParser{s: s}
++	n := p.expr()
++	if p.i != len(s) {
++		panic(fmt.Sprintf("oracle: trailing input in %q at %d", s, p.i))
++	}
++	return n
++}
++
++func (p *oParser) more() bool { return p.i < len(p.s) }
++
++func (p *oParser) expr() *oNode {
++	n := &oNode{op: "or", kids: []*oNode{p.inter()}}
++	for p.more() && p.s[p.i] == '|' {
++		p.i++
++		n.kids = append(n.kids, p.inter())
++	}
++	return n
++}
++
++func (p *oParser) inter() *oNode {
++	n := &oNode{op: "and", kids: []*oNode{p.concat()}}
++	for p.more() && p.s[p.i] == '&' {
++		p.i++
++		n.kids = append(n.kids, p.concat())
++	}
++	return n
++}
++
++func (p *oParser) concat() *oNode {
++	n := &oNode{op: "cat"}
++	for p.more() && !strings.ContainsRune("|&)", rune(p.s[p.i])) {
++		n.kids = append(n.kids, p.item())
++	}
++	return n
++}
++
++func (p *oParser) item() *oNode {
++	if p.s[p.i] == '!' {
++		p.i++
++		return &oNode{op: "not", kids: []*oNode{p.item()}}
++	}
++	a := p.atom()
++	if !p.more() {
++		return a
++	}
++	rep := func(m, n int) *oNode { return &oNode{op: "rep", m: m, n: n, kids: []*oNode{a}} }
++	switch p.s[p.i] {
++	case '*':
++		p.i++
++		return rep(0, -1)
++	case '+':
++		p.i++
++		return rep(1, -1)
++	case '?':
++		p.i++
++		return rep(0, 1)
++	case '{':
++		j := strings.IndexByte(p.s[p.i:], '}') + p.i
++		body := p.s[p.i+1 : j]
++		p.i = j + 1
++		parts := strings.Split(body, ",")
++		m, err := strconv.Atoi(parts[0])
++		if err != nil {
++			panic(err)
++		}
++		if len(parts) == 1 {
++			return rep(m, m)
++		}
++		if parts[1] == "" {
++			return rep(m, -1)
++		}
++		n, err := strconv.Atoi(parts[1])
++		if err != nil {
++			panic(err)
++		}
++		return rep(m, n)
++	}
++	return a
++}
++
++func (p *oParser) atom() *oNode {
++	c := p.s[p.i]
++	p.i++
++	n := &oNode{op: "set"}
++	switch {
++	case c == '.':
++		for i := range n.set {
++			n.set[i] = true
++		}
++	case c >= 'a' && c <= 'z':
++		n.set[c-'a'] = true
++	case c == '(':
++		n = p.expr()
++		if p.s[p.i] != ')' {
++			panic("oracle: missing )")
++		}
++		p.i++
++	case c == '[':
++		neg := false
++		if p.s[p.i] == '^' {
++			neg = true
++			p.i++
++		}
++		for p.s[p.i] != ']' {
++			lo := p.s[p.i]
++			hi := lo
++			p.i++
++			if p.s[p.i] == '-' {
++				hi = p.s[p.i+1]
++				p.i += 2
++			}
++			for x := lo; x <= hi; x++ {
++				n.set[x-'a'] = true
++			}
++		}
++		p.i++
++		if neg {
++			for i := range n.set {
++				n.set[i] = !n.set[i]
++			}
++		}
++	default:
++		panic(fmt.Sprintf("oracle: bad char %q in %q", c, p.s))
++	}
++	return n
++}
++
++// ---- matcher by definition: ends(n, i) = set of j with s[i:j] in L(n) ----
++
++type oMatcher struct {
++	s    string
++	memo map[oKey][]bool
++}
++type oKey struct {
++	n *oNode
++	i int
++}
++
++func (m *oMatcher) ends(n *oNode, i int) []bool {
++	k := oKey{n, i}
++	if r, ok := m.memo[k]; ok {
++		return r
++	}
++	L := len(m.s)
++	r := make([]bool, L+1)
++	switch n.op {
++	case "set":
++		if i < L && n.set[m.s[i]-'a'] {
++			r[i+1] = true
++		}
++	case "or":
++		for _, k := range n.kids {
++			for j, b := range m.ends(k, i) {
++				r[j] = r[j] || b
++			}
++		}
++	case "and":
++		for j := i; j <= L; j++ {
++			r[j] = true
++		}
++		for _, k := range n.kids {
++			for j, b := range m.ends(k, i) {
++				r[j] = r[j] && b
++			}
++		}
++	case "not":
++		sub := m.ends(n.kids[0], i)
++		for j := i; j <= L; j++ {
++			r[j] = !sub[j]
++		}
++	case "cat":
++		cur := make([]bool, L+1)
++		cur[i] = true
++		for _, k := range n.kids {
++			cur = m.advance(k, cur)
++		}
++		r = cur
++	case "rep":
++		cur := make([]bool, L+1)
++		cur[i] = true
++		if n.n < 0 {
++			for x := 0; x < n.m; x++ {
++				cur = m.advance(n.kids[0], cur)
++			}
++			// closure
++			for {
++				nx := m.advance(n.kids[0], cur)
++				ch := false
++				for j := range nx {
++					if nx[j] && !cur[j] {
++						cur[j] = true
++						ch = true
++					}
++				}
++				if !ch {
++					break
++				}
++			}
++			r = cur
++		} else {
++			for x := 0; x <= n.n; x++ {
++				if x >= n.m {
++					for j := range cur {
++						r[j] = r[j] || cur[j]
++					}
++				}
++				if x < n.n {
++					cur = m.advance(n.kids[0], cur)
++				}
++			}
++		}
++	}
++	m.memo[k] = r
++	return r
++}
++
++func (m *oMatcher) advance(n *oNode, from []bool) []bool {
++	r := make([]bool, len(from))
++	for i, b := range from {
++		if b {
++			for j, x := range m.ends(n, i) {
++				r[j] = r[j] || x
++			}
++		}
++	}
++	return r
++}
++
++func oMatch(n *oNode, s string) bool {
++	m := &oMatcher{s: s, memo: map[oKey][]bool{}}
++	return m.ends(n, 0)[len(s)]
++}
++
++// ---- naive automata solver: complete DFAs over all 26 letters, minimised by Moore ----
++
++type oDFA struct {
++	next [][26]int
++	acc  []bool
++}
++
++type oTooBig struct{}
++
++func (d *oDFA) minimize() *oDFA {
++	// reachable
++	id := map[int]int{0: 0}
++	order := []int{0}
++	for i := 0; i < len(order); i++ {
++		for _, t := range d.next[order[i]] {
++			if _, ok := id[t]; !ok {
++				id[t] = len(order)
++				order = append(order, t)
++			}
++		}
++	}
++	n := len(order)
++	cls := make([]int, n)
++	for i, s := range order {
++		if d.acc[s] {
++			cls[i] = 1
++		}
++	}
++	cnt := 0
++	for {
++		sig := map[[27]int]int{}
++		nc := make([]int, n)
++		for i, s := range order {
++			var k [27]int
++			k[26] = cls[i]
++			for c, t := range d.next[s] {
++				k[c] = cls[id[t]]
++			}
++			v, ok := sig[k]
++			if !ok {
++				v = len(sig)
++				sig[k] = v
++			}
++			nc[i] = v
++		}
++		cls = nc
++		if len(sig) == cnt {
++			break
++		}
++		cnt = len(sig)
++	}
++	out := &oDFA{next: make([][26]int, cnt), acc: make([]bool, cnt)}
++	// class of start must be 0: first sig seen is state 0
++	for i, s := range order {
++		out.acc[cls[i]] = d.acc[s]
++		for c, t := range d.next[s] {
++			out.next[cls[i]][c] = cls[id[t]]
++		}
++	}
++	return out
++}
++
++const oCap = 3000
++
++func oExplore(start string, step func(string, int) string, acc func(string) bool) *oDFA {
++	id := map[string]int{start: 0}
++	order := []string{start}
++	d := &oDFA{}
++	for i := 0; i < len(order); i++ {
++		var row [26]int
++		for c := 0; c < 26; c++ {
++			t := step(order[i], c)
++			j, ok := id[t]
++			if !ok {
++				j = len(order)
++				id[t] = j
++				order = append(order, t)
++				if j > oCap {
++					panic(oTooBig{})
++				}
++			}
++			row[c] = j
++		}
++		d.next = append(d.next, row)
++		d.acc = append(d.acc, acc(order[i]))
++	}
++	return d.minimize()
++}
++
++func oInts(xs []int) string {
++	sort.Ints(xs)
++	var sb strings.Builder
++	last := -1
++	for _, x := range xs {
++		if x != last {
++			sb.WriteString(strconv.Itoa(x))
++			sb.WriteByte(',')
++			last = x
++		}
++	}
++	return sb.String()
++}
++
++func oSplit(s string) []int {
++	var r []int
++	for _, p := range strings.Split(s, ",") {
++		if p != "" {
++			v, _ := strconv.Atoi(p)
++			r = append(r, v)
++		}
++	}
++	return r
++}
++
++func oConcat(a, b *oDFA) *oDFA {
++	norm := func(q int, set []int) string {
++		if a.acc[q] {
++			set = append(set, 0)
++		}
++		return strconv.Itoa(q) + ";" + oInts(set)
++	}
++	dec := func(s string) (int, []int) {
++		k := strings.IndexByte(s, ';')
++		q, _ := strconv.Atoi(s[:k])
++		return q, oSplit(s[k+1:])
++	}
++	return oExplore(norm(0, nil), func(s string, c int) string {
++		q, set := dec(s)
++		var t []int
++		for _, x := range set {
++			t = append(t, b.next[x][c])
++		}
++		return norm(a.next[q][c], t)
++	}, func(s string) bool {
++		_, set := dec(s)
++		for _, x := range set {
++			if b.acc[x] {
++				return true
++			}
++		}
++		return false
++	})
++}
++
++func oStar(a *oDFA) *oDFA {
++	// state "i" = start (accepting), otherwise subset of a's states with 0 added on accept
++	norm := func(set []int) string {
++		for _, x := range set {
++			if a.acc[x] {
++				set = append(set, 0)
++				break
++			}
++		}
++		return oInts(set)
++	}
++	return oExplore("i", func(s string, c int) string {
++		var from []int
++		if s == "i" {
++			from = []int{0}
++		} else {
++			from = oSplit(s)
++		}
++		var t []int
++		for _, x := range from {
++			t = append(t, a.next[x][c])
++		}
++		return norm(t)
++	}, func(s string) bool {
++		if s == "i" {
++			return true
++		}
++		for _, x := range oSplit(s) {
++			if a.acc[x] {
++				return true
++			}
++		}
++		return false
++	})
++}
++
++func oProduct(a, b *oDFA, f func(x, y bool) bool) *oDFA {
++	type pr struct{ x, y int }
++	id := map[pr]int{{0, 0}: 0}
++	order := []pr{{0, 0}}
++	d := &oDFA{}
++	for i := 0; i < len(order); i++ {
++		var row [26]int
++		for c := 0; c < 26; c++ {
++			t := pr{a.next[order[i].x][c], b.next[order[i].y][c]}
++			j, ok := id[t]
++			if !ok {
++				j = len(order)
++				id[t] = j
++				order = append(order, t)
++				if j > 4*oCap {
++					panic(oTooBig{})
++				}
++			}
++			row[c] = j
++		}
++		d.next = append(d.next, row)
++		d.acc = append(d.acc, f(a.acc[order[i].x], b.acc[order[i].y]))
++	}
++	return d.minimize()
++}
++
++func oEps() *oDFA {
++	d := &oDFA{next: make([][26]int, 2), acc: []bool{true, false}}
++	for c := 0; c < 26; c++ {
++		d.next[0][c], d.next[1][c] = 1, 1
++	}
++	return d
++}
++
++func oBuild(n *oNode) *oDFA {
++	switch n.op {
++	case "set":
++		d := &oDFA{next: make([][26]int, 3), acc: []bool{false, true, false}}
++		for c := 0; c < 26; c++ {
++			d.next[1][c], d.next[2][c] = 2, 2
++			if n.set[c] {
++				d.next[0][c] = 1
++			} else {
++				d.next[0][c] = 2
++			}
++		}
++		return d.minimize()
++	case "or":
++		d := oBuild(n.kids[0])
++		for _, k := range n.kids[1:] {
++			d = oProduct(d, oBuild(k), func(x, y bool) bool { return x || y })
++		}
++		return d
++	case "and":
++		d := oBuild(n.kids[0])
++		for _, k := range n.kids[1:] {
++			d = oProduct(d, oBuild(k), func(x, y bool) bool { return x && y })
++		}
++		return d
++	case "not":
++		d := oBuild(n.kids[0])
++		r := &oDFA{next: d.next, acc: make([]bool, len(d.acc))}
++		for i, b := range d.acc {
++			r.acc[i] = !b
++		}
++		return r
++	case "cat":
++		d := oEps()
++		for _, k := range n.kids {
++			d = oConcat(d, oBuild(k))
++		}
++		return d
++	case "rep":
++		b := oBuild(n.kids[0])
++		d := oEps()
++		for i := 0; i < n.m; i++ {
++			d = oConcat(d, b)
++		}
++		if n.n < 0 {
++			return oConcat(d, oStar(b))
++		}
++		opt := oProduct(oEps(), b, func(x, y bool) bool { return x || y })
++		for i := n.m; i < n.n; i++ {
++			d = oConcat(d, opt)
++		}
++		return d
++	}
++	panic("op")
++}
++
++// oSolve returns ok=false when the naive construction got too big.
++func oSolve(a, b string) (w string, differ, ok bool) {
++	defer func() {
++		if r := recover(); r != nil {
++			if _, is := r.(oTooBig); is {
++				w, differ, ok = "", false, false
++				return
++			}
++			panic(r)
++		}
++	}()
++	x, y := oBuild(oParse(a)), oBuild(oParse(b))
++	type pr struct{ x, y int }
++	type item struct {
++		p    pr
++		from int
++		c    byte
++	}
++	seen := map[pr]bool{{0, 0}: true}
++	q := []item{{pr{0, 0}, -1, 0}}
++	for i := 0; i < len(q); i++ {
++		it := q[i]
++		if x.acc[it.p.x] != y.acc[it.p.y] {
++			var r []byte
++			for j := i; q[j].from >= 0; j = q[j].from {
++				r = append(r, q[j].c)
++			}
++			for l, h := 0, len(r)-1; l < h; l, h = l+1, h-1 {
++				r[l], r[h] = r[h], r[l]
++			}
++			return string(r), true, true
++		}
++		for c := 0; c < 26; c++ {
++			t := pr{x.next[it.p.x][c], y.next[it.p.y][c]}
++			if !seen[t] {
++				seen[t] = true
++				q = append(q, item{t, i, byte('a' + c)})
++			}
++		}
++	}
++	return "", false, true
++}
++
++// ---- random patterns ----
++
++type gen struct {
++	r       *rand.Rand
++	letters string
++	maxRep  int
++	noBool  bool
++}
++
++func (g *gen) expr(d int) string {
++	n := 1
++	if d > 0 {
++		n += g.r.Intn(3) / 1 * g.r.Intn(2)
++	}
++	var p []string
++	for i := 0; i < n; i++ {
++		p = append(p, g.inter(d))
++	}
++	return strings.Join(p, "|")
++}
++
++func (g *gen) inter(d int) string {
++	n := 1
++	if d > 0 && !g.noBool && g.r.Intn(4) == 0 {
++		n = 2 + g.r.Intn(2)
++	}
++	var p []string
++	for i := 0; i < n; i++ {
++		p = append(p, g.concat(d))
++	}
++	return strings.Join(p, "&")
++}
++
++func (g *gen) concat(d int) string {
++	n := g.r.Intn(4)
++	if n == 0 && g.r.Intn(2) == 0 {
++		n = 1
++	}
++	var sb strings.Builder
++	for i := 0; i < n; i++ {
++		sb.WriteString(g.item(d))
++	}
++	return sb.String()
++}
++
++func (g *gen) item(d int) string {
++	if !g.noBool && g.r.Intn(6) == 0 {
++		return "!" + g.item(d)
++	}
++	return g.atom(d) + g.quant()
++}
++
++func (g *gen) quant() string {
++	switch g.r.Intn(12) {
++	case 0:
++		return "*"
++	case 1:
++		return "+"
++	case 2:
++		return "?"
++	case 3:
++		return fmt.Sprintf("{%d}", g.r.Intn(g.maxRep+1))
++	case 4:
++		return fmt.Sprintf("{%d,}", g.r.Intn(g.maxRep+1))
++	case 5:
++		m := g.r.Intn(g.maxRep + 1)
++		return fmt.Sprintf("{%d,%d}", m, m+g.r.Intn(g.maxRep+1-m))
++	}
++	return ""
++}
++
++func (g *gen) letter() byte { return g.letters[g.r.Intn(len(g.letters))] }
++
++func (g *gen) atom(d int) string {
++	if d > 0 && g.r.Intn(3) != 0 {
++		return "(" + g.expr(d-1) + ")"
++	}
++	switch g.r.Intn(8) {
++	case 0:
++		return "."
++	case 1, 2:
++		var sb strings.Builder
++		sb.WriteByte('[')
++		if g.r.Intn(2) == 0 {
++			sb.WriteByte('^')
++		}
++		for i := 0; i <= g.r.Intn(3); i++ {
++			lo, hi := g.letter(), g.letter()
++			if g.r.Intn(2) == 0 {
++				sb.WriteByte(lo)
++			} else {
++				if lo > hi {
++					lo, hi = hi, lo
++				}
++				sb.WriteByte(lo)
++				sb.WriteByte('-')
++				sb.WriteByte(hi)
++			}
++		}
++		sb.WriteByte(']')
++		return sb.String()
++	}
++	return string(g.letter())
++}
+diff --git a/regexdiff/zz_perf_test.go b/regexdiff/zz_perf_test.go
+new file mode 100644
+index 0000000..277bce2
+--- /dev/null
++++ b/regexdiff/zz_perf_test.go
+@@ -0,0 +1,170 @@
++package regexdiff
++
++import (
++	"fmt"
++	"math"
++	"os"
++	"regexp"
++	"runtime"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++type fam struct{ name, a, b string }
++
++func rp(s string, n int) string { return strings.Repeat(s, n) }
++
++func contains(ls string) string {
++	var p []string
++	for _, c := range ls {
++		p = append(p, ".*"+string(c)+".*")
++	}
++	return strings.Join(p, "&")
++}
++
++func fams() []fam {
++	fs := []fam{
++		{"chain300", "a{100}b{100}c{100}", "a{100}b{100}c{99}"},
++		{"nest100x100", "(a{100}){100}", "(a{100}){100}|(a{100}){99}"},
++		{"lcm17x19", "(a{17})*&(a{19})*", "()"},
++		{"lcm3.5.7.11", "(a{3})*&(a{5})*&(a{7})*&(a{11})*", "()"},
++		{"lcm7.11.13", "(a{7})*&(a{11})*&(a{13})*", ""},
++		{"lcm31.37.41", "(a{31})*&(a{37})*&(a{41})*", ""},
++		{"stars97.89", "(a{97}|a{89})*", "(a{97}|a{89})*a{97}|()"},
++		{"nth12eq", ".*a.{12}", ".*a.{11}."},
++		{"nth12.two", ".*a.{12}|.*b.{12}", ".*[ab].{12}"},
++		{"nth12.vs13", ".*a.{12}", ".*a.{13}"},
++		{"nth16eq", "(a|b)*a(a|b){16}", "(b*a)+(a|b){16}"},
++		{"nth100", ".*a.{100}", ".*a.{99}"},
++		{"nth100eq", ".*a.{100}", ".*a.{99}."},
++		{"mid8", ".*a.{8}b.*", ".*a.{8}b.*b.*|.*a.{8}b"},
++		{"mid12", ".*a.{12}b.*", ".*a.{12}b"},
++		{"staged8", ".*a.{8}b.*c.{8}d.*", ".*a.{8}b.*c.{8}d"},
++		{"staged6eq", ".*a.{6}b.*c.{6}d.*", ".*a.{5}.b.*c..{5}d.*"},
++		{"notmid8", "!(.*a.{8}b.*)", "!(.*a.{8}b.*)c?"},
++		{"bothends", ".*a.{40}|.{40}a.*", ".*a.{40}|.{40}a.*|.{39}a"},
++		{"contains12", contains("abcdefghijkl"), "[^a-z]"},
++		{"contains16", contains("abcdefghijklmnop"), "[^a-z]"},
++		{"nestopt50", "(a{0,50}b?){0,50}", "(a{0,50}b{0,1}){0,49}"},
++		{"nestopt20x3", "(((a?b?){20}c?){20}d?){20}", "(((a?b?){20}c?){20}d?){19}"},
++		{"nestopt50x2", "((a?b?){50}c?){50}", "((a?b?){50}c?){49}"},
++		{"nestopt100x2", "((a?b?){100}c?){100}", "((a?b?){100}c?){99}"},
++		{"optstar", "(a*b*){50}", "(a*b*){49}"},
++		{"optstar100", "(a*b*c*){100}", "(a*b*c*){99}"},
++		{"amb40", "(a|b|ab|ba|aab){40}", "(a|b|ab|ba|aab){39}"},
++		{"amb100", "(a|ab|ba){100}", "(a|ab|ba){99}"},
++		{"amb100b", "(a|ab|ba){50,100}", "(a|ab|ba){50,99}"},
++		{"amb100c", "(aa|ab|ba|aba){50,100}", "(aa|ab|ba|aba){50}(aa|ab|ba|aba){0,49}"},
++		{"mix.3.5", "(a{3}|b{5}){40}c", "(a{3}|b{5}){40}d"},
++		{"mix.3.5r", "(a{3}|a{5}){40}", "(a{3}|a{5}){39}"},
++		{"cnt.nested", "((a{2,3}b?){3,7}c){2,9}", "((a{2,3}b?){3,7}c){2,8}"},
++		{"cnt.nested2", "((a{2,3}|b{1,4}){3,7}c?){2,9}", "((a{2,3}|b{1,4}){3,7}c?){2,8}"},
++		{"cnt.nested3", "((ab?){3,10}(b|ba){2,5}){5,20}", "((ab?){3,10}(b|ba){2,5}){5,19}"},
++		{"notstar", "(!(a*b)c|!b)*", "(!(a*b)c|!b)*c"},
++		{"notnest", "!(!(!(a.*)b.*)c.*)d", "!(!(!(a.*)b.*)c.*)."},
++		{"notnest2", "!(!(!(!(a.*b)c.*)a.*d)b.*c)d.*a", "!(!(!(!(a.*b)c.*)a.*d)b.*c)d.*b"},
++		{"andstar", "((a*b&.{0,9})|(c.*&!(.*a.*)))*", "((a*b&.{0,8})|(c.*&!(.*a.*)))*"},
++		{"demorgan", "!(!(.*a.{50}b.*)&!c)", "c|.*a.{50}b.*"},
++		{"distrib50", "(.*a.{50}b.*)(c|de)", ".*a.{50}b.*c|.*a.{50}b.*de"},
++		{"distrib8", "(.*a.{8}b.*)(c|de)", ".*a.{8}b.*c|.*a.{8}b.*de"},
++		{"big1e6", "((a{100}){100}){100}|b", "((a{100}){100}){100}|c"},
++		{"big1e6opt", "((a{0,100}){0,100}){0,100}", "a*"},
++		{"big1e6eq", "((a{0,100}b?){0,100}){0,100}", "((b?a{0,100}){0,100}){0,100}"},
++		{"palin", "(a.*a|b.*b|c.*c|d.*d)&(.(a.*a|b.*b|c.*c).)&(..(a.*a|b.*b)..)", "[^a-z]"},
++		{"notand", "!(.*(ab|ba|aa|bb).{5}(ab|ba).*)", "!(.*(ab|ba|aa|bb).{5}(ab).*)"},
++		{"starand", "(.*a.{5}&.*b.{3})*", "(.*a.{5}&.*b.{3})+"},
++		{"starand2", "(.*a.{5}&.*b.{3})*c", "(.*a.{5}&.*b.{3})*d"},
++		{"starnot", "(!(.*a.{5})b)*", "(!(.*a.{5})b)+"},
++		{"starnot2", "(!(.*a.{5})b)*", "(!(.*a.{5})b)*|b"},
++		{"redundant", "(a|b)*(a|b)*(a|b)*c(a|b|ab)*", "[ab]*c(a*b*)*"},
++		{"starstar", "((a|b)*c(a|b)*)*", "((a|b)*c)*(a|b)*c(a|b)*|()"},
++		{"letters26", "(a|b|c|d|e|f|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u|v|w|x|y|z){50}", ".{50}"},
++		{"alpha", "abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxy."},
++		{"alphastar", "(ab|bc|cd|de|ef|fg|gh|hi|ij|jk|kl|lm|mn|no|op|pq|qr|rs|st|tu|uv|vw|wx|xy|yz)*", "(ab|bc|cd|de|ef|fg|gh|hi|ij|jk|kl|lm|mn|no|op|pq|qr|rs|st|tu|uv|vw|wx|xy|yz)*z*"},
++		{"optseq", rp("a?", 100) + rp("a", 90), "a{90,190}"},
++		{"optseq2", rp("a?b?", 60), "(a?b?){60}"},
++		{"optseq3", rp("(ab?c?)?", 30), "(ab?c?){0,30}"},
++		{"kleene", "(a|b)*", "(a*b*)*"},
++		{"kleene2", "(a|b|c)*", "((a*b*)*c*)*"},
++		{"window", "(" + rp(".", 10) + ")*&(.*ab.*){3}", "(" + rp(".", 5) + ")*&(.*ab.*){3}"},
++		{"window2", "(.{7})*a.{3}&(.{5})*b.{4}", "(.{35})*&!(.*)"},
++		{"last5", ".*a.{4}&.*b.{3}&.*c.{2}&.*d.&.*e", "[^a-z]"},
++		{"last10", ".*a.{9}&.*b.{8}&.*c.{7}&.*d.{6}&.*e.{5}&.*f.{4}&.*g.{3}&.*h.{2}&.*i.&.*j", "[^a-z]"},
++		{"disj10", ".*a.{10}&.*b.{10}", "[^a-z]"},
++		{"nearlast", ".*a.{10}&.*b.{9}", ".*ab.{9}"},
++		{"counterbig", "(a{99}b){0,99}", "(a{99}b){0,98}"},
++		{"counter3", "(a{20}|b{30}|c{40}){10}", "(a{20}|b{30}|c{40}){9}"},
++		{"xorish", "((a|b)*a(a|b){6})&!((a|b)*b(a|b){3})", "((a|b)*a(a|b){6})&((a|b)*a(a|b){3})"},
++		{"xorish9", "((a|b)*a(a|b){9})&!((a|b)*b(a|b){5})", "((a|b)*a(a|b){9})&((a|b)*a(a|b){5})"},
++	}
++	return fs
++}
++
++type result struct {
++	w     string
++	d, ok bool
++	dur   time.Duration
++	nodes int
++	mem   uint64
++}
++
++func timed(c config, a, b string, lim time.Duration) result {
++	var stop atomic.Bool
++	tm := time.AfterFunc(lim, func() { stop.Store(true) })
++	defer tm.Stop()
++	t0 := time.Now()
++	x, y := parse(a), parse(b)
++	reps := splitLetters(x, y)
++	e := newEngine(reps, c.reversed)
++	e.stop = &stop
++	e.limit = c.limit
++	bx, by := e.build(x), e.build(y)
++	w, d, ok := e.search(bx, by, math.MaxInt)
++	return result{w, d, ok, time.Since(t0), len(e.nodes), 0}
++}
++
++func TestZZPerf(t *testing.T) {
++	re := regexp.MustCompile(os.Getenv("FAM"))
++	lim := time.Duration(envInt("MS", 3000)) * time.Millisecond
++	fmt.Printf("%-14s", "family")
++	for _, c := range configs {
++		fmt.Printf(" | %8s %8s", c.name, "nodes")
++	}
++	fmt.Println(" | answer")
++	for _, f := range fams() {
++		if !re.MatchString(f.name) {
++			continue
++		}
++		if len(f.a) > 300 || len(f.b) > 300 {
++			t.Errorf("%s too long: %d %d", f.name, len(f.a), len(f.b))
++		}
++		oParse(f.a)
++		oParse(f.b)
++		fmt.Printf("%-14s", f.name)
++		var ans *result
++		for _, c := range configs {
++			r := timed(c, f.a, f.b, lim)
++			if !r.ok {
++				fmt.Printf(" | %8s %8d", "-", r.nodes)
++				continue
++			}
++			fmt.Printf(" | %7.1fm %8d", float64(r.dur.Microseconds())/1000, r.nodes)
++			if ans == nil {
++				ans = &r
++			} else if ans.w != r.w || ans.d != r.d {
++				t.Errorf("%s: DISAGREE %s: %q %v vs %q %v", f.name, c.name, r.w, r.d, ans.w, ans.d)
++			}
++		}
++		if ans != nil {
++			w := ans.w
++			if len(w) > 30 {
++				w = w[:14] + ".." + w[len(w)-14:]
++			}
++			fmt.Printf(" | %v len=%d %s", ans.d, len(ans.w), w)
++		}
++		fmt.Println()
++		runtime.GC()
++	}
++}
+diff --git a/regexdiff/zz_sem_test.go b/regexdiff/zz_sem_test.go
+new file mode 100644
+index 0000000..68aae71
+--- /dev/null
++++ b/regexdiff/zz_sem_test.go
+@@ -0,0 +1,211 @@
++package regexdiff
++
++import (
++	"fmt"
++	"math/rand"
++	"testing"
++)
++
++type memKey struct {
++	x lang
++	w string
++}
++
++type member struct {
++	e    *engine
++	memo map[memKey]bool
++}
++
++func (m *member) in(x lang, w string) bool {
++	if x&1 != 0 {
++		return !m.in(x^1, w)
++	}
++	if x == none {
++		return false
++	}
++	if x == eps {
++		return w == ""
++	}
++	k := memKey{x, w}
++	if r, ok := m.memo[k]; ok {
++		return r
++	}
++	n := m.e.nodes[x>>1]
++	r := false
++	switch n.kind {
++	case kSet:
++		r = w != "" && n.x>>w[0]&1 != 0 && m.in(n.tail, w[1:])
++	case kNot:
++		for i := 0; i <= len(w) && !r; i++ {
++			r = m.in(lang(n.x), w[:i]) && m.in(n.tail, w[i:])
++		}
++	case kDFA:
++		d := m.e.dfas[n.x]
++		q := n.y
++		for i := 0; i <= len(w) && !r; i++ {
++			r = d.accept[q] && m.in(n.tail, w[i:])
++			if i < len(w) {
++				q = d.next[int(q)*m.e.k+int(w[i])]
++			}
++		}
++	case kOr:
++		for _, y := range m.e.kids[n.x : n.x+n.y] {
++			r = r || m.in(y, w)
++		}
++	case kRep:
++		r = m.rep(lang(n.x), n.y, n.z, n.tail, w)
++	}
++	m.memo[k] = r
++	return r
++}
++
++// rep: w in body{lo,hi}·tail by simulating sets of split positions.
++func (m *member) rep(body lang, lo, hi int32, tail lang, w string) bool {
++	// reach[i]: set of counts? use iteration up to min(hi, bound) with positions sets.
++	cur := make([]bool, len(w)+1)
++	cur[0] = true
++	// With at most len(w) non-empty pieces, counts above lo+len(w) add nothing new.
++	if lo > 40 {
++		// pieces: need lo copies; if body has eps then lo irrelevant, else min length >= lo > len(w)
++		if !m.in(body, "") {
++			return false
++		}
++		lo = 0
++	}
++	top := lo + int32(len(w)) + 1
++	if hi < top {
++		top = hi
++	}
++	for i := int32(0); ; i++ {
++		if i >= lo {
++			for j, b := range cur {
++				if b && m.in(tail, w[j:]) {
++					return true
++				}
++			}
++		}
++		if i >= top {
++			return false
++		}
++		nx := make([]bool, len(w)+1)
++		for j, b := range cur {
++			if b {
++				for l := j; l <= len(w); l++ {
++					if m.in(body, w[j:l]) {
++						nx[l] = true
++					}
++				}
++			}
++		}
++		cur = nx
++	}
++}
++
++func words(k, n int) []string {
++	ws := []string{""}
++	last := ws
++	for l := 0; l < n; l++ {
++		var nx []string
++		for _, w := range last {
++			for c := 0; c < k; c++ {
++				nx = append(nx, w+string(rune(c)))
++			}
++		}
++		ws = append(ws, nx...)
++		last = nx
++	}
++	return ws
++}
++
++func TestZZSemantics(t *testing.T) {
++	n := envInt("N", 3000)
++	seed := int64(envInt("SEED", 1))
++	defer func() { debugHook = nil }()
++	calls := 0
++	for i := 0; i < n; i++ {
++		r := rand.New(rand.NewSource(seed*7000003 + int64(i)))
++		g := &gen{r: r, letters: []string{"ab", "abc", "az"}[r.Intn(3)], maxRep: 1 + r.Intn(4)}
++		a := g.expr(1 + r.Intn(3))
++		b := g.expr(1 + r.Intn(3))
++		if len(a) > 60 || len(b) > 60 {
++			continue
++		}
++		for _, c := range configs {
++			x, y := parse(a), parse(b)
++			reps := splitLetters(x, y)
++			e := newEngine(reps, c.reversed)
++			e.limit = c.limit
++			m := &member{e, map[memKey]bool{}}
++			wl := 4
++			if len(reps) > 3 {
++				wl = 3
++			}
++			ws := words(len(reps), wl)
++			budget := 400
++			debugHook = func(e *engine, op string, args []lang, lo, hi int32, res lang) {
++				if budget == 0 {
++					return
++				}
++				budget--
++				calls++
++				for _, w := range ws {
++					var want bool
++					switch op {
++					case "union":
++						for _, y := range args {
++							want = want || m.in(y, w)
++						}
++					case "cat":
++						for i := 0; i <= len(w) && !want; i++ {
++							want = m.in(args[0], w[:i]) && m.in(args[1], w[i:])
++						}
++					case "set":
++						want = w != "" && lo>>w[0]&1 != 0 && m.in(args[0], w[1:])
++					case "rep":
++						want = m.rep(args[0], lo, hi, args[1], w)
++					}
++					if got := m.in(res, w); got != want {
++						s := ""
++						for _, y := range args {
++							s += e.show(y) + "  ;  "
++						}
++						t.Fatalf("%s: %q %q reps=%s: %s(%s; %d,%d) = %s: word %q got %v want %v", c.name, a, b, reps, op, s, lo, hi, e.show(res), w, got, want)
++					}
++				}
++			}
++			bx, by := e.build(x), e.build(y)
++			e.search(bx, by, 60)
++			// derivative rows of everything derived
++			debugHook = nil
++			// Inclusion facts
++			chk := 0
++			for j, key := range e.leq.keys {
++				if key != 0 && e.leq.vals[j] == 1 && chk < 200 {
++					chk++
++					p, q := lang(key>>32), lang(uint32(key))
++					for _, w := range ws {
++						if m.in(p, w) && !m.in(q, w) {
++							t.Fatalf("%s: %q %q: claimed %s within %s but word %q", c.name, a, b, e.show(p), e.show(q), w)
++						}
++					}
++				}
++			}
++			for id := range e.nodes {
++				if id < 2 || e.nodes[id].row < 0 || id > 300 {
++					continue
++				}
++				for c2 := range e.k {
++					d := e.after(lang(id<<1), c2)
++					for _, w := range ws {
++						if len(w) < wl {
++							if m.in(d, w) != m.in(lang(id<<1), string(rune(c2))+w) {
++								t.Fatalf("%s: derivative of %s by %d = %s wrong on %q", c.name, e.show(lang(id<<1)), c2, e.show(d), w)
++							}
++						}
++					}
++				}
++			}
++		}
++	}
++	fmt.Println("semantic checks:", calls)
++}

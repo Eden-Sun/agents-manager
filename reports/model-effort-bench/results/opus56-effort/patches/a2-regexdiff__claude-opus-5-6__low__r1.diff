@@ -1,0 +1,1612 @@
+diff --git a/regexdiff/automaton.go b/regexdiff/automaton.go
+new file mode 100644
+index 0000000..1ac65e4
+--- /dev/null
++++ b/regexdiff/automaton.go
+@@ -0,0 +1,301 @@
++package regexdiff
++
++import "encoding/binary"
++
++const (
++	maxStates      = 3000    // states explored when reducing a subterm
++	maxReduceWork  = 200_000 // work spent on reducing one subterm
++	maxTotalReduce = 2_000_000
++	weightSlack    = 2
++)
++
++// automaton is the minimal automaton of a term: its start state as a term and
++// its number of states, or states == 0 if it was too costly to build.
++type automaton struct {
++	start  int32
++	states int
++}
++
++// reduce replaces v by its minimal automaton if that can be built cheaply and
++// either a deterministic form is wanted or it is no larger than v itself.
++func (c *ctx) reduce(v value, force bool) value {
++	switch c.nodes[v.raw].kind {
++	case kDead, kEps, kFull, kChar, kLeaf:
++		return v
++	}
++	a, ok := c.reduced[v.raw]
++	if !ok {
++		a = c.determinize(v.raw)
++		c.reduced[v.raw] = a
++	}
++	if a.states == 0 || !force && !v.boolean && a.states > v.weight+weightSlack {
++		return v
++	}
++	return value{a.start, a.states, false}
++}
++
++func (c *ctx) determinize(t int32) automaton {
++	limit := c.work + maxReduceWork
++	if c.work > maxTotalReduce {
++		return automaton{}
++	}
++	index := map[int32]int32{t: 0}
++	states := []int32{t}
++	k := len(c.letters)
++	var trans []int32
++	for i := 0; i < len(states); i++ {
++		for _, y := range c.deriv(states[i]) {
++			j, ok := index[y]
++			if !ok {
++				j = int32(len(states))
++				index[y] = j
++				states = append(states, y)
++			}
++			trans = append(trans, j)
++		}
++		c.work += k
++		if len(states) > maxStates || c.work > limit {
++			return automaton{}
++		}
++	}
++	accept := make([]bool, len(states))
++	for i, s := range states {
++		accept[i] = c.nodes[s].nullable
++	}
++	return c.install(minimize(trans, accept, k), trans, accept)
++}
++
++// install adds the quotient of an automaton by block as leaf terms.
++func (c *ctx) install(block, trans []int32, accept []bool) automaton {
++	k := len(c.letters)
++	// Number blocks breadth first so that equal languages serialize equally.
++	number := map[int32]int32{block[0]: 0}
++	reps := []int32{0}
++	var qt []int32
++	var sig []byte
++	for i := 0; i < len(reps); i++ {
++		s := reps[i]
++		if accept[s] {
++			sig = append(sig, 1)
++		} else {
++			sig = append(sig, 0)
++		}
++		for _, y := range trans[int(s)*k : (int(s)+1)*k] {
++			j, ok := number[block[y]]
++			if !ok {
++				j = int32(len(reps))
++				number[block[y]] = j
++				reps = append(reps, y)
++			}
++			qt = append(qt, j)
++			sig = binary.LittleEndian.AppendUint32(sig, uint32(j))
++		}
++	}
++	if id, ok := c.leaves[string(sig)]; ok {
++		return automaton{id, len(reps)}
++	}
++	// Map the states to terms, recognizing the constants.
++	ids := make([]int32, len(reps))
++	loops := func(i int) bool {
++		for _, y := range qt[i*k : (i+1)*k] {
++			if int(y) != i {
++				return false
++			}
++		}
++		return true
++	}
++	for i, s := range reps {
++		switch {
++		case loops(i) && accept[s]:
++			ids[i] = full
++		case loops(i):
++			ids[i] = dead
++		default:
++			ids[i] = -1
++		}
++	}
++	for i, s := range reps {
++		if ids[i] >= 0 {
++			continue
++		}
++		isEps := accept[s]
++		for _, y := range qt[i*k : (i+1)*k] {
++			isEps = isEps && ids[y] == dead
++		}
++		if isEps {
++			ids[i] = eps
++			continue
++		}
++		ids[i] = int32(len(c.nodes))
++		c.nodes = append(c.nodes, node{kind: kLeaf, nullable: accept[s]})
++	}
++	for i, id := range ids {
++		if c.nodes[id].kind != kLeaf {
++			continue
++		}
++		d := make([]int32, k)
++		for l := range d {
++			d[l] = ids[qt[i*k+l]]
++		}
++		c.nodes[id].d = d
++	}
++	c.bound(ids)
++	c.leaves[string(sig)] = ids[0]
++	return automaton{ids[0], len(reps)}
++}
++
++// bound sets the length bounds of new leaves, given all states of their
++// automaton in breadth-first order.
++func (c *ctx) bound(ids []int32) {
++	preds := map[int32][]int32{}
++	open := map[int32]int{} // successors that may be followed and have no hi yet
++	var near, done []int32
++	for _, id := range ids {
++		n := &c.nodes[id]
++		if n.nullable {
++			near = append(near, id)
++		}
++		if n.kind != kLeaf {
++			done = append(done, id)
++			continue
++		}
++		n.lo, n.hi = unbounded, unbounded
++		if n.nullable {
++			n.lo = 0
++		}
++		for _, y := range n.d {
++			preds[y] = append(preds[y], id)
++		}
++		open[id] = len(n.d)
++	}
++	for i := 0; i < len(near); i++ {
++		for _, p := range preds[near[i]] {
++			if c.nodes[p].lo == unbounded {
++				c.nodes[p].lo = c.nodes[near[i]].lo + 1
++				near = append(near, p)
++			}
++		}
++	}
++	for i := 0; i < len(done); i++ {
++		for _, p := range preds[done[i]] {
++			open[p]--
++			if open[p] > 0 {
++				continue
++			}
++			hi := int32(0)
++			for _, y := range c.nodes[p].d {
++				if y != dead {
++					hi = max(hi, capped(int(c.nodes[y].hi)+1))
++				}
++			}
++			c.nodes[p].hi = hi
++			done = append(done, p)
++		}
++	}
++}
++
++// minimize returns the block of each state in the coarsest partition
++// respecting accept and the k-letter transition table (Hopcroft's algorithm).
++func minimize(trans []int32, accept []bool, k int) []int32 {
++	n := len(accept)
++	// Predecessors of state s by letter l: pred[head[s*k+l]:head[s*k+l+1]].
++	head := make([]int32, n*k+1)
++	for i, y := range trans {
++		head[int(y)*k+i%k+1]++
++	}
++	for i := range n * k {
++		head[i+1] += head[i]
++	}
++	pred := make([]int32, n*k)
++	fill := append([]int32(nil), head...)
++	for i, y := range trans {
++		slot := int(y)*k + i%k
++		pred[fill[slot]] = int32(i / k)
++		fill[slot]++
++	}
++
++	// Blocks are ranges of elems; marked states are moved to the front.
++	elems := make([]int32, 0, n)
++	pos := make([]int32, n)
++	block := make([]int32, n)
++	var start, end, marked []int32
++	for _, want := range []bool{true, false} {
++		from := len(elems)
++		for s := range n {
++			if accept[s] == want {
++				pos[s] = int32(len(elems))
++				block[s] = int32(len(start))
++				elems = append(elems, int32(s))
++			}
++		}
++		if len(elems) > from {
++			start = append(start, int32(from))
++			end = append(end, int32(len(elems)))
++			marked = append(marked, 0)
++		}
++	}
++	type splitter struct {
++		block  int32
++		letter int
++	}
++	var work []splitter
++	pending := map[splitter]bool{}
++	push := func(s splitter) {
++		if !pending[s] {
++			pending[s] = true
++			work = append(work, s)
++		}
++	}
++	for b := range start {
++		for l := range k {
++			push(splitter{int32(b), l})
++		}
++	}
++	var sources, touched []int32
++	for len(work) > 0 {
++		sp := work[len(work)-1]
++		work = work[:len(work)-1]
++		delete(pending, sp)
++		sources = sources[:0]
++		for _, s := range elems[start[sp.block]:end[sp.block]] {
++			slot := int(s)*k + sp.letter
++			sources = append(sources, pred[head[slot]:head[slot+1]]...)
++		}
++		touched = touched[:0]
++		for _, s := range sources {
++			b := block[s]
++			if marked[b] == 0 {
++				touched = append(touched, b)
++			}
++			i, j := pos[s], start[b]+marked[b]
++			o := elems[j]
++			elems[i], elems[j] = o, s
++			pos[o], pos[s] = i, j
++			marked[b]++
++		}
++		for _, b := range touched {
++			mid := start[b] + marked[b]
++			marked[b] = 0
++			if mid == end[b] {
++				continue
++			}
++			// The smaller part becomes the new block.
++			nb := int32(len(start))
++			if mid-start[b] <= end[b]-mid {
++				start, end = append(start, start[b]), append(end, mid)
++				start[b] = mid
++			} else {
++				start, end = append(start, mid), append(end, end[b])
++				end[b] = mid
++			}
++			marked = append(marked, 0)
++			for _, s := range elems[start[nb]:end[nb]] {
++				block[s] = nb
++			}
++			for l := range k {
++				push(splitter{nb, l})
++			}
++		}
++	}
++	return block
++}
+diff --git a/regexdiff/parse.go b/regexdiff/parse.go
+new file mode 100644
+index 0000000..14f32a9
+--- /dev/null
++++ b/regexdiff/parse.go
+@@ -0,0 +1,170 @@
++package regexdiff
++
++// letterSet reads the letter or bracket expression at s[i] and returns its
++// letters as a bit mask and the index after it.
++func letterSet(s string, i int) (uint32, int) {
++	if s[i] != '[' {
++		return 1 << (s[i] - 'a'), i + 1
++	}
++	i++
++	negate := s[i] == '^'
++	if negate {
++		i++
++	}
++	var mask uint32
++	for s[i] != ']' {
++		lo, hi := s[i], s[i]
++		i++
++		if s[i] == '-' {
++			hi = s[i+1]
++			i += 2
++		}
++		for l := int(lo); l <= int(hi); l++ {
++			mask |= 1 << (l - 'a')
++		}
++	}
++	if negate {
++		mask ^= 1<<26 - 1
++	}
++	return mask, i + 1
++}
++
++// value is a parsed subpattern.
++type value struct {
++	raw     int32
++	weight  int  // rough number of letter positions once counts are unrolled
++	boolean bool // the outermost operator is a complement or intersection
++}
++
++const maxWeight = 1 << 20
++
++// parser turns a valid pattern into a term. Operands are reduced to small
++// automata where that pays off; the outermost operator is left as it is.
++type parser struct {
++	c *ctx
++	s string
++	i int
++}
++
++func (c *ctx) parse(s string) int32 {
++	p := parser{c: c, s: s}
++	return p.expr().raw
++}
++
++func (p *parser) peek() byte {
++	if p.i < len(p.s) {
++		return p.s[p.i]
++	}
++	return 0
++}
++
++func (p *parser) list(sep byte, operand func() value, force bool, join func([]int32) int32) value {
++	vals := []value{operand()}
++	for p.peek() == sep {
++		p.i++
++		vals = append(vals, operand())
++	}
++	return p.join(vals, force, join)
++}
++
++func (p *parser) join(vals []value, force bool, join func([]int32) int32) value {
++	if len(vals) == 1 {
++		return vals[0]
++	}
++	ids := make([]int32, len(vals))
++	weight := 0
++	for i, v := range vals {
++		v = p.c.reduce(v, force)
++		ids[i] = v.raw
++		weight = min(weight+v.weight, maxWeight)
++	}
++	return value{join(ids), weight, force}
++}
++
++func (p *parser) expr() value  { return p.list('|', p.inter, false, p.c.or) }
++func (p *parser) inter() value { return p.list('&', p.concat, true, p.c.and) }
++
++func (p *parser) concat() value {
++	var vals []value
++	for {
++		switch p.peek() {
++		case 0, '|', '&', ')':
++			if len(vals) == 0 {
++				return value{raw: eps}
++			}
++			return p.join(vals, false, func(ids []int32) int32 {
++				t := eps
++				for i := len(ids) - 1; i >= 0; i-- {
++					t = p.c.cat(ids[i], t)
++				}
++				return t
++			})
++		}
++		vals = append(vals, p.item())
++	}
++}
++
++func (p *parser) item() value {
++	if p.peek() == '!' {
++		p.i++
++		v := p.c.reduce(p.item(), true)
++		return value{p.c.not(v.raw), v.weight, true}
++	}
++	v := p.atom()
++	m, n := 0, inf
++	switch p.peek() {
++	case '*':
++	case '+':
++		m = 1
++	case '?':
++		n = 1
++	case '{':
++		p.i++
++		m = p.number()
++		n = m
++		if p.peek() == ',' {
++			p.i++
++			n = inf
++			if p.peek() != '}' {
++				n = p.number()
++			}
++		}
++	default:
++		return v
++	}
++	p.i++
++	if p.c.nodes[v.raw].kind != kRep { // rep merges directly nested counts
++		v = p.c.reduce(v, false)
++	}
++	return value{p.c.rep(v.raw, m, n), min(v.weight*max(m, n, 1), maxWeight), false}
++}
++
++func (p *parser) number() int {
++	n := 0
++	for ; p.peek() >= '0' && p.peek() <= '9'; p.i++ {
++		n = n*10 + int(p.peek()-'0')
++	}
++	return n
++}
++
++func (p *parser) atom() value {
++	switch p.peek() {
++	case '(':
++		p.i++
++		v := p.expr()
++		p.i++
++		return v
++	case '.':
++		p.i++
++		return value{p.c.char(1<<len(p.c.letters) - 1), 1, false}
++	}
++	letters, next := letterSet(p.s, p.i)
++	p.i = next
++	var mask uint32
++	for l, k := range p.c.class {
++		if letters>>l&1 == 1 {
++			mask |= 1 << k
++		}
++	}
++	return value{p.c.char(mask), 1, false}
++}
+diff --git a/regexdiff/regexdiff.go b/regexdiff/regexdiff.go
+index de654af..c20adaa 100644
+--- a/regexdiff/regexdiff.go
++++ b/regexdiff/regexdiff.go
+@@ -1,5 +1,372 @@
++// Package regexdiff finds shortest strings on which two extended regular
++// expressions (with intersection and complement) disagree.
++//
++// Patterns become hash-consed terms explored lazily through derivatives.
++// Subterms whose minimal automaton is small are replaced by that automaton.
++// The final search walks pairs of terms, pruned by equivalences (closed under
++// union) implied by other pairs, trying several strategies in turn.
+ package regexdiff
+ 
++import "slices"
++
++// Distinguish returns the shortest (then lexicographically first) string over
++// a..z matched by exactly one of the patterns a and b, and whether one exists.
+ func Distinguish(a, b string) (witness string, differ bool) {
+-	panic("not implemented")
++	if a == b {
++		return "", false
++	}
++	type strategy struct {
++		distribute, subsume bool // see ctx
++		run                 func(c *ctx, x, y int32, budget int) (string, bool, bool)
++		c                   *ctx
++		x, y                int32
++	}
++	strategies := []*strategy{
++		{run: (*ctx).search},
++		{run: (*ctx).searchLevels},
++		{run: (*ctx).searchLevels, distribute: true},
++		{run: (*ctx).search, subsume: true},
++	}
++	// Each strategy is exponentially slower than another one on some inputs,
++	// so give them growing budgets in turn. Derivatives are kept in between.
++	for budget := firstBudget; ; budget *= 3 {
++		for i, s := range strategies {
++			if s.c == nil {
++				if i == 1 {
++					s.c, s.x, s.y = strategies[0].c, strategies[0].x, strategies[0].y
++				} else {
++					s.c = newCtx(a, b)
++					s.c.distribute, s.c.subsume = s.distribute, s.subsume
++					s.x, s.y = s.c.parse(a), s.c.parse(b)
++				}
++			}
++			if w, differ, ok := s.run(s.c, s.x, s.y, budget); ok {
++				return w, differ
++			}
++		}
++	}
++}
++
++const firstBudget = 300_000 // in units of ctx.work
++
++// unionFind joins terms known to be equivalent.
++type unionFind map[int32]int32
++
++func (u unionFind) find(x int32) int32 {
++	for {
++		p, ok := u[x]
++		if !ok {
++			return x
++		}
++		if g, ok := u[p]; ok {
++			u[x] = g
++		}
++		x = p
++	}
++}
++
++// join reports whether x and y were separate.
++func (u unionFind) join(x, y int32) bool {
++	x, y = u.find(x), u.find(y)
++	if x != y {
++		u[x] = y
++	}
++	return x != y
++}
++
++// strip removes complements common to both terms.
++func (c *ctx) strip(x, y int32) (int32, int32) {
++	for c.nodes[x].kind == kNot && c.nodes[y].kind == kNot {
++		x, y = c.nodes[x].x, c.nodes[y].x
++	}
++	return x, y
++}
++
++// search walks pairs in shortlex order. A pair may be skipped when it follows
++// from earlier pairs: any string separating it then separates one of those,
++// which yields a witness that is no later in shortlex order.
++// ok is false if the budget ran out.
++func (c *ctx) search(a, b int32, budget int) (witness string, differ, ok bool) {
++	limit := c.work + budget
++	type item struct {
++		x, y   int32
++		parent int32
++		letter byte
++	}
++	var queue []item
++	uf := unionFind{}
++	cg := congruence{c: c}
++	// add enqueues the pair and reports whether the empty string separates it.
++	add := func(x, y, parent int32, letter byte) bool {
++		x, y = c.strip(x, y)
++		if x == y || !uf.join(x, y) {
++			return false
++		}
++		diff := c.nodes[x].nullable != c.nodes[y].nullable
++		if !diff && cg.implied(x, y) {
++			return false
++		}
++		queue = append(queue, item{x, y, parent, letter})
++		return diff
++	}
++	result := func() (string, bool, bool) {
++		var w []byte
++		for i := int32(len(queue) - 1); queue[i].parent >= 0; i = queue[i].parent {
++			w = append(w, queue[i].letter)
++		}
++		slices.Reverse(w)
++		return string(w), true, true
++	}
++	if add(a, b, -1, 0) {
++		return result()
++	}
++	for i := 0; i < len(queue); i++ {
++		if c.work > limit {
++			return "", false, false
++		}
++		it := queue[i]
++		dx, dy := c.deriv(it.x), c.deriv(it.y)
++		c.work += len(dx)
++		for k := range dx {
++			if add(dx[k], dy[k], int32(i), c.letters[k]) {
++				return result()
++			}
++		}
++	}
++	return "", false, true
++}
++
++// searchLevels finds the shortest length first and then lowers the letters of
++// a shortest witness from left to right.
++func (c *ctx) searchLevels(x, y int32, budget int) (witness string, differ, ok bool) {
++	limit := c.work + budget
++	w, differ, ok := c.shortest(x, y, nil, limit)
++	if !differ || !ok {
++		return "", false, ok
++	}
++	// agree[i] holds pairs without a witness of up to i letters.
++	agree := make([]*congruence, len(w))
++	for i := range agree {
++		agree[i] = &congruence{c: c}
++	}
++	for i := range w {
++		if i == 0 || w[i-1] != 0 {
++			c.flatten(x, y, w[i:])
++		}
++		dx, dy := c.deriv(x), c.deriv(y)
++		for l := range w[i] {
++			v, better, ok := c.shortest(dx[l], dy[l], agree[:len(w)-i], limit)
++			if !ok {
++				return "", false, false
++			}
++			if better {
++				w[i] = l
++				copy(w[i+1:], v)
++				c.flatten(dx[l], dy[l], w[i+1:])
++				break
++			}
++		}
++		x, y = dx[w[i]], dy[w[i]]
++	}
++	out := make([]byte, len(w))
++	for i, l := range w {
++		out[i] = c.letters[l]
++	}
++	return string(out), true, true
++}
++
++// flatten tries to turn a long prefix of the witness w for x and y into first
++// letters. This is only a shortcut on the way to the least witness.
++func (c *ctx) flatten(x, y int32, w []uint8) {
++	for n := len(w); n > 0; n /= 2 {
++		px, py := x, y
++		for i, l := range w {
++			if i < n {
++				l = 0
++			}
++			px, py = c.deriv(px)[l], c.deriv(py)[l]
++			if px == py {
++				break
++			}
++		}
++		if px != py && c.nodes[px].nullable != c.nodes[py].nullable {
++			clear(w[:n])
++			return
++		}
++	}
++}
++
++// shortest finds some shortest string, as letter classes, that separates x
++// and y. Only the length matters, so a pair may also be skipped because of
++// others on its level; starting each level with the smallest unions makes this
++// frequent. If agree is not nil, only strings shorter than len(agree) count;
++// agree[i] has pairs known to agree up to length i, and is extended on failure.
++func (c *ctx) shortest(x, y int32, agree []*congruence, limit int) (w []uint8, differ, ok bool) {
++	type item struct {
++		x, y   int32
++		size   int
++		from   *item
++		letter uint8
++	}
++	x, y = c.strip(x, y)
++	if x == y {
++		return nil, false, true
++	}
++	if c.nodes[x].nullable != c.nodes[y].nullable {
++		return nil, true, true
++	}
++	last := len(agree) - 1
++	if agree != nil && agree[last].follows(x, y) {
++		return nil, false, true
++	}
++	uf := unionFind{}
++	uf.join(x, y)
++	cg := congruence{c: c}
++	cg.implied(x, y)
++	level := []*item{{x: x, y: y}}
++	var levels [][]*item
++	for depth := 1; len(level) > 0; depth++ {
++		if agree != nil {
++			levels = append(levels, level)
++			if depth > last {
++				break
++			}
++		}
++		var next []*item
++		for _, it := range level {
++			if c.work > limit {
++				return nil, false, false
++			}
++			dx, dy := c.deriv(it.x), c.deriv(it.y)
++			c.work += len(dx)
++			for l := range dx {
++				x, y := c.strip(dx[l], dy[l])
++				if x == y || !uf.join(x, y) {
++					continue
++				}
++				n := &item{x, y, len(c.nodes[x].set) + len(c.nodes[y].set), it, uint8(l)}
++				if c.nodes[x].nullable != c.nodes[y].nullable {
++					for ; n.from != nil; n = n.from {
++						w = append(w, n.letter)
++					}
++					slices.Reverse(w)
++					return w, true, true
++				}
++				next = append(next, n)
++			}
++		}
++		slices.SortStableFunc(next, func(a, b *item) int { return a.size - b.size })
++		level = slices.DeleteFunc(next, func(it *item) bool {
++			return agree != nil && agree[last-depth].follows(it.x, it.y) || cg.implied(it.x, it.y)
++		})
++	}
++	for depth, level := range levels {
++		for _, it := range level {
++			agree[last-depth].record(it.x, it.y)
++		}
++	}
++	return nil, false, true
++}
++
++// congruence decides whether an equation between unions follows from recorded
++// equations, using a bounded number of them as rewrite rules.
++type congruence struct {
++	c            *ctx
++	rules        [][2]int32 // the latest maxRules equations
++	oldest       int        // the next to be replaced once there are that many
++	checks, hits int
++}
++
++const (
++	maxRules     = 400
++	trialChecks  = 1000
++	minHitFactor = 10
++)
++
++// implied reports whether x = y follows from the rules; if not, it is recorded.
++func (g *congruence) implied(x, y int32) bool {
++	if g.checks >= trialChecks && g.hits*minHitFactor < g.checks {
++		return false
++	}
++	g.checks++
++	if g.follows(x, y) {
++		g.hits++
++		return true
++	}
++	g.record(x, y)
++	return false
++}
++
++func (g *congruence) follows(x, y int32) bool {
++	return g.reaches(x, y) && g.reaches(y, x)
++}
++
++func (g *congruence) record(x, y int32) {
++	if len(g.rules) < maxRules {
++		g.rules = append(g.rules, [2]int32{x, y})
++		return
++	}
++	g.rules[g.oldest] = [2]int32{x, y}
++	g.oldest = (g.oldest + 1) % maxRules
++}
++
++// reaches reports whether the closure of x under the rules contains y.
++func (g *congruence) reaches(x, y int32) bool {
++	for len(g.c.stamp) < len(g.c.nodes) {
++		g.c.stamp = append(g.c.stamp, make([]int32, len(g.c.nodes))...)
++	}
++	g.c.now++
++	g.mark(x)
++	var used [maxRules]bool
++	for {
++		if g.has(y) {
++			return true
++		}
++		changed := false
++		g.c.work += len(g.rules) / 8
++		for i, r := range g.rules {
++			if used[i] {
++				continue
++			}
++			p, q := g.has(r[0]), g.has(r[1])
++			if p || q {
++				used[i] = true
++				if !p {
++					g.mark(r[0])
++					changed = true
++				}
++				if !q {
++					g.mark(r[1])
++					changed = true
++				}
++			}
++		}
++		if !changed {
++			return false
++		}
++	}
++}
++
++func (g *congruence) mark(x int32) {
++	g.c.stamp[x] = g.c.now
++	if g.c.nodes[x].kind == kOr {
++		for _, e := range g.c.nodes[x].set {
++			g.c.stamp[e] = g.c.now
++		}
++	}
++}
++
++func (g *congruence) has(x int32) bool {
++	if x == dead || g.c.stamp[x] == g.c.now {
++		return true
++	}
++	if g.c.nodes[x].kind != kOr {
++		return false
++	}
++	for _, e := range g.c.nodes[x].set {
++		if g.c.stamp[e] != g.c.now {
++			return false
++		}
++	}
++	return true
+ }
+diff --git a/regexdiff/regexdiff_test.go b/regexdiff/regexdiff_test.go
+new file mode 100644
+index 0000000..f3a0bb1
+--- /dev/null
++++ b/regexdiff/regexdiff_test.go
+@@ -0,0 +1,197 @@
++package regexdiff
++
++import (
++	"math/rand"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestExamples(t *testing.T) {
++	r := strings.Repeat
++	for _, c := range []struct {
++		a, b, w string
++		d       bool
++	}{
++		{"a*", "a+", "", true}, {"!a", ".*", "a", true}, {"(!a)*", "!a", "", false},
++		{"a|b&c", "(a|b)&c", "a", true}, {"[a-cx-z]", "[abcyz]", "x", true},
++		{"", "()", "", false}, {"!a*b", "(!(a*))b", "", false}, {"!!a", "a", "", false},
++		{"|a", "a?", "", false}, {"&a", "[^a-z]", "", false}, {"(a+){0,3}", "a*", "", false},
++		{"(a{17})*&(a{19})*", "", r("a", 323), true},
++		{"(a{2,3}){4}", "a{8,12}", "", false},
++		{"(a{100}){100}", "(a{50}){100}(a{50}){99}", r("a", 9950), true},
++		{".*a.{20}", ".*b.{20}", r("a", 21), true},
++		{".*a.{40}", "(.*a)+.{40}", "", false},
++		{".*a.{40}", "(a|[^a])*a.{40}|b*a.{40}", "", false},
++		{"!(.*a.{40})", "!((a|b|[^ab])*a.{40})", "", false},
++		{".*a.{14}", "(.*a.{14})&!(b{300})", "", false},
++		{".*a.{14}&.*b.{14}", "[^a-z]", "", false},
++		{"(a{0,30}){0,30}", "a{0,900}", "", false},
++		{"((a|b){0,30}b?){0,30}", "(a|b){0,931}", r("a", 901), true},
++		{"(!(.*a.{9}))*", ".*", "", false},
++		{"(!(.*a.{9})c){3}", "(!(.*a.{9})c){4}", "ccc", true},
++		{"(!(a{50})){50}", ".*", "", false},
++		{"(!(.*abc.*)d){5,20}", "(!(.*abc.*)d){5,21}", "", false},
++		{"!(.*a.{17})&!(.*b.{17})&(a|b)*", "(a|b){0,17}", "", false},
++		{"(.*a.{6}b){5}", "(.*a.{6}b){6}", "", true},
++		{"(a{7}|b{11}){30}", "(a{7}|b{11}){29}", "", true},
++		{"!(!(.*a.*)|!(.*b.*)|!(.*c.*)|!(.*d.*)|!(.*e.*)|!(.*f.*)|!(.*g.*)|!(.*h.*)|!(.*i.*)|!(.*j.*)|!(.*k.*)|!(.*l.*))", "[^a-z]", "abcdefghijkl", true},
++		{"((a|b)*a(a|b){12})*", "((a|b)*a(a|b){12})?", "", false},
++		{".*a.{25}&.*b.{25}", ".*a.{25}&.*b.{24}", "ab" + r("a", 24), true},
++		{"!(.*a.{30}&.*b.{30})", ".*", "", false},
++		{".*a.{30}|.*b.{30}", ".*[ab].{30}", "", false},
++		{"[ab]*b[ab]{30}", "[ab]*b[ab]{29}b", "b" + r("a", 30), true},
++		{"(.*a.{12}){3}", "(.*a.{12}){2}", r("a", 26), true},
++		{"(!(.*a.{5}b.*)c){10}", "(!(.*a.{5}b.*)c){12}", "", true},
++		{"!(.*(ab|ba).{12}(ab|ba).*)", ".*", "", true},
++		{"(a{13})*&(a{17})*&(a{11})*|b", "()|b", r("a", 2431), true},
++		{"(.{17})*&(.{19})*&.*a.{12}", "[^a-z]", r("a", 323), true},
++		{"(((a|b){0,20}c?){0,20}d?){0,20}", "[a-c]*", "d", true},
++	} {
++		t.Run("", func(t *testing.T) {
++			t.Parallel()
++			s := time.Now()
++			w, d := Distinguish(c.a, c.b)
++			e := time.Since(s)
++			t.Logf("%v %.60s vs %.60s: %d", e, c.a, c.b, len(w))
++			if e > 3*time.Second {
++				t.Errorf("slow: %s vs %s", c.a, c.b)
++			}
++			if d != c.d || c.w != "" && w != c.w {
++				t.Errorf("%q %q = %.80q %v", c.a, c.b, w, d)
++			}
++		})
++	}
++}
++
++// The reference matcher maps a subpattern to its set of matches among all
++// strings over a..c up to a fixed length, using only the grammar's definition.
++const refLen = 5
++
++var refStrings = func() []string {
++	out := []string{""}
++	for i := 0; i < len(out); i++ {
++		if len(out[i]) < refLen {
++			for _, l := range "abc" {
++				out = append(out, out[i]+string(l))
++			}
++		}
++	}
++	return out
++}()
++
++type lang map[string]bool
++
++func where(f func(string) bool) lang {
++	l := lang{}
++	for _, s := range refStrings {
++		if f(s) {
++			l[s] = true
++		}
++	}
++	return l
++}
++
++func cat(x, y lang) lang {
++	return where(func(s string) bool {
++		for i := 0; i <= len(s); i++ {
++			if x[s[:i]] && y[s[i:]] {
++				return true
++			}
++		}
++		return false
++	})
++}
++
++func gen(r *rand.Rand, d int) (string, lang) {
++	if d == 0 || r.Intn(6) == 0 {
++		p := []string{"a", "b", "c", ".", "[ab]", "[^a]", "[b-z]", "()"}[r.Intn(8)]
++		return p, where(func(s string) bool {
++			if p == "()" {
++				return s == ""
++			}
++			if len(s) != 1 {
++				return false
++			}
++			switch p {
++			case ".":
++				return true
++			case "[ab]":
++				return s != "c"
++			case "[^a]", "[b-z]":
++				return s != "a"
++			}
++			return s == p
++		})
++	}
++	p, x := gen(r, d-1)
++	switch r.Intn(6) {
++	case 0:
++		return "!(" + p + ")", where(func(s string) bool { return !x[s] })
++	case 1, 2:
++		q := r.Intn(7)
++		m := []int{0, 1, 0, 2, 2, 1, 0}[q]
++		n := []int{9, 9, 1, 2, 9, 3, 2}[q]
++		res, pow := lang{}, lang{"": true}
++		for i := 0; i <= n; i++ {
++			if i >= m {
++				for s := range pow {
++					res[s] = true
++				}
++			}
++			pow = cat(pow, x)
++		}
++		return "(" + p + ")" + []string{"*", "+", "?", "{2}", "{2,}", "{1,3}", "{0,2}"}[q], res
++	case 3:
++		q, y := gen(r, d-1)
++		return "(" + p + "|" + q + ")", where(func(s string) bool { return x[s] || y[s] })
++	case 4:
++		q, y := gen(r, d-1)
++		return "(" + p + "&" + q + ")", where(func(s string) bool { return x[s] && y[s] })
++	}
++	q, y := gen(r, d-1)
++	return "(" + p + ")(" + q + ")", cat(x, y)
++}
++
++func TestRandom(t *testing.T) {
++	for seed := range int64(6) {
++		t.Run("", func(t *testing.T) {
++			t.Parallel()
++			testRandom(t, rand.New(rand.NewSource(seed)))
++		})
++	}
++}
++
++func testRandom(t *testing.T, r *rand.Rand) {
++	for i := 0; i < 800; i++ {
++		a, x := gen(r, 1+r.Intn(5))
++		b, y := gen(r, 1+r.Intn(5))
++		if len(a) > 300 || len(b) > 300 {
++			continue
++		}
++		w, d := Distinguish("[a-c]*&("+a+")", "[a-c]*&("+b+")")
++		for mode := range 4 {
++			c := newCtx("[a-c]", a, b)
++			c.distribute, c.subsume = mode&1 == 1, mode&2 == 2
++			x, y := c.parse("[a-c]*&("+a+")"), c.parse("[a-c]*&("+b+")")
++			run := c.searchLevels
++			if r.Intn(4) == 0 {
++				run = c.search
++			}
++			v, e, ok := run(x, y, 1<<40)
++			if !ok || v != w || e != d {
++				t.Fatalf("%q %q: strategies give %q %v and %q %v", a, b, w, d, v, e)
++			}
++		}
++		want, found := "", false
++		for _, s := range refStrings {
++			if x[s] != y[s] {
++				want, found = s, true
++				break
++			}
++		}
++		if found && (!d || w != want) || !found && d && len(w) <= refLen {
++			t.Fatalf("%q %q = %q %v, want %q %v", a, b, w, d, want, found)
++		}
++	}
++}
+diff --git a/regexdiff/subsume.go b/regexdiff/subsume.go
+new file mode 100644
+index 0000000..41bb21e
+--- /dev/null
++++ b/regexdiff/subsume.go
+@@ -0,0 +1,115 @@
++package regexdiff
++
++import "slices"
++
++const maxInclusion = 2000 // state pairs visited to compare two automata
++
++// prune drops the members of a union that are part of another member.
++func (c *ctx) prune(xs []int32) []int32 {
++	c.work += len(xs) * len(xs) / 4
++	for i := 0; i < len(xs); i++ {
++		for _, y := range xs {
++			if y != xs[i] && c.leq(xs[i], y) {
++				xs = slices.Delete(xs, i, i+1)
++				i--
++				break
++			}
++		}
++	}
++	return xs
++}
++
++// leq reports whether x is recognizably part of y. False means unknown.
++func (c *ctx) leq(x, y int32) bool {
++	a, b := &c.nodes[x], &c.nodes[y]
++	switch {
++	case x == y || x == dead || y == full:
++		return true
++	case a.nullable && !b.nullable || a.lo < b.lo:
++		return false
++	case x == eps:
++		return b.nullable
++	case b.kind == kChar && a.kind == kChar:
++		return a.mask&^b.mask == 0
++	}
++	k := [2]int32{x, y}
++	if r, ok := c.below[k]; ok {
++		return r
++	}
++	c.work++
++	r := c.compare(x, y)
++	c.below[k] = r
++	return r
++}
++
++func (c *ctx) compare(x, y int32) bool {
++	a, b := c.nodes[x], c.nodes[y]
++	in := func(y int32) bool { return c.leq(x, y) }
++	if a.d != nil && b.d != nil && a.kind == kLeaf && b.kind == kLeaf {
++		return c.included(x, y)
++	}
++	if a.kind == kOr {
++		return !slices.ContainsFunc(a.set, func(x int32) bool { return !c.leq(x, y) })
++	}
++	switch b.kind {
++	case kOr:
++		if slices.ContainsFunc(b.set, in) {
++			return true
++		}
++	case kAnd:
++		return !slices.ContainsFunc(b.set, func(y int32) bool { return !in(y) })
++	case kNot:
++		if a.kind == kNot {
++			return c.leq(b.x, a.x)
++		}
++	case kCat:
++		if a.kind == kCat && c.leq(a.x, b.x) && c.leq(a.y, b.y) {
++			return true
++		}
++		if c.nodes[b.x].nullable && in(b.y) || c.nodes[b.y].nullable && in(b.x) {
++			return true
++		}
++	case kRep:
++		if a.kind == kRep && (b.n == inf || a.n != inf && a.n <= b.n) && b.m <= a.m && c.leq(a.x, b.x) {
++			return true
++		}
++		if b.m <= 1 && in(b.x) {
++			return true
++		}
++	}
++	return a.kind == kAnd && slices.ContainsFunc(a.set, func(x int32) bool { return c.leq(x, y) })
++}
++
++// included compares two automaton states exactly, unless that is costly.
++func (c *ctx) included(x, y int32) bool {
++	start := [2]int32{x, y}
++	seen := map[[2]int32]bool{start: true}
++	todo := [][2]int32{start}
++	for len(todo) > 0 {
++		p := todo[len(todo)-1]
++		todo = todo[:len(todo)-1]
++		if c.nodes[p[0]].nullable && !c.nodes[p[1]].nullable || len(seen) > maxInclusion {
++			return false
++		}
++		c.work++
++		dy := c.nodes[p[1]].d
++		for l, dx := range c.nodes[p[0]].d {
++			q := [2]int32{dx, dy[l]}
++			if q[0] == dead || q[1] == full || q[0] == q[1] || seen[q] {
++				continue
++			}
++			if r, ok := c.below[q]; ok {
++				if !r {
++					return false
++				}
++				continue
++			}
++			seen[q] = true
++			todo = append(todo, q)
++		}
++	}
++	for q := range seen {
++		c.below[q] = true
++	}
++	return true
++}
+diff --git a/regexdiff/term.go b/regexdiff/term.go
+new file mode 100644
+index 0000000..86e59e6
+--- /dev/null
++++ b/regexdiff/term.go
+@@ -0,0 +1,421 @@
++package regexdiff
++
++import (
++	"encoding/binary"
++	"slices"
++)
++
++type kind uint8
++
++const (
++	kDead kind = iota // matches nothing
++	kEps              // matches only the empty string
++	kFull             // matches everything
++	kChar             // one letter whose class is in mask
++	kCat              // x then y; x is never a kCat or kOr
++	kRep              // x repeated m to n times, n == inf for no limit
++	kNot              // complement of x
++	kOr               // union of set, sorted, never nested
++	kAnd              // intersection of set, sorted, never nested
++	kLeaf             // state of a minimal automaton; d is always filled in
++)
++
++// Fixed ids of the constant terms.
++const (
++	dead int32 = iota
++	eps
++	full
++)
++
++const inf = -1
++
++const unbounded = 1 << 30
++
++func capped(n int) int32 { return int32(min(n, unbounded)) }
++
++const maxProduct = 2000 // intersections grown by distributing one term
++
++type node struct {
++	kind     kind
++	nullable bool
++	mask     uint32
++	x, y     int32
++	m, n     int
++	set      []int32
++	lo, hi   int32   // bounds on the length of matches, hi at most unbounded
++	d        []int32 // derivative by each letter class, nil until computed
++}
++
++type key struct {
++	kind kind
++	mask uint32
++	x, y int32
++	m, n int
++}
++
++type ctx struct {
++	letters []byte    // smallest letter of each class, ascending
++	class   [26]uint8 // letter to class
++	nodes   []node
++	fixed   map[key]int32
++	sets    [2]map[string]int32 // unions, intersections
++	leaves  map[string]int32    // serialized minimal automaton to start state
++	reduced map[int32]automaton // outcome of explore by term
++	// distribute makes intersections of unions into unions of intersections.
++	distribute bool
++	// subsume drops members of a union that are recognizably part of others.
++	subsume bool
++	below   map[[2]int32]bool // memo of leq
++
++	stamp []int32 // marks of congruence, valid where equal to now
++	now   int32
++
++	work int // grows with the size of the terms built
++	buf  []byte
++}
++
++func newCtx(patterns ...string) *ctx {
++	c := &ctx{
++		fixed:   map[key]int32{},
++		sets:    [2]map[string]int32{{}, {}},
++		leaves:  map[string]int32{},
++		reduced: map[int32]automaton{},
++		below:   map[[2]int32]bool{},
++	}
++	// Refine the alphabet by every letter set in the patterns.
++	refine := func(mask uint32) {
++		ids := map[[2]uint32]uint8{}
++		for l := range c.class {
++			k := [2]uint32{uint32(c.class[l]), mask >> l & 1}
++			id, ok := ids[k]
++			if !ok {
++				id = uint8(len(ids))
++				ids[k] = id
++			}
++			c.class[l] = id
++		}
++	}
++	for _, s := range patterns {
++		for i := 0; i < len(s); {
++			switch {
++			case s[i] == '[' || s[i] >= 'a' && s[i] <= 'z':
++				var mask uint32
++				mask, i = letterSet(s, i)
++				refine(mask)
++			default:
++				i++
++			}
++		}
++	}
++	for l, k := range c.class {
++		if int(k) == len(c.letters) {
++			c.letters = append(c.letters, byte('a'+l))
++		}
++	}
++	for id, k := range []kind{kDead, kEps, kFull} {
++		d := make([]int32, len(c.letters))
++		if k == kFull {
++			for i := range d {
++				d[i] = int32(id)
++			}
++		}
++		c.nodes = append(c.nodes, node{kind: k, nullable: k != kDead, d: d})
++		if k == kFull {
++			c.nodes[id].hi = unbounded
++		}
++	}
++	return c
++}
++
++func (c *ctx) intern(n node) int32 {
++	k := key{n.kind, n.mask, n.x, n.y, n.m, n.n}
++	if id, ok := c.fixed[k]; ok {
++		return id
++	}
++	id := int32(len(c.nodes))
++	c.nodes = append(c.nodes, n)
++	c.fixed[k] = id
++	return id
++}
++
++// char takes a mask of letter classes.
++func (c *ctx) char(mask uint32) int32 {
++	if mask == 0 {
++		return dead
++	}
++	return c.intern(node{kind: kChar, mask: mask, lo: 1, hi: 1})
++}
++
++func (c *ctx) cat(x, y int32) int32 {
++	c.work++
++	switch {
++	case x == dead || y == dead:
++		return dead
++	case x == eps:
++		return y
++	case y == eps:
++		return x
++	case x == full && c.nodes[y].nullable, y == full && c.nodes[x].nullable:
++		return full
++	}
++	switch n := c.nodes[x]; n.kind {
++	case kCat:
++		return c.cat(n.x, c.cat(n.y, y))
++	case kOr:
++		parts := make([]int32, len(n.set))
++		for i, e := range n.set {
++			parts[i] = c.cat(e, y)
++		}
++		return c.or(parts)
++	}
++	a, b := &c.nodes[x], &c.nodes[y]
++	return c.intern(node{
++		kind: kCat, x: x, y: y, nullable: a.nullable && b.nullable,
++		lo: capped(int(a.lo + b.lo)), hi: capped(int(a.hi) + int(b.hi)),
++	})
++}
++
++func (c *ctx) rep(x int32, m, n int) int32 {
++	if n == 0 || x == eps {
++		return eps
++	}
++	b := c.nodes[x]
++	if b.nullable {
++		m = 0
++	}
++	if x == dead {
++		if m == 0 {
++			return eps
++		}
++		return dead
++	}
++	if x == full || n == 1 && (m == 1 || b.nullable) {
++		return x
++	}
++	if b.kind == kRep {
++		switch {
++		case b.n == inf && b.m <= 1:
++			// (y*){..} = y*; (y+){m,..} = y{m,}, plus the empty string if m is 0.
++			return c.rep(b.x, m, inf)
++		case n == inf && b.m <= 1:
++			return c.rep(b.x, m*b.m, inf)
++		case b.m == 0 && n != inf && b.n != inf:
++			return c.rep(b.x, 0, b.n*n)
++		case b.m == b.n && m == n:
++			return c.rep(b.x, m*b.m, n*b.n)
++		}
++	}
++	if m == 0 && n == inf && b.kind == kChar && b.mask == 1<<len(c.letters)-1 {
++		return full
++	}
++	hi := int32(unbounded)
++	if n != inf {
++		hi = capped(n * int(b.hi))
++	}
++	return c.intern(node{kind: kRep, x: x, m: m, n: n, nullable: m == 0, lo: capped(m * int(b.lo)), hi: hi})
++}
++
++func (c *ctx) not(x int32) int32 {
++	switch n := c.nodes[x]; {
++	case x == dead:
++		return full
++	case x == full:
++		return dead
++	case n.kind == kNot:
++		return n.x
++	default:
++		return c.intern(node{kind: kNot, x: x, nullable: !n.nullable, hi: unbounded})
++	}
++}
++
++func (c *ctx) or(xs []int32) int32  { return c.combine(kOr, dead, full, xs) }
++func (c *ctx) and(xs []int32) int32 { return c.combine(kAnd, full, dead, xs) }
++
++// combine builds a union or intersection; unit is its neutral element and
++// zero its absorbing one.
++func (c *ctx) combine(k kind, unit, zero int32, xs []int32) int32 {
++	flat := make([]int32, 0, len(xs))
++	for _, x := range xs {
++		switch {
++		case x == zero:
++			return zero
++		case x == unit:
++		case c.nodes[x].kind == k:
++			flat = append(flat, c.nodes[x].set...)
++		default:
++			flat = append(flat, x)
++		}
++	}
++	c.work += len(flat)
++	slices.Sort(flat)
++	flat = slices.Compact(flat)
++	if k == kOr {
++		// Merge single letters into one class set.
++		var mask uint32
++		chars := 0
++		for _, x := range flat {
++			if c.nodes[x].kind == kChar {
++				mask |= c.nodes[x].mask
++				chars++
++			}
++		}
++		if chars > 1 {
++			flat = slices.DeleteFunc(flat, func(x int32) bool { return c.nodes[x].kind == kChar })
++			flat = append(flat, c.char(mask))
++			slices.Sort(flat)
++		}
++	}
++	if k == kAnd || c.distribute {
++		// Join complements by De Morgan's laws.
++		var inner []int32
++		for _, x := range flat {
++			if c.nodes[x].kind == kNot {
++				inner = append(inner, c.nodes[x].x)
++			}
++		}
++		if len(inner) > 1 {
++			flat = slices.DeleteFunc(flat, func(x int32) bool { return c.nodes[x].kind == kNot })
++			return c.combine(k, unit, zero, append(flat, c.not(c.combine(kOr+kAnd-k, zero, unit, inner))))
++		}
++	}
++	if k == kOr && c.subsume {
++		flat = c.prune(flat)
++	}
++	if k == kAnd && c.distribute && len(flat) > 1 {
++		if t, ok := c.product(flat); ok {
++			return t
++		}
++	}
++	switch len(flat) {
++	case 0:
++		return unit
++	case 1:
++		return flat[0]
++	}
++	nullable := k == kAnd
++	lo, hi := c.nodes[flat[0]].lo, c.nodes[flat[0]].hi
++	c.buf = c.buf[:0]
++	for _, x := range flat {
++		n := &c.nodes[x]
++		if n.kind == kNot {
++			if _, ok := slices.BinarySearch(flat, n.x); ok {
++				return zero
++			}
++		}
++		if k == kOr {
++			nullable = nullable || n.nullable
++			lo, hi = min(lo, n.lo), max(hi, n.hi)
++		} else {
++			nullable = nullable && n.nullable
++			lo, hi = max(lo, n.lo), min(hi, n.hi)
++		}
++		c.buf = binary.LittleEndian.AppendUint32(c.buf, uint32(x))
++	}
++	if lo > hi {
++		return dead
++	}
++	table := c.sets[k-kOr]
++	if id, ok := table[string(c.buf)]; ok {
++		return id
++	}
++	id := int32(len(c.nodes))
++	c.nodes = append(c.nodes, node{kind: k, nullable: nullable, set: flat, lo: lo, hi: hi})
++	table[string(c.buf)] = id
++	return id
++}
++
++// product distributes an intersection over the unions among its operands. It
++// declines if there are none or the result would be large.
++func (c *ctx) product(xs []int32) (int32, bool) {
++	size := 1
++	for _, x := range xs {
++		size *= max(len(c.nodes[x].set), 1)
++		if c.nodes[x].kind == kAnd || size > maxProduct {
++			return 0, false
++		}
++	}
++	if size == 1 {
++		return 0, false
++	}
++	picks := [][]int32{nil}
++	for _, x := range xs {
++		choices := c.nodes[x].set
++		if len(choices) == 0 {
++			choices = []int32{x}
++		}
++		var next [][]int32
++		for _, p := range picks {
++			for _, y := range choices {
++				next = append(next, append(p[:len(p):len(p)], y))
++			}
++		}
++		picks = next
++	}
++	parts := make([]int32, len(picks))
++	for i, p := range picks {
++		parts[i] = c.and(p)
++	}
++	return c.or(parts), true
++}
++
++// deriv returns, for each letter class, the term matching what may follow
++// such a letter in a string matched by t.
++func (c *ctx) deriv(t int32) []int32 {
++	n := c.nodes[t]
++	if n.d != nil {
++		return n.d
++	}
++	out := make([]int32, len(c.letters))
++	switch n.kind {
++	case kChar:
++		for i := range out {
++			if n.mask>>i&1 == 1 {
++				out[i] = eps
++			}
++		}
++	case kCat:
++		dx := c.deriv(n.x)
++		var dy []int32
++		if c.nodes[n.x].nullable {
++			dy = c.deriv(n.y)
++		}
++		for i := range out {
++			out[i] = c.cat(dx[i], n.y)
++			if dy != nil {
++				out[i] = c.or([]int32{out[i], dy[i]})
++			}
++		}
++	case kRep:
++		// When x is nullable the first non-empty copy can be taken first.
++		m, k := max(n.m-1, 0), n.n
++		if k != inf {
++			k--
++		}
++		rest := c.rep(n.x, m, k)
++		for i, x := range c.deriv(n.x) {
++			out[i] = c.cat(x, rest)
++		}
++	case kNot:
++		for i, x := range c.deriv(n.x) {
++			out[i] = c.not(x)
++		}
++	case kOr, kAnd:
++		ds := make([][]int32, len(n.set))
++		for j, x := range n.set {
++			ds[j] = c.deriv(x)
++		}
++		parts := make([]int32, len(n.set))
++		for i := range out {
++			for j := range ds {
++				parts[j] = ds[j][i]
++			}
++			if n.kind == kOr {
++				out[i] = c.or(parts)
++			} else {
++				out[i] = c.and(parts)
++			}
++		}
++	}
++	c.nodes[t].d = out
++	return out
++}

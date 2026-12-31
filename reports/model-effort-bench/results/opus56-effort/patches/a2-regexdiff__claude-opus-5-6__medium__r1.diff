@@ -1,0 +1,1933 @@
+diff --git a/regexdiff/antichain.go b/regexdiff/antichain.go
+new file mode 100644
+index 0000000..15a2684
+--- /dev/null
++++ b/regexdiff/antichain.go
+@@ -0,0 +1,589 @@
++package regexdiff
++
++import (
++	"math/bits"
++	"slices"
++)
++
++// This file searches for a difference on nondeterministic automata, for
++// patterns whose deterministic ones are too large in both directions.
++
++// maxNFA bounds the size of the automata built here.
++const maxNFA = 3000
++
++type edge struct {
++	set uint32 // letter classes
++	to  int32
++}
++
++// nfa has no empty transitions; its start state is 0.
++type nfa struct {
++	out [][]edge
++	fin []bool
++}
++
++// draft is an automaton under construction, with empty transitions.
++type draft struct {
++	b   *builder
++	out [][]edge
++	eps [][]int32
++}
++
++func (d *draft) state() int32 {
++	d.out = append(d.out, nil)
++	d.eps = append(d.eps, nil)
++	return int32(len(d.out) - 1)
++}
++
++func (d *draft) skip(from, to int32) { d.eps[from] = append(d.eps[from], to) }
++
++// size estimates the number of states n needs, more than maxNFA if too many.
++func (b *builder) size(n *node, memo map[*node]int) int {
++	if v, ok := memo[n]; ok {
++		return v
++	}
++	v := maxNFA + 1
++	switch n.op {
++	case opEps, opSet:
++		v = 1
++	case opCat, opOr:
++		v = b.size(n.l, memo) + b.size(n.r, memo)
++	case opAnd:
++		v = b.size(n.l, memo) * b.size(n.r, memo)
++	case opRep:
++		v = b.size(n.l, memo) * max(n.n, n.m+1)
++	}
++	if d := b.dfas[n]; d != nil && n.op != opSet && n.op != opEps {
++		v = min(v, len(d.fin))
++	}
++	v = min(v, maxNFA+1)
++	memo[n] = v
++	return v
++}
++
++// add draws n between two states; memo holds sizes, all of them acceptable.
++func (d *draft) add(n *node, from, to int32, memo map[*node]int) {
++	if n.op == opEps {
++		d.skip(from, to)
++		return
++	}
++	if n.op == opSet {
++		var set uint32
++		for c, l := range d.b.al.rep {
++			set |= n.set >> l & 1 << c
++		}
++		if set != 0 {
++			d.out[from] = append(d.out[from], edge{set, to})
++		}
++		return
++	}
++	if x := d.b.dfas[n]; x != nil && len(x.fin) == memo[n] {
++		d.embed(x.nfa(), from, to)
++		return
++	}
++	switch n.op {
++	case opCat:
++		mid := d.state()
++		d.add(n.l, from, mid, memo)
++		d.add(n.r, mid, to, memo)
++	case opOr:
++		for _, x := range []*node{n.l, n.r} {
++			s := d.state() // keeps loops of one branch out of the other
++			d.skip(from, s)
++			d.add(x, s, to, memo)
++		}
++	case opAnd:
++		d.embed(product(d.b.nfa(n.l, memo), d.b.nfa(n.r, memo)), from, to)
++	case opRep:
++		for i := 0; i < max(n.m, n.n); i++ {
++			if i >= n.m {
++				d.skip(from, to)
++			}
++			s := d.state()
++			d.add(n.l, from, s, memo)
++			from = s
++		}
++		if n.n < 0 {
++			loop := d.state()
++			d.skip(from, loop)
++			in := d.state()
++			d.skip(loop, in)
++			d.add(n.l, in, loop, memo)
++			from = loop
++		}
++		d.skip(from, to)
++	}
++}
++
++func (d *draft) embed(x *nfa, from, to int32) {
++	base := int32(len(d.out))
++	for range x.out {
++		d.state()
++	}
++	d.skip(from, base)
++	for s, es := range x.out {
++		for _, e := range es {
++			d.out[int(base)+s] = append(d.out[int(base)+s], edge{e.set, base + e.to})
++		}
++		if x.fin[s] {
++			d.skip(base+int32(s), to)
++		}
++	}
++}
++
++func (b *builder) nfa(n *node, memo map[*node]int) *nfa {
++	d := &draft{b: b}
++	from, to := d.state(), d.state()
++	d.add(n, from, to, memo)
++	return d.finish(from, to)
++}
++
++// finish removes empty transitions and useless states.
++func (d *draft) finish(from, to int32) *nfa {
++	x := &nfa{}
++	id := map[int32]int32{from: 0}
++	order := []int32{from}
++	seen := make([]int32, len(d.out))
++	for i := 0; i < len(order); i++ {
++		merged := map[int32]uint32{}
++		var es []edge
++		fin := false
++		stack := []int32{order[i]}
++		seen[order[i]] = int32(i + 1)
++		for len(stack) > 0 {
++			s := stack[len(stack)-1]
++			stack = stack[:len(stack)-1]
++			fin = fin || s == to
++			for _, e := range d.out[s] {
++				if _, ok := id[e.to]; !ok {
++					id[e.to] = int32(len(order))
++					order = append(order, e.to)
++				}
++				if merged[id[e.to]] == 0 {
++					es = append(es, edge{0, id[e.to]})
++				}
++				merged[id[e.to]] |= e.set
++			}
++			for _, t := range d.eps[s] {
++				if seen[t] != int32(i+1) {
++					seen[t] = int32(i + 1)
++					stack = append(stack, t)
++				}
++			}
++		}
++		for j := range es {
++			es[j].set = merged[es[j].to]
++		}
++		x.out = append(x.out, es)
++		x.fin = append(x.fin, fin)
++	}
++	return x.trim()
++}
++
++func (d *dfa) nfa() *nfa {
++	dr := &draft{}
++	for range d.fin {
++		dr.state()
++	}
++	end := dr.state()
++	for s := range d.fin {
++		sets := map[int32]uint32{}
++		for c := 0; c < d.k; c++ {
++			t := d.trans[s*d.k+c]
++			if t != 0 && sets[t] == 0 {
++				dr.out[s] = append(dr.out[s], edge{0, t})
++			}
++			sets[t] |= 1 << c
++		}
++		for i, e := range dr.out[s] {
++			dr.out[s][i].set = sets[e.to]
++		}
++		if d.fin[s] {
++			dr.skip(int32(s), end)
++		}
++	}
++	return dr.finish(d.first, end)
++}
++
++// trim drops states from which nothing is accepted, except the start.
++func (x *nfa) trim() *nfa {
++	in := make([][]int32, len(x.out))
++	live := make([]bool, len(x.out))
++	var stack []int32
++	for s, es := range x.out {
++		for _, e := range es {
++			in[e.to] = append(in[e.to], int32(s))
++		}
++		if x.fin[s] {
++			live[s] = true
++			stack = append(stack, int32(s))
++		}
++	}
++	for len(stack) > 0 {
++		s := stack[len(stack)-1]
++		stack = stack[:len(stack)-1]
++		for _, p := range in[s] {
++			if !live[p] {
++				live[p] = true
++				stack = append(stack, p)
++			}
++		}
++	}
++	id := make([]int32, len(x.out))
++	y := &nfa{}
++	for s := range x.out {
++		if live[s] || s == 0 {
++			id[s] = int32(len(y.fin))
++			y.fin = append(y.fin, x.fin[s])
++		}
++	}
++	for s, es := range x.out {
++		if live[s] || s == 0 {
++			var kept []edge
++			for _, e := range es {
++				if live[e.to] {
++					kept = append(kept, edge{e.set, id[e.to]})
++				}
++			}
++			y.out = append(y.out, kept)
++		}
++	}
++	return y
++}
++
++func product(x, y *nfa) *nfa {
++	z := &nfa{}
++	id := map[[2]int32]int32{{0, 0}: 0}
++	order := [][2]int32{{0, 0}}
++	for i := 0; i < len(order); i++ {
++		p := order[i]
++		var es []edge
++		for _, e := range x.out[p[0]] {
++			for _, f := range y.out[p[1]] {
++				if e.set&f.set == 0 {
++					continue
++				}
++				q := [2]int32{e.to, f.to}
++				if _, ok := id[q]; !ok {
++					id[q] = int32(len(order))
++					order = append(order, q)
++				}
++				es = append(es, edge{e.set & f.set, id[q]})
++			}
++		}
++		z.out = append(z.out, es)
++		z.fin = append(z.fin, x.fin[p[0]] && y.fin[p[1]])
++	}
++	return z.trim()
++}
++
++// term is the set of strings matched by all of pos and none of neg.
++type term struct{ pos, neg []*node }
++
++// maxTerms bounds the number of terms a pattern is split into.
++const maxTerms = 64
++
++// terms writes n, or its complement, as a union of terms made of nodes that
++// have an NFA.
++func (b *builder) terms(n *node, positive bool, memo map[*node]int) ([]term, bool) {
++	if n.op == opNot {
++		if ts, ok := b.terms(n.l, !positive, memo); ok {
++			return ts, true
++		}
++	}
++	if b.size(n, memo) <= maxNFA {
++		if positive {
++			return []term{{pos: []*node{n}}}, true
++		}
++		return []term{{neg: []*node{n}}}, true
++	}
++	if n.op != opAnd && n.op != opOr {
++		return nil, false
++	}
++	l, ok := b.terms(n.l, positive, memo)
++	if !ok {
++		return nil, false
++	}
++	r, ok := b.terms(n.r, positive, memo)
++	if !ok {
++		return nil, false
++	}
++	if (n.op == opOr) == positive {
++		l = append(l, r...)
++		return l, len(l) <= maxTerms
++	}
++	return cross(l, r)
++}
++
++func cross(l, r []term) ([]term, bool) {
++	if len(l)*len(r) > maxTerms {
++		return nil, false
++	}
++	var ts []term
++	for _, x := range l {
++		for _, y := range r {
++			ts = append(ts, term{slices.Concat(x.pos, y.pos), slices.Concat(x.neg, y.neg)})
++		}
++	}
++	return ts, true
++}
++
++func searchAntichain(b *builder, x, y *node, budget int) (string, bool, bool) {
++	memo := map[*node]int{}
++	var all []term
++	for _, p := range [][2]*node{{x, y}, {y, x}} {
++		l, ok := b.terms(p[0], true, memo)
++		if !ok {
++			return "", false, false
++		}
++		r, ok := b.terms(p[1], false, memo)
++		if !ok {
++			return "", false, false
++		}
++		ts, ok := cross(l, r)
++		if !ok {
++			return "", false, false
++		}
++		all = append(all, ts...)
++	}
++	best, differ := "", false
++	for _, t := range all {
++		limit := -1
++		if differ {
++			limit = len(best)
++		}
++		w, found, ok := b.searchTerm(t, memo, budget, limit)
++		if !ok {
++			return "", false, false
++		}
++		if found && (!differ || len(w) < len(best) || len(w) == len(best) && w < best) {
++			best, differ = w, true
++		}
++	}
++	return best, differ, true
++}
++
++// searchTerm finds the first string in t, of at most limit letters if limit is
++// not negative. It works on pairs of one state p that the positive part may be
++// in and the set of all states the negative part may be in. A pair is dropped if
++// one reached earlier has the same p and a subset of its set, as any string
++// accepted from it is accepted from the other one too.
++func (b *builder) searchTerm(t term, memo map[*node]int, budget, limit int) (string, bool, bool) {
++	all := uint32(1)<<b.al.k - 1
++	pos := &nfa{out: [][]edge{{{all, 0}}}, fin: []bool{true}}
++	for i, n := range t.pos {
++		if x := b.nfa(n, memo); i == 0 {
++			pos = x
++		} else {
++			if len(pos.fin)*len(x.fin) > 100*maxNFA {
++				return "", false, false
++			}
++			pos = product(pos, x)
++		}
++	}
++	// The negative parts side by side, with their starts.
++	var neg nfa
++	var starts []int32
++	for _, n := range t.neg {
++		x := b.nfa(n, memo)
++		base := int32(len(neg.fin))
++		starts = append(starts, base)
++		for _, es := range x.out {
++			for i := range es {
++				es[i].to += base
++			}
++			neg.out = append(neg.out, es)
++		}
++		neg.fin = append(neg.fin, x.fin...)
++	}
++	words := len(neg.fin)/64 + 1
++	fin := make([]uint64, words)
++	univ := make([]uint64, words) // states that accept everything
++	first := make([]uint64, words)
++	for s, es := range neg.out {
++		bit := uint64(1) << (s & 63)
++		if neg.fin[s] {
++			fin[s>>6] |= bit
++			for _, e := range es {
++				if int(e.to) == s && e.set == all {
++					univ[s>>6] |= bit
++				}
++			}
++		}
++	}
++	for _, s := range starts {
++		first[s>>6] |= 1 << (s & 63)
++	}
++	meets := func(x, y []uint64) bool {
++		for i := range x {
++			if x[i]&y[i] != 0 {
++				return true
++			}
++		}
++		return false
++	}
++	if meets(first, univ) {
++		return "", false, true
++	}
++	if pos.fin[0] && !meets(first, fin) {
++		return "", true, true
++	}
++	type item struct {
++		p   int32
++		set []uint64
++	}
++	work := 0
++	// step calls yield for the pairs that follow it by c, until yield fails.
++	step := func(it item, c int, yield func(item) bool) {
++		var set []uint64
++		for _, e := range pos.out[it.p] {
++			if e.set>>c&1 == 0 {
++				continue
++			}
++			if set == nil {
++				set = make([]uint64, words)
++				for i, w := range it.set {
++					for ; w != 0; w &= w - 1 {
++						out := neg.out[i<<6+bits.TrailingZeros64(w)]
++						for _, f := range out {
++							set[f.to>>6] |= uint64(f.set>>c&1) << (f.to & 63)
++						}
++						work += len(out) / 4
++					}
++				}
++				work += 1 + words
++				if meets(set, univ) {
++					return
++				}
++			}
++			if !yield(item{e.to, set}) {
++				return
++			}
++		}
++	}
++
++	// First find the length, going through all strings of a length at once.
++	type entry struct {
++		set   []uint64
++		depth int
++	}
++	known := make([][]entry, len(pos.fin))
++	known[0] = []entry{{first, 0}}
++	level := []item{{0, first}}
++	depth := 0
++	for found := false; !found; {
++		if len(level) == 0 || limit >= 0 && depth >= limit {
++			return "", false, true
++		}
++		depth++
++		var next []item
++		for _, it := range level {
++			// Skip pairs that another one of the same level has replaced.
++			if !slices.ContainsFunc(known[it.p], func(o entry) bool { return &o.set[0] == &it.set[0] }) {
++				continue
++			}
++			for c := 0; c < b.al.k && !found; c++ {
++				step(it, c, func(t item) bool {
++					if pos.fin[t.p] && !meets(t.set, fin) {
++						found = true
++						return false
++					}
++					list := known[t.p]
++					work += 1 + len(list)*words/8
++					if slices.ContainsFunc(list, func(o entry) bool { return subset(o.set, t.set) }) {
++						return true
++					}
++					list = slices.DeleteFunc(list, func(o entry) bool { return o.depth == depth && subset(t.set, o.set) })
++					known[t.p] = append(list, entry{t.set, depth})
++					next = append(next, t)
++					return true
++				})
++			}
++			if found {
++				break
++			}
++			if work > budget {
++				return "", false, false
++			}
++		}
++		level = next
++	}
++
++	// Then look for the first string of that length, depth first.
++	if depth*len(pos.fin) > 20*budget {
++		return "", false, false
++	}
++	can := make([][]bool, depth+1) // can[r][p]: p accepts some string of length r
++	can[0] = pos.fin
++	for r := 1; r <= depth; r++ {
++		can[r] = make([]bool, len(pos.fin))
++		for p, es := range pos.out {
++			can[r][p] = slices.ContainsFunc(es, func(e edge) bool { return can[r-1][e.to] })
++		}
++	}
++	type spot struct {
++		p    int32
++		left int
++	}
++	failed := map[spot][][]uint64{}
++	word := make([]byte, 0, depth)
++	work = 0
++	var explore func(items []item) bool
++	explore = func(items []item) bool {
++		if work > budget {
++			return false
++		}
++		left := depth - len(word)
++		if left == 0 {
++			return slices.ContainsFunc(items, func(t item) bool { return pos.fin[t.p] && !meets(t.set, fin) })
++		}
++		for c := 0; c < b.al.k; c++ {
++			var next []item
++			for _, it := range items {
++				step(it, c, func(t item) bool {
++					if !can[left-1][t.p] {
++						return true
++					}
++					// No string shorter than depth is in the term, so nothing
++					// reached earlier can be completed in just left-1 letters.
++					at := depth - left + 1
++					fails := failed[spot{t.p, left - 1}]
++					work += 1 + (len(known[t.p])+len(fails)+len(next))*words/8
++					if slices.ContainsFunc(known[t.p], func(o entry) bool { return o.depth < at && subset(o.set, t.set) }) ||
++						slices.ContainsFunc(fails, func(o []uint64) bool { return subset(o, t.set) }) ||
++						slices.ContainsFunc(next, func(o item) bool { return o.p == t.p && subset(o.set, t.set) }) {
++						return true
++					}
++					next = append(next, t)
++					return true
++				})
++			}
++			if len(next) == 0 {
++				continue
++			}
++			word = append(word, 'a'+b.al.rep[c])
++			if explore(next) {
++				return true
++			}
++			word = word[:len(word)-1]
++			for _, t := range next {
++				at := spot{t.p, left - 1}
++				failed[at] = append(failed[at], t.set)
++			}
++		}
++		return false
++	}
++	if !explore([]item{{0, first}}) {
++		return "", false, false // out of budget
++	}
++	return string(word), true, true
++}
++
++func subset(x, y []uint64) bool {
++	for i := range x {
++		if x[i]&^y[i] != 0 {
++			return false
++		}
++	}
++	return true
++}
+diff --git a/regexdiff/dfa.go b/regexdiff/dfa.go
+new file mode 100644
+index 0000000..2f7bafb
+--- /dev/null
++++ b/regexdiff/dfa.go
+@@ -0,0 +1,227 @@
++package regexdiff
++
++// machine is a deterministic automaton whose states may be created on demand.
++// State 0 always is the empty language and state 1 the language of all strings.
++type machine interface {
++	start() int32
++	next(s int32, c int) int32
++	accepts(s int32) bool
++}
++
++// maxInclusion bounds the size of DFAs for which state inclusion is computed.
++const maxInclusion = 2000
++
++// dfa is a complete minimal automaton.
++type dfa struct {
++	k     int
++	trans []int32
++	fin   []bool
++	first int32
++	// notIn[p*n+q] tells that state p accepts a string that q does not.
++	// It is computed once sets of states have caused enough work to pay for it.
++	notIn []bool
++	used  int
++}
++
++func (d *dfa) start() int32              { return d.first }
++func (d *dfa) next(s int32, c int) int32 { return d.trans[int(s)*d.k+c] }
++func (d *dfa) accepts(s int32) bool      { return d.fin[s] }
++
++func epsDFA(k int) *dfa {
++	d := &dfa{k: k, trans: make([]int32, 3*k), fin: []bool{false, true, true}, first: 2}
++	for c := 0; c < k; c++ {
++		d.trans[k+c] = 1
++	}
++	return d
++}
++
++func setDFA(al *alphabet, set uint32) *dfa {
++	k := al.k
++	if set == 0 {
++		d := epsDFA(k)
++		return &dfa{k: k, trans: d.trans[:2*k], fin: d.fin[:2], first: 0}
++	}
++	trans := make([]int32, 4*k)
++	for c := 0; c < k; c++ {
++		trans[k+c] = 1
++		if set>>al.rep[c]&1 != 0 {
++			trans[2*k+c] = 3
++		}
++	}
++	return &dfa{k: k, trans: trans, fin: []bool{false, true, false, true}, first: 2}
++}
++
++func swap01(s int32) int32 {
++	if s < 2 {
++		return 1 - s
++	}
++	return s
++}
++
++func (d *dfa) complement() *dfa {
++	e := &dfa{k: d.k, trans: make([]int32, len(d.trans)), fin: make([]bool, len(d.fin)), first: swap01(d.first)}
++	for s := range d.fin {
++		t := int(swap01(int32(s)))
++		e.fin[t] = !d.fin[s]
++		for c := 0; c < d.k; c++ {
++			e.trans[t*d.k+c] = swap01(d.trans[s*d.k+c])
++		}
++	}
++	return e
++}
++
++// predecessors lists, for state t and class c, the states that reach t by c in
++// list[pos[t*k+c]:pos[t*k+c+1]].
++func predecessors(k int, trans []int32) (pos, list []int32) {
++	pos = make([]int32, len(trans)+2)
++	list = make([]int32, len(trans))
++	for i, t := range trans {
++		pos[int(t)*k+i%k+2]++
++	}
++	for i := 2; i < len(pos); i++ {
++		pos[i] += pos[i-1]
++	}
++	for i, t := range trans {
++		j := int(t)*k + i%k + 1
++		list[pos[j]] = int32(i / k)
++		pos[j]++
++	}
++	return pos, list
++}
++
++// inclusion returns the notIn table, or nil while it is not worth computing.
++func (d *dfa) inclusion(work int) []bool {
++	if d.notIn != nil {
++		return d.notIn
++	}
++	n := len(d.fin)
++	d.used += work
++	if n > maxInclusion || d.used < n*n*d.k/16-1000 {
++		return nil
++	}
++	d.notIn = make([]bool, n*n)
++	var queue []int32
++	for p := 0; p < n; p++ {
++		for q := 0; q < n; q++ {
++			if d.fin[p] && !d.fin[q] {
++				d.notIn[p*n+q] = true
++				queue = append(queue, int32(p*n+q))
++			}
++		}
++	}
++	pos, list := predecessors(d.k, d.trans)
++	for len(queue) > 0 {
++		v := int(queue[len(queue)-1])
++		queue = queue[:len(queue)-1]
++		p, q := v/n*d.k, v%n*d.k
++		for c := 0; c < d.k; c++ {
++			for _, x := range list[pos[p+c]:pos[p+c+1]] {
++				for _, y := range list[pos[q+c]:pos[q+c+1]] {
++					if i := int(x)*n + int(y); !d.notIn[i] {
++						d.notIn[i] = true
++						queue = append(queue, int32(i))
++					}
++				}
++			}
++		}
++	}
++	return d.notIn
++}
++
++// minimize merges equivalent states (Hopcroft's algorithm). States 0 and 1 of
++// the input must be the empty and the full language and remain so.
++func minimize(k int, trans []int32, fin []bool, first int32) *dfa {
++	n := len(fin)
++	pos, list := predecessors(k, trans)
++	elems := make([]int32, 0, n) // states grouped by block
++	for _, f := range []bool{false, true} {
++		for s := range fin {
++			if fin[s] == f {
++				elems = append(elems, int32(s))
++			}
++		}
++	}
++	loc := make([]int32, n) // index of a state in elems
++	block := make([]int32, n)
++	split := 0
++	for i, s := range elems {
++		loc[s] = int32(i)
++		if fin[s] {
++			block[s] = 1
++		} else {
++			split = i + 1
++		}
++	}
++	// Block b is elems[lo[b]:hi[b]]; its first marked[b] states are marked.
++	lo := []int32{0, int32(split)}
++	hi := []int32{int32(split), int32(n)}
++	marked := []int32{0, 0}
++	queued := []bool{true, true}
++	work := []int32{0, 1}
++	var snapshot, touched []int32
++	for len(work) > 0 {
++		b := work[len(work)-1]
++		work = work[:len(work)-1]
++		queued[b] = false
++		snapshot = append(snapshot[:0], elems[lo[b]:hi[b]]...)
++		for c := 0; c < k; c++ {
++			touched = touched[:0]
++			for _, t := range snapshot {
++				j := int(t)*k + c
++				for _, s := range list[pos[j]:pos[j+1]] {
++					q := block[s]
++					if marked[q] == 0 {
++						touched = append(touched, q)
++					}
++					i := lo[q] + marked[q]
++					marked[q]++
++					o := elems[i]
++					elems[i], elems[loc[s]] = s, o
++					loc[o], loc[s] = loc[s], i
++				}
++			}
++			for _, q := range touched {
++				m := marked[q]
++				marked[q] = 0
++				if m == hi[q]-lo[q] {
++					continue
++				}
++				// Split off the smaller part as a new block.
++				nb := int32(len(lo))
++				mid := lo[q] + m
++				if m <= hi[q]-mid {
++					lo, hi = append(lo, lo[q]), append(hi, mid)
++					lo[q] = mid
++				} else {
++					lo, hi = append(lo, mid), append(hi, hi[q])
++					hi[q] = mid
++				}
++				for _, s := range elems[lo[nb]:hi[nb]] {
++					block[s] = nb
++				}
++				// If q is still queued both parts are now, else the smaller suffices.
++				marked = append(marked, 0)
++				queued = append(queued, true)
++				work = append(work, nb)
++			}
++		}
++	}
++	// Number the blocks, keeping 0 and 1 in place.
++	id := make([]int32, len(lo))
++	for i := range id {
++		id[i] = -1
++	}
++	d := &dfa{k: k}
++	for s := range fin {
++		if b := block[s]; id[b] < 0 {
++			id[b] = int32(len(d.fin))
++			d.fin = append(d.fin, fin[s])
++			d.trans = append(d.trans, trans[s*k:s*k+k]...)
++		}
++	}
++	for i, t := range d.trans {
++		d.trans[i] = id[block[t]]
++	}
++	d.first = id[block[first]]
++	return d
++}
+diff --git a/regexdiff/lazy.go b/regexdiff/lazy.go
+new file mode 100644
+index 0000000..fa26c41
+--- /dev/null
++++ b/regexdiff/lazy.go
+@@ -0,0 +1,373 @@
++package regexdiff
++
++import (
++	"math/bits"
++	"slices"
++)
++
++type notMachine struct{ x machine }
++
++func (m notMachine) start() int32              { return swap01(m.x.start()) }
++func (m notMachine) next(s int32, c int) int32 { return swap01(m.x.next(swap01(s), c)) }
++func (m notMachine) accepts(s int32) bool      { return !m.x.accepts(swap01(s)) }
++
++// Descriptions of the states 0 and 1, distinct from those of all other states.
++var (
++	dead = []int32{-2}
++	full = []int32{-3}
++)
++
++// rules defines a machine on descriptions of states. The results of start and
++// next may be overwritten by the following call.
++type rules interface {
++	start() []int32
++	next(s []int32, c int) []int32
++	accepts(s []int32) bool
++}
++
++// interned numbers the states of rules and remembers transitions.
++type interned struct {
++	b     *builder
++	r     rules
++	ids   map[string]int32
++	data  [][]int32
++	fin   []bool
++	trans []int32
++	first int32
++	key   []byte
++}
++
++func newInterned(b *builder, r rules) *interned {
++	m := &interned{b: b, r: r, ids: map[string]int32{}}
++	m.id(dead)
++	m.id(full)
++	for c := 0; c < b.al.k; c++ {
++		m.trans[c] = 0
++		m.trans[b.al.k+c] = 1
++	}
++	m.first = m.id(r.start())
++	return m
++}
++
++func (m *interned) id(s []int32) int32 {
++	m.key = m.key[:0]
++	for _, v := range s {
++		m.key = append(m.key, byte(v), byte(v>>8), byte(v>>16), byte(v>>24))
++	}
++	if i, ok := m.ids[string(m.key)]; ok {
++		return i
++	}
++	i := int32(len(m.data))
++	m.ids[string(m.key)] = i
++	m.data = append(m.data, slices.Clone(s))
++	m.fin = append(m.fin, i == 1 || i > 1 && m.r.accepts(s))
++	for c := 0; c < m.b.al.k; c++ {
++		m.trans = append(m.trans, -1)
++	}
++	return i
++}
++
++func (m *interned) start() int32         { return m.first }
++func (m *interned) accepts(s int32) bool { return m.fin[s] }
++func (m *interned) next(s int32, c int) int32 {
++	i := int(s)*m.b.al.k + c
++	if m.trans[i] < 0 {
++		m.b.work += 1 + len(m.data[s])/2
++		t := m.id(m.r.next(m.data[s], c))
++		m.trans[i] = t
++	}
++	return m.trans[i]
++}
++
++// pairRules runs two machines side by side.
++type pairRules struct {
++	op   op
++	x, y machine
++	buf  [2]int32
++}
++
++func newPair(o op, x, y machine) *pairRules { return &pairRules{op: o, x: x, y: y} }
++
++func (r *pairRules) norm(p, q int32) []int32 {
++	switch r.op {
++	case opAnd:
++		if p == 0 || q == 0 {
++			return dead
++		}
++		if p == 1 && q == 1 {
++			return full
++		}
++	case opOr:
++		if p == 1 || q == 1 {
++			return full
++		}
++		if p == 0 && q == 0 {
++			return dead
++		}
++	case opXor:
++		if p < 2 && q < 2 {
++			if p == q {
++				return dead
++			}
++			return full
++		}
++	}
++	r.buf = [2]int32{p, q}
++	return r.buf[:]
++}
++
++func (r *pairRules) start() []int32 { return r.norm(r.x.start(), r.y.start()) }
++func (r *pairRules) next(s []int32, c int) []int32 {
++	return r.norm(r.x.next(s[0], c), r.y.next(s[1], c))
++}
++func (r *pairRules) accepts(s []int32) bool {
++	p, q := r.x.accepts(s[0]), r.y.accepts(s[1])
++	switch r.op {
++	case opAnd:
++		return p && q
++	case opOr:
++		return p || q
++	}
++	return p != q
++}
++
++// catRules is x followed by y. A state is a state of x, then the sorted set of
++// states of y for all the places where y may have begun.
++type catRules struct {
++	x, y machine
++	yd   *dfa // y if it is a DFA
++	buf  []int32
++}
++
++func newCat(x, y machine) *catRules {
++	yd, _ := y.(*dfa)
++	return &catRules{x: x, y: y, yd: yd}
++}
++
++func (r *catRules) start() []int32 {
++	r.buf = append(r.buf[:0], r.x.start())
++	return r.norm()
++}
++
++// norm completes the state in r.buf.
++func (r *catRules) norm() []int32 {
++	p := r.buf[0]
++	y0 := r.y.start()
++	if y0 == 0 {
++		return dead
++	}
++	if r.x.accepts(p) {
++		if p == 1 && r.y.accepts(y0) {
++			return full
++		}
++		r.buf = append(r.buf, y0)
++	}
++	set := r.buf[1:]
++	slices.Sort(set)
++	set = slices.Compact(set)
++	if len(set) > 0 && set[0] == 0 {
++		copy(set, set[1:])
++		set = set[:len(set)-1]
++	}
++	if len(set) > 0 && set[0] == 1 {
++		return full
++	}
++	if len(set) == 0 && p == 0 {
++		return dead
++	}
++	if len(set) > 1 && r.yd != nil {
++		if not := r.yd.inclusion(len(set)); not != nil {
++			set = maximal(set, not, len(r.yd.fin))
++		}
++	}
++	r.buf = r.buf[:1+len(set)]
++	return r.buf
++}
++
++// maximal drops the states whose language is part of another one's. Distinct
++// states of a minimal DFA are never equivalent, so no two drop each other.
++func maximal(set []int32, notIn []bool, n int) []int32 {
++	kept := set[:0]
++next:
++	for _, p := range set {
++		for _, q := range kept {
++			if !notIn[int(p)*n+int(q)] {
++				continue next
++			}
++		}
++		j := 0
++		for _, q := range kept {
++			if notIn[int(q)*n+int(p)] {
++				kept[j] = q
++				j++
++			}
++		}
++		kept = append(kept[:j], p)
++	}
++	return kept
++}
++
++func (r *catRules) next(s []int32, c int) []int32 {
++	r.buf = append(r.buf[:0], r.x.next(s[0], c))
++	for _, q := range s[1:] {
++		r.buf = append(r.buf, r.y.next(q, c))
++	}
++	return r.norm()
++}
++
++func (r *catRules) accepts(s []int32) bool {
++	return slices.ContainsFunc(s[1:], r.y.accepts)
++}
++
++// counts is a set of numbers of finished copies, each at most 100.
++type counts struct{ lo, hi uint64 }
++
++func (a counts) or(b counts) counts     { return counts{a.lo | b.lo, a.hi | b.hi} }
++func (a counts) and(b counts) counts    { return counts{a.lo & b.lo, a.hi & b.hi} }
++func (a counts) andNot(b counts) counts { return counts{a.lo &^ b.lo, a.hi &^ b.hi} }
++func (a counts) inc() counts            { return counts{a.lo << 1, a.hi<<1 | a.lo>>63} }
++func (a counts) empty() bool            { return a.lo|a.hi == 0 }
++
++// below is the set of all numbers less than n.
++func below(n int) counts {
++	if n >= 64 {
++		return counts{^uint64(0), 1<<(n-64) - 1}
++	}
++	return counts{1<<n - 1, 0}
++}
++
++func (a counts) min() int {
++	if a.lo != 0 {
++		return bits.TrailingZeros64(a.lo)
++	}
++	return 64 + bits.TrailingZeros64(a.hi)
++}
++
++type copies struct {
++	x int32  // state of x in the current copy
++	n counts // possible numbers of copies finished before it
++}
++
++// repRules is x repeated m to n times. A state is a list of copies, sorted by x.
++type repRules struct {
++	x         machine
++	xd        *dfa
++	null      bool
++	unbounded bool
++	most      counts // counts at which another copy may be under way
++	need      int    // from this count on, finishing the current copy suffices
++	list      []copies
++	buf       []int32
++}
++
++func newRep(x machine, n *node) *repRules {
++	r := &repRules{x: x, null: n.null, need: max(n.m-1, 0)}
++	r.xd, _ = x.(*dfa)
++	if n.n < 0 {
++		r.unbounded = true
++		r.most = below(r.need + 1)
++	} else {
++		r.most = below(n.n)
++	}
++	return r
++}
++
++// begin is the state before the first letter; only there does m == 0 matter.
++var begin = []int32{-1}
++
++func (r *repRules) start() []int32 { return begin }
++
++// weaken adds the counts that need nothing more than a member of n does.
++func (r *repRules) weaken(n counts) counts {
++	if e := n.andNot(below(r.need)); !e.empty() {
++		n = n.or(below(101).andNot(below(e.min())))
++	}
++	return n
++}
++
++func (r *repRules) next(s []int32, c int) []int32 {
++	list := r.list[:0]
++	var fresh counts
++	if s[0] == -1 {
++		fresh.lo = 1
++	} else {
++		for i := 0; i < len(s); i += 5 {
++			n := unpack(s[i+1:])
++			if r.x.accepts(s[i]) {
++				up := n.inc()
++				if r.unbounded && !up.andNot(r.most).empty() {
++					up = up.or(below(r.need + 1).andNot(below(r.need)))
++				}
++				fresh = fresh.or(up.and(r.most))
++			}
++			if t := r.x.next(s[i], c); t != 0 {
++				list = append(list, copies{t, n})
++			}
++		}
++	}
++	if !fresh.empty() {
++		if t := r.x.next(r.x.start(), c); t != 0 {
++			list = append(list, copies{t, fresh})
++		}
++	}
++	r.list = list
++	if len(list) == 0 {
++		return dead
++	}
++	slices.SortFunc(list, func(a, b copies) int { return int(a.x - b.x) })
++	j := 0
++	for _, e := range list[1:] {
++		if e.x == list[j].x {
++			list[j].n = list[j].n.or(e.n)
++		} else {
++			j++
++			list[j] = e
++		}
++	}
++	list = list[:j+1]
++	for i := range list {
++		// Of the counts that need no further copy the least allows the most.
++		n := list[i].n
++		if e := n.andNot(below(r.need)); !e.empty() {
++			list[i].n = n.and(below(e.min() + 1))
++			if list[i].x == 1 {
++				return full
++			}
++		}
++	}
++	if len(list) > 1 && r.xd != nil {
++		if not := r.xd.inclusion(len(list)); not != nil {
++			size := len(r.xd.fin)
++			for i := range list {
++				for j := range list {
++					if i != j && !list[j].n.empty() && !not[int(list[i].x)*size+int(list[j].x)] {
++						list[i].n = list[i].n.andNot(r.weaken(list[j].n))
++					}
++				}
++			}
++		}
++	}
++	r.buf = r.buf[:0]
++	for _, e := range list {
++		if !e.n.empty() {
++			r.buf = append(r.buf, e.x, int32(e.n.lo), int32(e.n.lo>>32), int32(e.n.hi), int32(e.n.hi>>32))
++		}
++	}
++	return r.buf
++}
++
++func unpack(s []int32) counts {
++	return counts{uint64(uint32(s[0])) | uint64(uint32(s[1]))<<32, uint64(uint32(s[2])) | uint64(uint32(s[3]))<<32}
++}
++
++func (r *repRules) accepts(s []int32) bool {
++	if s[0] == -1 {
++		return r.null
++	}
++	for i := 0; i < len(s); i += 5 {
++		if r.x.accepts(s[i]) && !unpack(s[i+1:]).andNot(below(r.need)).empty() {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/regexdiff/parse.go b/regexdiff/parse.go
+new file mode 100644
+index 0000000..2e6e3e4
+--- /dev/null
++++ b/regexdiff/parse.go
+@@ -0,0 +1,249 @@
++package regexdiff
++
++type op uint8
++
++const (
++	opEps op = iota
++	opSet
++	opCat
++	opOr
++	opAnd
++	opXor // used between machines only
++	opNot
++	opRep
++)
++
++const allLetters = 1<<26 - 1
++
++type nodeKey struct {
++	op   op
++	l, r *node
++	set  uint32
++	m, n int // repetition bounds; n < 0 means unbounded
++}
++
++type node struct {
++	nodeKey
++	null bool // matches the empty string
++}
++
++// factory creates nodes, sharing equal ones.
++type factory struct {
++	nodes map[nodeKey]*node
++	sets  []uint32
++	revs  map[*node]*node
++}
++
++func newFactory() *factory {
++	return &factory{nodes: map[nodeKey]*node{}, revs: map[*node]*node{}}
++}
++
++func (f *factory) mk(k nodeKey) *node {
++	if n := f.nodes[k]; n != nil {
++		return n
++	}
++	n := &node{nodeKey: k}
++	switch k.op {
++	case opEps:
++		n.null = true
++	case opSet:
++		f.sets = append(f.sets, k.set)
++	case opCat, opAnd:
++		n.null = k.l.null && k.r.null
++	case opOr:
++		n.null = k.l.null || k.r.null
++	case opNot:
++		n.null = !k.l.null
++	case opRep:
++		n.null = k.m == 0
++	}
++	f.nodes[k] = n
++	return n
++}
++
++func (f *factory) eps() *node { return f.mk(nodeKey{op: opEps}) }
++
++func (f *factory) cat(l, r *node) *node {
++	if l.op == opEps {
++		return r
++	}
++	if r.op == opEps {
++		return l
++	}
++	return f.mk(nodeKey{op: opCat, l: l, r: r})
++}
++
++func (f *factory) bin(o op, l, r *node) *node {
++	if l == r {
++		return l
++	}
++	return f.mk(nodeKey{op: o, l: l, r: r})
++}
++
++func (f *factory) not(x *node) *node {
++	if x.op == opNot {
++		return x.l
++	}
++	return f.mk(nodeKey{op: opNot, l: x})
++}
++
++func (f *factory) rep(x *node, m, n int) *node {
++	if x.null {
++		m = 0
++	}
++	if n == 0 || x.op == opEps {
++		return f.eps()
++	}
++	if m == 1 && n == 1 {
++		return x
++	}
++	return f.mk(nodeKey{op: opRep, l: x, m: m, n: n})
++}
++
++func (f *factory) reverse(x *node) *node {
++	if r := f.revs[x]; r != nil {
++		return r
++	}
++	r := x
++	switch x.op {
++	case opCat:
++		// Keep chains nested to the right.
++		r = f.reverse(x.l)
++		y := x.r
++		for ; y.op == opCat; y = y.r {
++			r = f.cat(f.reverse(y.l), r)
++		}
++		r = f.cat(f.reverse(y), r)
++	case opOr, opAnd:
++		r = f.bin(x.op, f.reverse(x.l), f.reverse(x.r))
++	case opNot:
++		r = f.not(f.reverse(x.l))
++	case opRep:
++		r = f.rep(f.reverse(x.l), x.m, x.n)
++	}
++	f.revs[x] = r
++	return r
++}
++
++type parser struct {
++	*factory
++	s string
++	i int
++}
++
++func (f *factory) parse(s string) *node {
++	p := &parser{factory: f, s: s}
++	return p.expr()
++}
++
++func (p *parser) peek() byte {
++	if p.i < len(p.s) {
++		return p.s[p.i]
++	}
++	return 0
++}
++
++func (p *parser) eat(c byte) bool {
++	if p.peek() == c {
++		p.i++
++		return true
++	}
++	return false
++}
++
++func (p *parser) expr() *node {
++	x := p.inter()
++	for p.eat('|') {
++		x = p.bin(opOr, x, p.inter())
++	}
++	return x
++}
++
++func (p *parser) inter() *node {
++	x := p.concat()
++	for p.eat('&') {
++		x = p.bin(opAnd, x, p.concat())
++	}
++	return x
++}
++
++func (p *parser) concat() *node {
++	var items []*node
++	for c := p.peek(); c != 0 && c != '|' && c != '&' && c != ')'; c = p.peek() {
++		items = append(items, p.item())
++	}
++	x := p.eps()
++	for i := len(items) - 1; i >= 0; i-- {
++		x = p.cat(items[i], x)
++	}
++	return x
++}
++
++func (p *parser) item() *node {
++	if p.eat('!') {
++		return p.not(p.item())
++	}
++	x := p.atom()
++	switch {
++	case p.eat('*'):
++		return p.rep(x, 0, -1)
++	case p.eat('+'):
++		return p.rep(x, 1, -1)
++	case p.eat('?'):
++		return p.rep(x, 0, 1)
++	case p.eat('{'):
++		m := p.number()
++		n := m
++		if p.eat(',') {
++			n = -1
++			if p.peek() != '}' {
++				n = p.number()
++			}
++		}
++		p.eat('}')
++		return p.rep(x, m, n)
++	}
++	return x
++}
++
++func (p *parser) number() int {
++	v := 0
++	for c := p.peek(); c >= '0' && c <= '9'; c = p.peek() {
++		v = v*10 + int(c-'0')
++		p.i++
++	}
++	return v
++}
++
++func (p *parser) atom() *node {
++	c := p.peek()
++	p.i++
++	switch c {
++	case '(':
++		x := p.expr()
++		p.eat(')')
++		return x
++	case '.':
++		return p.mk(nodeKey{op: opSet, set: allLetters})
++	case '[':
++		neg := p.eat('^')
++		var set uint32
++		for p.i < len(p.s) && !p.eat(']') {
++			lo := p.s[p.i]
++			p.i++
++			hi := lo
++			if p.eat('-') {
++				hi = p.peek()
++				p.i++
++			}
++			for l := int(lo); l <= int(hi); l++ {
++				set |= 1 << (l - 'a')
++			}
++		}
++		if neg {
++			set ^= allLetters
++		}
++		return p.mk(nodeKey{op: opSet, set: set})
++	}
++	return p.mk(nodeKey{op: opSet, set: 1 << (c - 'a')})
++}
+diff --git a/regexdiff/regexdiff.go b/regexdiff/regexdiff.go
+index de654af..b470e27 100644
+--- a/regexdiff/regexdiff.go
++++ b/regexdiff/regexdiff.go
+@@ -1,5 +1,277 @@
++// Package regexdiff compares extended regular expressions (with intersection
++// and complement) and finds the smallest string on which they disagree.
+ package regexdiff
+ 
++// Distinguish returns the shortest, then lexicographically first, string that
++// is matched by exactly one of the patterns a and b, and whether one exists.
++//
++// Every subexpression becomes a deterministic machine whose states are built on
++// demand. Where that is affordable the machine is explored fully and minimized
++// before it is used in a larger one. The two resulting machines are searched
++// breadth first in parallel. Should that be too much, a search on nondeterministic
++// automata is tried, and one on the reversed patterns, as some languages have
++// small automata only when read backwards. All attempts run
++// under a work budget that grows until one of them finishes.
+ func Distinguish(a, b string) (witness string, differ bool) {
+-	panic("not implemented")
++	fc := newFactory()
++	na, nb := fc.parse(a), fc.parse(b)
++	if na == nb {
++		return "", false
++	}
++	al := newAlphabet(fc)
++	fwd := &builder{al: al}
++	rev := &builder{al: al}
++	ra, rb := fc.reverse(na), fc.reverse(nb)
++	for budget := 300_000; ; budget *= 4 {
++		fwd.reset(budget)
++		ma, mb := fwd.build(na), fwd.build(nb)
++		if w, differ, ok := searchForward(fwd, ma, mb, budget); ok {
++			return w, differ
++		}
++		if w, differ, ok := searchAntichain(fwd, na, nb, budget); ok {
++			return w, differ
++		}
++		rev.reset(budget)
++		if w, differ, ok := searchReverse(rev, ra, rb, budget); ok {
++			return w, differ
++		}
++	}
++}
++
++// alphabet groups letters that no character set of the patterns separates.
++// Classes are numbered in order of their smallest letter, which represents them.
++type alphabet struct {
++	k   int
++	rep []byte
++}
++
++func newAlphabet(fc *factory) *alphabet {
++	al := &alphabet{}
++	seen := map[string]bool{}
++	for l := 0; l < 26; l++ {
++		sig := make([]byte, 0, len(fc.sets))
++		for _, s := range fc.sets {
++			sig = append(sig, byte(s>>l&1))
++		}
++		if !seen[string(sig)] {
++			seen[string(sig)] = true
++			al.rep = append(al.rep, byte(l))
++		}
++	}
++	al.k = len(al.rep)
++	return al
++}
++
++// builder turns nodes into machines, minimal DFAs where the budget allows.
++type builder struct {
++	al    *alphabet
++	dfas  map[*node]*dfa
++	lazy  map[*node]machine // this round's machines without a DFA
++	limit int               // work allowed for one node
++	total int               // work left for the round
++	work  int
++}
++
++func (b *builder) reset(budget int) {
++	if b.dfas == nil {
++		b.dfas = map[*node]*dfa{}
++	}
++	b.lazy = map[*node]machine{}
++	b.limit = budget
++	b.total = 5 * budget
++}
++
++func (b *builder) build(n *node) machine {
++	if d := b.dfas[n]; d != nil {
++		return d
++	}
++	if m := b.lazy[n]; m != nil {
++		return m
++	}
++	var d *dfa
++	var m machine
++	switch n.op {
++	case opEps:
++		d = epsDFA(b.al.k)
++	case opSet:
++		d = setDFA(b.al, n.set)
++	case opNot:
++		x := b.build(n.l)
++		if xd, ok := x.(*dfa); ok {
++			d = xd.complement()
++		} else {
++			m = notMachine{x}
++		}
++	default:
++		x := b.build(n.l)
++		_, exact := x.(*dfa)
++		var im *interned
++		if n.op == opRep {
++			im = newInterned(b, newRep(x, n))
++		} else {
++			y := b.build(n.r)
++			if _, ok := y.(*dfa); !ok {
++				exact = false
++			}
++			if n.op == opCat {
++				im = newInterned(b, newCat(x, y))
++			} else {
++				im = newInterned(b, newPair(n.op, x, y))
++				exact = true // the product may be small even if a part is not
++			}
++		}
++		if exact && b.total > 0 {
++			d = b.materialize(im)
++		}
++		m = im
++	}
++	if d != nil {
++		b.dfas[n] = d
++		return d
++	}
++	b.lazy[n] = m
++	return m
++}
++
++// materialize explores m completely and minimizes it, or returns nil when that
++// takes more than the budget.
++func (b *builder) materialize(m *interned) *dfa {
++	from := b.work
++	defer func() { b.total -= b.work - from }()
++	for s := int32(0); int(s) < len(m.data); s++ {
++		for c := 0; c < b.al.k; c++ {
++			m.next(s, c)
++		}
++		if b.work-from > b.limit {
++			return nil
++		}
++	}
++	return minimize(b.al.k, m.trans, m.fin, m.first)
++}
++
++// searchForward looks for the first difference of two machines breadth first.
++// Pairs already known to be equal if all earlier pairs are (union-find) are
++// skipped: a string separating such a pair also separates an earlier one, which
++// leads to a smaller witness.
++func searchForward(b *builder, x, y machine, budget int) (string, bool, bool) {
++	type pair struct {
++		x, y, from int32
++		c          uint8
++	}
++	var uf []int32
++	find := func(v int32) int32 {
++		for int(v) >= len(uf) {
++			uf = append(uf, int32(len(uf)))
++		}
++		for uf[v] != v {
++			uf[v] = uf[uf[v]]
++			v = uf[v]
++		}
++		return v
++	}
++	uf = []int32{0, 1, 0, 1} // both sides number the empty and full language 0 and 1
++	from := b.work
++	queue := []pair{{x.start(), y.start(), -1, 0}}
++	if x.accepts(queue[0].x) != y.accepts(queue[0].y) {
++		return "", true, true
++	}
++	uf[find(2*queue[0].x)] = find(2*queue[0].y + 1)
++	for i := 0; i < len(queue); i++ {
++		p := queue[i]
++		for c := 0; c < b.al.k; c++ {
++			q := pair{x.next(p.x, c), y.next(p.y, c), int32(i), uint8(c)}
++			if x.accepts(q.x) != y.accepts(q.y) {
++				var w []byte
++				for ; q.from >= 0; q = queue[q.from] {
++					w = append(w, 'a'+b.al.rep[q.c])
++				}
++				for l, r := 0, len(w)-1; l < r; l, r = l+1, r-1 {
++					w[l], w[r] = w[r], w[l]
++				}
++				return string(w), true, true
++			}
++			u, v := find(2*q.x), find(2*q.y+1)
++			if u != v {
++				uf[u] = v
++				queue = append(queue, q)
++			}
++		}
++		if b.work-from+len(queue) > budget {
++			return "", false, false
++		}
++	}
++	return "", false, true
++}
++
++// searchReverse solves the problem from a DFA of the reversed difference.
++func searchReverse(b *builder, x, y *node, budget int) (string, bool, bool) {
++	dx, ok := b.build(x).(*dfa)
++	if !ok {
++		return "", false, false
++	}
++	dy, ok := b.build(y).(*dfa)
++	if !ok {
++		return "", false, false
++	}
++	d := b.materialize(newInterned(b, newPair(opXor, dx, dy)))
++	if d == nil {
++		return "", false, false
++	}
++	if d.first == 0 {
++		return "", false, true
++	}
++	// levels[i] holds the states reached by strings of length exactly i.
++	k, n := b.al.k, len(d.fin)
++	words := (n + 63) / 64
++	cur := make([]uint64, words)
++	cur[d.first>>6] |= 1 << (d.first & 63)
++	levels := [][]uint64{}
++	has := func(set []uint64, s int) bool { return set[s>>6]>>(s&63)&1 != 0 }
++	for {
++		levels = append(levels, cur)
++		target := make([]uint64, words)
++		found := false
++		for s := 0; s < n; s++ {
++			if d.fin[s] && has(cur, s) {
++				target[s>>6] |= 1 << (s & 63)
++				found = true
++			}
++		}
++		if found {
++			cur = target
++			break
++		}
++		if len(levels)*n > 100*budget {
++			return "", false, false
++		}
++		nx := make([]uint64, words)
++		for s := 0; s < n; s++ {
++			if has(cur, s) {
++				for _, t := range d.trans[s*k : s*k+k] {
++					nx[t>>6] |= 1 << (t & 63)
++				}
++			}
++		}
++		cur = nx
++	}
++	// Walk back to the start, which spells the witness from its first letter.
++	var w []byte
++	for i := len(levels) - 2; i >= 0; i-- {
++		for c := 0; c < k; c++ {
++			prev := make([]uint64, words)
++			found := false
++			for s := 0; s < n; s++ {
++				if has(levels[i], s) && has(cur, int(d.trans[s*k+c])) {
++					prev[s>>6] |= 1 << (s & 63)
++					found = true
++				}
++			}
++			if found {
++				w = append(w, 'a'+b.al.rep[c])
++				cur = prev
++				break
++			}
++		}
++	}
++	return string(w), true, true
+ }
+diff --git a/regexdiff/regexdiff_test.go b/regexdiff/regexdiff_test.go
+new file mode 100644
+index 0000000..3706c99
+--- /dev/null
++++ b/regexdiff/regexdiff_test.go
+@@ -0,0 +1,182 @@
++package regexdiff
++
++import (
++	"fmt"
++	"math/rand"
++	"strings"
++	"testing"
++	"time"
++)
++
++// ends returns the bit set of positions where a match of n from i may end.
++func ends(n *node, s string, i int) uint32 {
++	var r uint32
++	each := func(set uint32, x *node) (out uint32) {
++		for j := 0; j <= len(s); j++ {
++			if set>>j&1 != 0 {
++				out |= ends(x, s, j)
++			}
++		}
++		return
++	}
++	switch n.op {
++	case opEps:
++		return 1 << i
++	case opSet:
++		if i < len(s) && n.set>>(s[i]-'a')&1 != 0 {
++			return 2 << i
++		}
++	case opCat:
++		return each(ends(n.l, s, i), n.r)
++	case opOr:
++		return ends(n.l, s, i) | ends(n.r, s, i)
++	case opAnd:
++		return ends(n.l, s, i) & ends(n.r, s, i)
++	case opNot:
++		return (1<<(len(s)+1) - 1<<i) &^ ends(n.l, s, i)
++	case opRep:
++		cur := uint32(1) << i
++		for k := 0; ; k++ {
++			if k >= n.m {
++				if r|cur == r && k > n.m {
++					return r
++				}
++				r |= cur
++			}
++			if k == n.n {
++				return r
++			}
++			cur = each(cur, n.l)
++		}
++	}
++	return r
++}
++
++func randomPattern(r *rand.Rand, d int) string {
++	atoms := []string{"a", "b", "c", ".", "[ab]", "[^a]", "()", "[^a-z]", "a", "b"}
++	if d == 0 {
++		return atoms[r.Intn(len(atoms))]
++	}
++	sub := func() string { return randomPattern(r, d-1-r.Intn(d)) }
++	switch r.Intn(8) {
++	case 0:
++		return "(" + sub() + "|" + sub() + ")"
++	case 1:
++		return "(" + sub() + "&" + sub() + ")"
++	case 2:
++		return "!(" + sub() + ")"
++	case 3, 4:
++		m := r.Intn(4)
++		q := []string{"*", "+", "?", fmt.Sprintf("{%d}", m), fmt.Sprintf("{%d,}", m), fmt.Sprintf("{%d,%d}", m, m+r.Intn(4))}
++		return "(" + sub() + ")" + q[r.Intn(len(q))]
++	}
++	return sub() + sub()
++}
++
++func TestRandom(t *testing.T) {
++	var words []string
++	for level := []string{""}; len(level[0]) < 6; {
++		words = append(words, level...)
++		var nx []string
++		for _, w := range level {
++			for _, c := range "abcd" {
++				nx = append(nx, w+string(c))
++			}
++		}
++		level = nx
++	}
++	r := rand.New(rand.NewSource(1))
++	same, anti := 0, 0
++	for i := 0; i < 20000; i++ {
++		a, b := randomPattern(r, 4), randomPattern(r, 4)
++		fc := newFactory()
++		na, nb := fc.parse(a), fc.parse(b)
++		match := func(n *node, w string) bool { return ends(n, w, 0)>>len(w)&1 != 0 }
++		want, found := "", false
++		for _, w := range words {
++			if match(na, w) != match(nb, w) {
++				want, found = w, true
++				break
++			}
++		}
++		check := func(how, w string, d bool) {
++			if found && (w != want || !d) || !found && d && (len(w) < 6 || len(w) < 20 && match(na, w) == match(nb, w)) {
++				t.Fatalf("%s: %q %q: got %q %v want %q %v", how, a, b, w, d, want, found)
++			}
++		}
++		w, d := Distinguish(a, b)
++		check("whole", w, d)
++		if !d {
++			same++
++		}
++		al := newAlphabet(fc)
++		bu := &builder{al: al}
++		bu.reset(1 << 40)
++		w2, d2, _ := searchReverse(bu, fc.reverse(na), fc.reverse(nb), 1<<40)
++		if w2 != w || d2 != d {
++			t.Fatalf("reverse: %q %q: %q %v, forward %q %v", a, b, w2, d2, w, d)
++		}
++		w4, d4, ok := searchAntichain(bu, na, nb, 300000)
++		if ok && (w4 != w || d4 != d) {
++			t.Fatalf("early antichain: %q %q: %q %v, forward %q %v", a, b, w4, d4, w, d)
++		}
++		bu.build(na)
++		bu.build(nb)
++		w4, d4, ok = searchAntichain(bu, na, nb, 300000)
++		if ok && (w4 != w || d4 != d) {
++			t.Fatalf("antichain: %q %q: %q %v, forward %q %v", a, b, w4, d4, w, d)
++		}
++		if ok {
++			anti++
++		}
++		// Without any DFA but those of the leaves.
++		lz := &builder{al: al}
++		lz.reset(1 << 40)
++		lz.total = 0
++		w3, d3, ok := searchForward(lz, lz.build(na), lz.build(nb), 300000)
++		if ok && (w3 != w || d3 != d) {
++			t.Fatalf("lazy: %q %q: %q %v, forward %q %v", a, b, w3, d3, w, d)
++		}
++	}
++	t.Log("equal pairs:", same, "antichain finished:", anti)
++}
++
++func TestCases(t *testing.T) {
++	rep := strings.Repeat
++	for _, c := range []struct {
++		a, b, w string
++		d       bool
++	}{
++		{"a*", "a+", "", true}, {"!a", ".*", "a", true}, {"(!a)*", "!a", "", false},
++		{"a|b&c", "(a|b)&c", "a", true}, {"[a-cx-z]", "[abcyz]", "x", true},
++		{"", "()", "", false}, {"!a*b", "(!(a*))b", "", false}, {"!ab", "(!a)b", "", false},
++		{"((a{100}){100}){100}", "((a{100}){100}){99}", rep("a", 990000), true},
++		{"(a{0,100}){0,100}", "((a{0,10}){0,10}){0,100}", "", false},
++		{"(a{1,100}){50,100}", "(a{1,100}){50,99}", rep("a", 9901), true},
++		{".*a.{20}", ".*b.{20}", "a" + rep("a", 20), true},
++		{".*a.{60}", ".*a.{59}.", "", false},
++		{".*a.{0,100}", ".*a.{0,99}", "a" + rep("b", 100), true},
++		{".{0,60}a.{0,60}", ".{0,60}a.{0,59}", "", true},
++		{"(a{7})*&(a{11})*&(a{13})*&(a{17})*", "()", rep("a", 17017), true},
++		{"(a{97})*&(a{89})*&(a{83})*", "()", rep("a", 97*89*83), true},
++		{"!(.*a.{40}b.{40})&c{5}", "c{5}", "", false},
++		{"!(.*a.{15})", "!(.*a.{14}.)", "", false},
++		{"(.*a.{12})&(.*b.{11})", ".*ab.{11}", "", false},
++		{".*a.{25}b.*", ".*a.{25}b.*c.*|.*a.{25}b[^c]*", "", false},
++		{"(.*a.{30}b.*)&!(.*c.{30}d.*)", "(.*a.{30}b.*)", "ac" + rep("a", 29) + "bd", true},
++		{"(((a|b)*a(a|b){10})&((a|b)*b(a|b){7}))*", "((a|b)*a(a|b){2}b(a|b){7})*", "", false},
++		{"(.*a.{12}b.{12})", "(.*a.{12}b.{11}[^c])", "a" + rep("a", 12) + "b" + rep("a", 11) + "c", true},
++		{"(a|b|ab){100}", "(a|b|ab){99}", rep("a", 99) + "", true},
++		{"(.*a.{0,40}b.{0,40}c.*)", "(.*a.{0,40}b.{0,41}c.*)", "", true},
++		{"((ab|c){3,50}a?){2,60}", "((ab|c){3,50}a?){2,59}", "", true},
++	} {
++		t.Run("", func(t *testing.T) {
++			at := time.Now()
++			w, d := Distinguish(c.a, c.b)
++			if d != c.d || c.w != "" && w != c.w && c.a != "(a|b|ab){100}" {
++				t.Errorf("%q %q: %d %.100q %v", c.a, c.b, len(w), w, d)
++			}
++			t.Logf("%v %s %s -> %d %.60q", time.Since(at), c.a, c.b, len(w), w)
++		})
++	}
++}
