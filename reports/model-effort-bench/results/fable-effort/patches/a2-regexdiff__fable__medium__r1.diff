@@ -1,0 +1,486 @@
+diff --git a/regexdiff/regexdiff.go b/regexdiff/regexdiff.go
+index de654af..f0467ba 100644
+--- a/regexdiff/regexdiff.go
++++ b/regexdiff/regexdiff.go
+@@ -1,5 +1,480 @@
++// Package regexdiff finds the shortest string distinguishing two patterns.
+ package regexdiff
+ 
++import (
++	"sort"
++	"strconv"
++	"strings"
++)
++
++const (
++	kEmpty = iota // matches nothing
++	kEps          // matches only ""
++	kSet          // one letter out of mask
++	kCat
++	kAlt
++	kAnd
++	kNot
++	kRep
++)
++
++const fullMask = 1<<26 - 1
++
++type node struct {
++	id       int
++	kind     int
++	mask     uint32
++	l, r     *node
++	kids     []*node
++	m, n     int // rep bounds, n == -1 means unbounded
++	nullable bool
++	d        []*node // memoised derivatives per letter class
++}
++
++type key struct {
++	kind, a, b, m, n int
++}
++
++type ctx struct {
++	byKey  map[key]*node
++	byList map[string]*node
++	nextID int
++	empty  *node
++	eps    *node
++	all    *node
++	masks  []uint32
++	reps   []byte // representative letter (0..25) per class
++}
++
++func newCtx() *ctx {
++	c := &ctx{byKey: map[key]*node{}, byList: map[string]*node{}}
++	c.empty = c.mk(&node{kind: kEmpty})
++	c.eps = c.mk(&node{kind: kEps, nullable: true})
++	c.all = c.not(c.empty)
++	return c
++}
++
++func (c *ctx) mk(n *node) *node {
++	n.id = c.nextID
++	c.nextID++
++	return n
++}
++
++func (c *ctx) set(mask uint32) *node {
++	mask &= fullMask
++	if mask == 0 {
++		return c.empty
++	}
++	k := key{kind: kSet, a: int(mask)}
++	if n, ok := c.byKey[k]; ok {
++		return n
++	}
++	n := c.mk(&node{kind: kSet, mask: mask})
++	c.byKey[k] = n
++	return n
++}
++
++func (c *ctx) not(x *node) *node {
++	if x.kind == kNot {
++		return x.l
++	}
++	k := key{kind: kNot, a: x.id}
++	if n, ok := c.byKey[k]; ok {
++		return n
++	}
++	n := c.mk(&node{kind: kNot, l: x, nullable: !x.nullable})
++	c.byKey[k] = n
++	return n
++}
++
++func (c *ctx) cat(l, r *node) *node {
++	if l.kind == kEmpty || r.kind == kEmpty {
++		return c.empty
++	}
++	if l.kind == kEps {
++		return r
++	}
++	if r.kind == kEps {
++		return l
++	}
++	if l.kind == kCat {
++		return c.cat(l.l, c.cat(l.r, r))
++	}
++	k := key{kind: kCat, a: l.id, b: r.id}
++	if n, ok := c.byKey[k]; ok {
++		return n
++	}
++	n := c.mk(&node{kind: kCat, l: l, r: r, nullable: l.nullable && r.nullable})
++	c.byKey[k] = n
++	return n
++}
++
++func (c *ctx) rep(x *node, m, n int) *node {
++	if n == 0 || x.kind == kEps {
++		return c.eps
++	}
++	if x.kind == kEmpty {
++		if m == 0 {
++			return c.eps
++		}
++		return c.empty
++	}
++	if x.nullable {
++		m = 0
++	}
++	if m == 1 && n == 1 {
++		return x
++	}
++	if x.kind == kRep && x.m == 0 && x.n == -1 {
++		return x
++	}
++	k := key{kind: kRep, a: x.id, m: m, n: n}
++	if nd, ok := c.byKey[k]; ok {
++		return nd
++	}
++	nd := c.mk(&node{kind: kRep, l: x, m: m, n: n, nullable: m == 0})
++	c.byKey[k] = nd
++	return nd
++}
++
++// list builds an Alt (kind kAlt) or And (kind kAnd) node.
++func (c *ctx) list(kind int, in []*node) *node {
++	zero, unit := c.all, c.empty // absorbing element, identity
++	if kind == kAnd {
++		zero, unit = c.empty, c.all
++	}
++	var kids []*node
++	var mask uint32
++	hasSet := false
++	if kind == kAnd {
++		mask = fullMask
++	}
++	var add func(x *node) bool
++	add = func(x *node) bool {
++		switch {
++		case x == zero:
++			return false
++		case x == unit:
++		case x.kind == kind:
++			for _, y := range x.kids {
++				if !add(y) {
++					return false
++				}
++			}
++		case x.kind == kSet:
++			hasSet = true
++			if kind == kAlt {
++				mask |= x.mask
++			} else {
++				mask &= x.mask
++			}
++		default:
++			kids = append(kids, x)
++		}
++		return true
++	}
++	for _, x := range in {
++		if !add(x) {
++			return zero
++		}
++	}
++	if hasSet {
++		s := c.set(mask)
++		if s == zero {
++			return zero
++		}
++		kids = append(kids, s) // s cannot be unit (unit is never a set)
++	}
++	sort.Slice(kids, func(i, j int) bool { return kids[i].id < kids[j].id })
++	out := kids[:0]
++	for i, x := range kids {
++		if i == 0 || x != kids[i-1] {
++			out = append(out, x)
++		}
++	}
++	kids = out
++	// x together with !x
++	for i := 0; i < len(kids); i++ {
++		if kids[i].kind == kNot {
++			t := kids[i].l
++			j := sort.Search(len(kids), func(q int) bool { return kids[q].id >= t.id })
++			if j < len(kids) && kids[j] == t {
++				return zero
++			}
++		}
++	}
++	if len(kids) == 0 {
++		return unit
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	var sb strings.Builder
++	sb.WriteByte(byte('0' + kind))
++	for _, x := range kids {
++		sb.WriteByte(',')
++		sb.WriteString(strconv.Itoa(x.id))
++	}
++	ks := sb.String()
++	if n, ok := c.byList[ks]; ok {
++		return n
++	}
++	nullable := kind == kAnd
++	for _, x := range kids {
++		if kind == kAlt {
++			nullable = nullable || x.nullable
++		} else {
++			nullable = nullable && x.nullable
++		}
++	}
++	n := c.mk(&node{kind: kind, kids: append([]*node(nil), kids...), nullable: nullable})
++	c.byList[ks] = n
++	return n
++}
++
++// deriv returns the derivative of x with respect to letter class ci.
++func (c *ctx) deriv(x *node, ci int) *node {
++	switch x.kind {
++	case kEmpty, kEps:
++		return c.empty
++	case kSet:
++		if x.mask>>c.reps[ci]&1 == 1 {
++			return c.eps
++		}
++		return c.empty
++	}
++	if x.d == nil {
++		x.d = make([]*node, len(c.reps))
++	}
++	if r := x.d[ci]; r != nil {
++		return r
++	}
++	var r *node
++	switch x.kind {
++	case kCat:
++		r = c.cat(c.deriv(x.l, ci), x.r)
++		if x.l.nullable {
++			r = c.list(kAlt, []*node{r, c.deriv(x.r, ci)})
++		}
++	case kAlt, kAnd:
++		ds := make([]*node, len(x.kids))
++		for i, k := range x.kids {
++			ds[i] = c.deriv(k, ci)
++		}
++		r = c.list(x.kind, ds)
++	case kNot:
++		r = c.not(c.deriv(x.l, ci))
++	case kRep:
++		m, n := x.m, x.n
++		if m > 0 {
++			m--
++		}
++		if n > 0 {
++			n--
++		}
++		r = c.cat(c.deriv(x.l, ci), c.rep(x.l, m, n))
++	}
++	x.d[ci] = r
++	return r
++}
++
++type parser struct {
++	c *ctx
++	s string
++	p int
++}
++
++func (p *parser) expr() *node {
++	parts := []*node{p.inter()}
++	for p.p < len(p.s) && p.s[p.p] == '|' {
++		p.p++
++		parts = append(parts, p.inter())
++	}
++	return p.c.list(kAlt, parts)
++}
++
++func (p *parser) inter() *node {
++	parts := []*node{p.concat()}
++	for p.p < len(p.s) && p.s[p.p] == '&' {
++		p.p++
++		parts = append(parts, p.concat())
++	}
++	return p.c.list(kAnd, parts)
++}
++
++func (p *parser) concat() *node {
++	var items []*node
++	for p.p < len(p.s) {
++		ch := p.s[p.p]
++		if ch == '|' || ch == '&' || ch == ')' {
++			break
++		}
++		items = append(items, p.item())
++	}
++	r := p.c.eps
++	for i := len(items) - 1; i >= 0; i-- {
++		r = p.c.cat(items[i], r)
++	}
++	return r
++}
++
++func (p *parser) num() int {
++	v := 0
++	for p.p < len(p.s) && p.s[p.p] >= '0' && p.s[p.p] <= '9' {
++		v = v*10 + int(p.s[p.p]-'0')
++		p.p++
++	}
++	return v
++}
++
++func (p *parser) item() *node {
++	if p.s[p.p] == '!' {
++		p.p++
++		return p.c.not(p.item())
++	}
++	var a *node
++	ch := p.s[p.p]
++	switch {
++	case ch == '.':
++		p.p++
++		a = p.c.set(fullMask)
++	case ch == '(':
++		p.p++
++		a = p.expr()
++		p.p++ // ')'
++	case ch == '[':
++		p.p++
++		neg := false
++		if p.s[p.p] == '^' {
++			neg = true
++			p.p++
++		}
++		var mask uint32
++		for p.s[p.p] != ']' {
++			lo := p.s[p.p]
++			hi := lo
++			p.p++
++			if p.s[p.p] == '-' {
++				hi = p.s[p.p+1]
++				p.p += 2
++			}
++			for x := lo; x <= hi; x++ {
++				mask |= 1 << (x - 'a')
++			}
++		}
++		p.p++
++		if neg {
++			mask = ^mask & fullMask
++		}
++		p.c.masks = append(p.c.masks, mask)
++		a = p.c.set(mask)
++	default:
++		p.p++
++		mask := uint32(1) << (ch - 'a')
++		p.c.masks = append(p.c.masks, mask)
++		a = p.c.set(mask)
++	}
++	if p.p < len(p.s) {
++		switch p.s[p.p] {
++		case '*':
++			p.p++
++			a = p.c.rep(a, 0, -1)
++		case '+':
++			p.p++
++			a = p.c.rep(a, 1, -1)
++		case '?':
++			p.p++
++			a = p.c.rep(a, 0, 1)
++		case '{':
++			p.p++
++			m := p.num()
++			n := m
++			if p.s[p.p] == ',' {
++				p.p++
++				if p.s[p.p] == '}' {
++					n = -1
++				} else {
++					n = p.num()
++				}
++			}
++			p.p++ // '}'
++			a = p.c.rep(a, m, n)
++		}
++	}
++	return a
++}
++
++// Distinguish returns the shortest (then lexicographically first) string
++// matched by exactly one of the two patterns.
+ func Distinguish(a, b string) (witness string, differ bool) {
+-	panic("not implemented")
++	c := newCtx()
++	na := (&parser{c: c, s: a}).expr()
++	nb := (&parser{c: c, s: b}).expr()
++	if na == nb {
++		return "", false
++	}
++	if na.nullable != nb.nullable {
++		return "", true
++	}
++
++	// Partition the alphabet into classes of indistinguishable letters.
++	var cls [26]int
++	ncls := 1
++	for _, m := range c.masks {
++		remap := map[[2]int]int{}
++		cnt := 0
++		for l := 0; l < 26; l++ {
++			k := [2]int{cls[l], int(m >> l & 1)}
++			v, ok := remap[k]
++			if !ok {
++				v = cnt
++				cnt++
++				remap[k] = v
++			}
++			cls[l] = v
++		}
++		ncls = cnt
++	}
++	seen := make([]bool, ncls)
++	for l := 0; l < 26; l++ {
++		if !seen[cls[l]] {
++			seen[cls[l]] = true
++			c.reps = append(c.reps, byte(l))
++		}
++	}
++
++	type state struct {
++		x, y   *node
++		parent int
++		ch     byte
++	}
++	queue := []state{{na, nb, -1, 0}}
++	visited := map[[2]int]bool{{na.id, nb.id}: true}
++	for i := 0; i < len(queue); i++ {
++		cur := queue[i]
++		for ci := range c.reps {
++			dx := c.deriv(cur.x, ci)
++			dy := c.deriv(cur.y, ci)
++			if dx == dy {
++				continue
++			}
++			if dx.nullable != dy.nullable {
++				buf := []byte{'a' + c.reps[ci]}
++				for j := i; queue[j].parent >= 0; j = queue[j].parent {
++					buf = append(buf, queue[j].ch)
++				}
++				for l, r := 0, len(buf)-1; l < r; l, r = l+1, r-1 {
++					buf[l], buf[r] = buf[r], buf[l]
++				}
++				return string(buf), true
++			}
++			k := [2]int{dx.id, dy.id}
++			if visited[k] {
++				continue
++			}
++			visited[k] = true
++			queue = append(queue, state{dx, dy, i, 'a' + c.reps[ci]})
++		}
++	}
++	return "", false
+ }

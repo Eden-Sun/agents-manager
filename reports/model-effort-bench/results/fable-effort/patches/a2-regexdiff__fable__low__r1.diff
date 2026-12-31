@@ -1,0 +1,579 @@
+diff --git a/regexdiff/regexdiff.go b/regexdiff/regexdiff.go
+index de654af..4f82a01 100644
+--- a/regexdiff/regexdiff.go
++++ b/regexdiff/regexdiff.go
+@@ -1,5 +1,573 @@
++// Package regexdiff finds the shortest string that distinguishes two patterns.
+ package regexdiff
+ 
++import (
++	"sort"
++	"unsafe"
++)
++
++const (
++	kSet = iota
++	kCat
++	kAlt
++	kAnd
++	kNot
++	kRep
++)
++
++type node struct {
++	kind     int
++	mask     uint32 // letters, later classes
++	kids     []*node
++	min, max int // max -1 = unbounded
++}
++
++type parser struct {
++	s     string
++	p     int
++	masks []*node
++}
++
++func (p *parser) expr() *node {
++	kids := []*node{p.inter()}
++	for p.p < len(p.s) && p.s[p.p] == '|' {
++		p.p++
++		kids = append(kids, p.inter())
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	return &node{kind: kAlt, kids: kids}
++}
++
++func (p *parser) inter() *node {
++	kids := []*node{p.concat()}
++	for p.p < len(p.s) && p.s[p.p] == '&' {
++		p.p++
++		kids = append(kids, p.concat())
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	return &node{kind: kAnd, kids: kids}
++}
++
++func (p *parser) concat() *node {
++	var kids []*node
++	for p.p < len(p.s) {
++		c := p.s[p.p]
++		if c == '|' || c == '&' || c == ')' {
++			break
++		}
++		kids = append(kids, p.item())
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	return &node{kind: kCat, kids: kids}
++}
++
++func (p *parser) num() int {
++	n := 0
++	for p.p < len(p.s) && p.s[p.p] >= '0' && p.s[p.p] <= '9' {
++		n = n*10 + int(p.s[p.p]-'0')
++		p.p++
++	}
++	return n
++}
++
++func (p *parser) item() *node {
++	if p.s[p.p] == '!' {
++		p.p++
++		return &node{kind: kNot, kids: []*node{p.item()}}
++	}
++	var a *node
++	c := p.s[p.p]
++	switch c {
++	case '(':
++		p.p++
++		a = p.expr()
++		p.p++ // ')'
++	case '.':
++		p.p++
++		a = &node{kind: kSet, mask: 1<<26 - 1}
++		p.masks = append(p.masks, a)
++	case '[':
++		p.p++
++		neg := false
++		if p.s[p.p] == '^' {
++			neg = true
++			p.p++
++		}
++		var m uint32
++		for p.s[p.p] != ']' {
++			lo := p.s[p.p]
++			hi := lo
++			p.p++
++			if p.s[p.p] == '-' {
++				hi = p.s[p.p+1]
++				p.p += 2
++			}
++			for x := lo; x <= hi; x++ {
++				m |= 1 << (x - 'a')
++			}
++		}
++		p.p++
++		if neg {
++			m = ^m & (1<<26 - 1)
++		}
++		a = &node{kind: kSet, mask: m}
++		p.masks = append(p.masks, a)
++	default:
++		p.p++
++		a = &node{kind: kSet, mask: 1 << (c - 'a')}
++		p.masks = append(p.masks, a)
++	}
++	if p.p < len(p.s) {
++		switch p.s[p.p] {
++		case '*':
++			p.p++
++			return &node{kind: kRep, kids: []*node{a}, min: 0, max: -1}
++		case '+':
++			p.p++
++			return &node{kind: kRep, kids: []*node{a}, min: 1, max: -1}
++		case '?':
++			p.p++
++			return &node{kind: kRep, kids: []*node{a}, min: 0, max: 1}
++		case '{':
++			p.p++
++			m := p.num()
++			n := m
++			if p.s[p.p] == ',' {
++				p.p++
++				if p.s[p.p] == '}' {
++					n = -1
++				} else {
++					n = p.num()
++				}
++			}
++			p.p++
++			return &node{kind: kRep, kids: []*node{a}, min: m, max: n}
++		}
++	}
++	return a
++}
++
++type dfa struct {
++	k     int
++	trans []int32
++	acc   []bool
++}
++
++type edge struct {
++	mask uint32
++	to   int32
++}
++
++type nstate struct {
++	eps   []int32
++	edges []edge
++}
++
++type builder struct {
++	st []nstate
++}
++
++func (b *builder) add() int32 {
++	b.st = append(b.st, nstate{})
++	return int32(len(b.st) - 1)
++}
++
++func (b *builder) eps(x, y int32) { b.st[x].eps = append(b.st[x].eps, y) }
++
++type compiler struct {
++	k     int
++	cache map[*node]*dfa
++}
++
++func (c *compiler) frag(b *builder, n *node) (int32, int32) {
++	switch n.kind {
++	case kSet:
++		s, e := b.add(), b.add()
++		if n.mask != 0 {
++			b.st[s].edges = append(b.st[s].edges, edge{n.mask, e})
++		}
++		return s, e
++	case kCat:
++		s := b.add()
++		cur := s
++		for _, k := range n.kids {
++			ks, ke := c.frag(b, k)
++			b.eps(cur, ks)
++			cur = ke
++		}
++		return s, cur
++	case kAlt:
++		s, e := b.add(), b.add()
++		for _, k := range n.kids {
++			ks, ke := c.frag(b, k)
++			b.eps(s, ks)
++			b.eps(ke, e)
++		}
++		return s, e
++	case kRep:
++		s := b.add()
++		cur := s
++		kid := n.kids[0]
++		for i := 0; i < n.min; i++ {
++			ks, ke := c.frag(b, kid)
++			b.eps(cur, ks)
++			cur = ke
++		}
++		if n.max < 0 {
++			l := b.add()
++			b.eps(cur, l)
++			ks, ke := c.frag(b, kid)
++			b.eps(l, ks)
++			b.eps(ke, l)
++			return s, l
++		}
++		e := b.add()
++		b.eps(cur, e)
++		for i := n.min; i < n.max; i++ {
++			ks, ke := c.frag(b, kid)
++			b.eps(cur, ks)
++			cur = ke
++			b.eps(cur, e)
++		}
++		return s, e
++	}
++	// kNot, kAnd: embed DFA
++	d := c.toDFA(n)
++	off := int32(len(b.st))
++	nn := len(d.acc)
++	for i := 0; i < nn; i++ {
++		b.add()
++	}
++	e := b.add()
++	tmp := map[int32]uint32{}
++	for i := 0; i < nn; i++ {
++		for t := range tmp {
++			delete(tmp, t)
++		}
++		for cl := 0; cl < c.k; cl++ {
++			tmp[d.trans[i*c.k+cl]] |= 1 << uint(cl)
++		}
++		for t, m := range tmp {
++			b.st[off+int32(i)].edges = append(b.st[off+int32(i)].edges, edge{m, off + t})
++		}
++		if d.acc[i] {
++			b.eps(off+int32(i), e)
++		}
++	}
++	return off, e
++}
++
++func (c *compiler) toDFA(n *node) *dfa {
++	if d, ok := c.cache[n]; ok {
++		return d
++	}
++	var d *dfa
++	switch n.kind {
++	case kNot:
++		x := c.toDFA(n.kids[0])
++		acc := make([]bool, len(x.acc))
++		for i, v := range x.acc {
++			acc[i] = !v
++		}
++		d = &dfa{k: x.k, trans: x.trans, acc: acc}
++	case kAnd:
++		d = c.toDFA(n.kids[0])
++		for _, k := range n.kids[1:] {
++			d = minimize(intersect(d, c.toDFA(k)))
++		}
++	default:
++		b := &builder{}
++		s, e := c.frag(b, n)
++		d = minimize(determinize(b, s, e, c.k))
++	}
++	c.cache[n] = d
++	return d
++}
++
++func intersect(a, b *dfa) *dfa {
++	k := a.k
++	ids := map[[2]int32]int32{{0, 0}: 0}
++	list := [][2]int32{{0, 0}}
++	r := &dfa{k: k}
++	for i := 0; i < len(list); i++ {
++		p := list[i]
++		r.acc = append(r.acc, a.acc[p[0]] && b.acc[p[1]])
++		for c := 0; c < k; c++ {
++			q := [2]int32{a.trans[int(p[0])*k+c], b.trans[int(p[1])*k+c]}
++			id, ok := ids[q]
++			if !ok {
++				id = int32(len(list))
++				ids[q] = id
++				list = append(list, q)
++			}
++			r.trans = append(r.trans, id)
++		}
++	}
++	return r
++}
++
++func key(s []int32) string {
++	if len(s) == 0 {
++		return ""
++	}
++	return string(unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*4))
++}
++
++func determinize(b *builder, start, end int32, k int) *dfa {
++	n := len(b.st)
++	stamp := make([]int32, n)
++	var cur int32
++	var stack []int32
++	closure := func(seed []int32) []int32 {
++		cur++
++		out := make([]int32, 0, len(seed))
++		stack = stack[:0]
++		for _, s := range seed {
++			if stamp[s] != cur {
++				stamp[s] = cur
++				stack = append(stack, s)
++			}
++		}
++		for len(stack) > 0 {
++			s := stack[len(stack)-1]
++			stack = stack[:len(stack)-1]
++			out = append(out, s)
++			for _, t := range b.st[s].eps {
++				if stamp[t] != cur {
++					stamp[t] = cur
++					stack = append(stack, t)
++				}
++			}
++		}
++		sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
++		return out
++	}
++	ids := map[string]int32{}
++	var sets [][]int32
++	s0 := closure([]int32{start})
++	ids[key(s0)] = 0
++	sets = append(sets, s0)
++	r := &dfa{k: k}
++	per := make([][]int32, k)
++	for i := 0; i < len(sets); i++ {
++		set := sets[i]
++		acc := false
++		for c := range per {
++			per[c] = per[c][:0]
++		}
++		for _, s := range set {
++			if s == end {
++				acc = true
++			}
++			for _, e := range b.st[s].edges {
++				for c := 0; c < k; c++ {
++					if e.mask>>uint(c)&1 != 0 {
++						per[c] = append(per[c], e.to)
++					}
++				}
++			}
++		}
++		r.acc = append(r.acc, acc)
++		for c := 0; c < k; c++ {
++			t := closure(per[c])
++			ky := key(t)
++			id, ok := ids[ky]
++			if !ok {
++				id = int32(len(sets))
++				ids[string([]byte(ky))] = id
++				sets = append(sets, t)
++			}
++			r.trans = append(r.trans, id)
++		}
++	}
++	return r
++}
++
++func minimize(d *dfa) *dfa {
++	n, k := len(d.acc), d.k
++	// inverse transitions in CSR form, indexed by c*n+target
++	head := make([]int32, n*k+1)
++	for i := 0; i < n; i++ {
++		for c := 0; c < k; c++ {
++			head[c*n+int(d.trans[i*k+c])+1]++
++		}
++	}
++	for i := 0; i < n*k; i++ {
++		head[i+1] += head[i]
++	}
++	inv := make([]int32, n*k)
++	fill := make([]int32, n*k)
++	for i := 0; i < n; i++ {
++		for c := 0; c < k; c++ {
++			x := c*n + int(d.trans[i*k+c])
++			inv[head[x]+fill[x]] = int32(i)
++			fill[x]++
++		}
++	}
++	elems := make([]int32, 0, n)
++	pos := make([]int32, n)
++	blk := make([]int32, n)
++	var bstart, bend, bmark []int32
++	var inW []bool
++	var work []int32
++	for pass := 0; pass < 2; pass++ {
++		st := int32(len(elems))
++		for i := 0; i < n; i++ {
++			if d.acc[i] == (pass == 0) {
++				pos[i] = int32(len(elems))
++				blk[i] = int32(len(bstart))
++				elems = append(elems, int32(i))
++			}
++		}
++		if int32(len(elems)) > st {
++			bstart = append(bstart, st)
++			bend = append(bend, int32(len(elems)))
++			bmark = append(bmark, 0)
++			inW = append(inW, true)
++			work = append(work, int32(len(bstart)-1))
++		}
++	}
++	var snap, touched []int32
++	for len(work) > 0 {
++		s := work[len(work)-1]
++		work = work[:len(work)-1]
++		inW[s] = false
++		snap = append(snap[:0], elems[bstart[s]:bend[s]]...)
++		for c := 0; c < k; c++ {
++			touched = touched[:0]
++			for _, t := range snap {
++				x := c*n + int(t)
++				for _, p := range inv[head[x]:head[x+1]] {
++					b := blk[p]
++					dst := bstart[b] + bmark[b]
++					q := elems[dst]
++					pp := pos[p]
++					elems[dst], elems[pp] = p, q
++					pos[p], pos[q] = dst, pp
++					if bmark[b] == 0 {
++						touched = append(touched, b)
++					}
++					bmark[b]++
++				}
++			}
++			for _, b := range touched {
++				m := bmark[b]
++				bmark[b] = 0
++				if m == bend[b]-bstart[b] {
++					continue
++				}
++				nb := int32(len(bstart))
++				bstart = append(bstart, bstart[b])
++				bend = append(bend, bstart[b]+m)
++				bmark = append(bmark, 0)
++				inW = append(inW, false)
++				bstart[b] += m
++				for _, e := range elems[bstart[nb]:bend[nb]] {
++					blk[e] = nb
++				}
++				if inW[b] || m <= bend[b]-bstart[b] {
++					inW[nb] = true
++					work = append(work, nb)
++				} else {
++					inW[b] = true
++					work = append(work, b)
++				}
++			}
++		}
++	}
++	cnt := len(bstart)
++	s0 := blk[0]
++	perm := func(x int32) int32 {
++		if x == s0 {
++			return 0
++		}
++		if x == 0 {
++			return s0
++		}
++		return x
++	}
++	r := &dfa{k: k, trans: make([]int32, cnt*k), acc: make([]bool, cnt)}
++	for i := 0; i < n; i++ {
++		p := int(perm(blk[i]))
++		r.acc[p] = d.acc[i]
++		for c := 0; c < k; c++ {
++			r.trans[p*k+c] = perm(blk[d.trans[i*k+c]])
++		}
++	}
++	return r
++}
++
++// Distinguish returns the shortest (then lexicographically first) string
++// matched by exactly one of the two patterns.
+ func Distinguish(a, b string) (witness string, differ bool) {
+-	panic("not implemented")
++	pa := &parser{s: a}
++	na := pa.expr()
++	pb := &parser{s: b}
++	nb := pb.expr()
++	sets := append(pa.masks, pb.masks...)
++	// letter classes
++	sigs := map[string]int{}
++	var rep []byte
++	cls := make([]int, 26)
++	buf := make([]byte, len(sets))
++	for l := 0; l < 26; l++ {
++		for i, s := range sets {
++			buf[i] = byte(s.mask >> uint(l) & 1)
++		}
++		id, ok := sigs[string(buf)]
++		if !ok {
++			id = len(rep)
++			sigs[string(buf)] = id
++			rep = append(rep, byte('a'+l))
++		}
++		cls[l] = id
++	}
++	k := len(rep)
++	for _, s := range sets {
++		var m uint32
++		for l := 0; l < 26; l++ {
++			if s.mask>>uint(l)&1 != 0 {
++				m |= 1 << uint(cls[l])
++			}
++		}
++		s.mask = m
++	}
++	c := &compiler{k: k, cache: map[*node]*dfa{}}
++	da := c.toDFA(na)
++	db := c.toDFA(nb)
++
++	type pr = [2]int32
++	ids := map[pr]int32{{0, 0}: 0}
++	list := []pr{{0, 0}}
++	parent := []int32{-1}
++	via := []byte{0}
++	for i := 0; i < len(list); i++ {
++		p := list[i]
++		if da.acc[p[0]] != db.acc[p[1]] {
++			var out []byte
++			for j := int32(i); parent[j] >= 0; j = parent[j] {
++				out = append(out, via[j])
++			}
++			for x, y := 0, len(out)-1; x < y; x, y = x+1, y-1 {
++				out[x], out[y] = out[y], out[x]
++			}
++			return string(out), true
++		}
++		for cl := 0; cl < k; cl++ {
++			q := pr{da.trans[int(p[0])*k+cl], db.trans[int(p[1])*k+cl]}
++			if _, ok := ids[q]; !ok {
++				ids[q] = int32(len(list))
++				list = append(list, q)
++				parent = append(parent, int32(i))
++				via = append(via, rep[cl])
++			}
++		}
++	}
++	return "", false
+ }

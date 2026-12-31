@@ -1,0 +1,9 @@
+$ go build ./... rc=0
+
+
+$ go vet ./regexdiff/ rc=0
+
+
+$ go test ./regexdiff/ rc=0 build_failed=False
+PASS
+ok  	bench/regexdiff	0.031s
