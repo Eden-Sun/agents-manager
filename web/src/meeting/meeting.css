@@ -948,7 +948,7 @@
 }
 .meeting-float:empty { display: none; }
 .meeting-float > * { pointer-events: auto; }
-.msg-list-wrap:has(.jump-bottom) .meeting-float { padding-bottom: 50px; }
+.msg-list-wrap:has(.jump-bottom) .meeting-float { padding-bottom: 64px; }
 .msg-list-wrap:has(.meeting-fab) .msg-list { padding-bottom: 60px; }
 .msg-list-wrap:has(.meeting-fab) .lastq-slot { padding-right: 200px; }
 .meeting-fab {
@@ -1032,13 +1032,37 @@
   cursor: pointer;
 }
 
+@media (width > 640px) {
+  .meeting-fab:not(.is-warn) .meeting-fab-badge { display: none; }
+}
+
 @media (width <= 640px) {
   .meeting-float { padding: 8px 12px; }
   .msg-list-wrap:has(.meeting-fab) .msg-list { padding-bottom: 68px; }
   .msg-list-wrap:has(.meeting-fab) .lastq-slot { padding-right: 64px; }
   .meeting-fab { width: 44px; height: 44px; padding: 0; border-radius: 14px; }
   .meeting-fab-text { display: none; }
-  .meeting-fab-dot { position: absolute; left: 6px; bottom: 6px; }
+  .meeting-fab-dot { position: absolute; right: 6px; bottom: 6px; }
+}
+
+@media (height <= 420px) {
+  .meeting-float { padding-block: 2px; padding-right: 64px; }
+  .meeting-float:has(.is-pop) { z-index: 25; }
+  .msg-list-wrap:has(.meeting-fab) .msg-list { padding-bottom: 48px; }
+  .msg-list-wrap:has(.jump-bottom) .meeting-float { padding-bottom: 2px; }
+  .msg-list-wrap:has(.meeting-fab) .lastq-slot { padding-right: 116px; }
+  .msg-list-wrap:has(.meeting-fab) .lastq { min-width: 0; }
+  .meeting-float .upcoming-meetings.is-pop {
+    position: fixed;
+    inset: 8px 8px auto;
+    width: auto;
+    max-height: calc(var(--vvh, 100dvh) - 16px);
+  }
+}
+
+@media (height <= 420px) and (width > 640px) {
+  .msg-list-wrap:has(.jump-bottom) .meeting-float { padding-right: 120px; }
+  .msg-list-wrap:has(.meeting-fab) .lastq-slot { padding-right: 280px; }
 }
 
 .upcoming-return-row {
