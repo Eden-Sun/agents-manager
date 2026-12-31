@@ -165,3 +165,14 @@ func TestTheMeetingGainAndLeadMinutesDoNotTouchEachOther(t *testing.T) {
 		}
 	}
 }
+
+func TestNewMeetingAutoJoinIsSetByTheUserOnly(t *testing.T) {
+	const path, on = "/api/settings/meeting", `{"meeting":{"auto_join_new":true}}`
+	e := newEnv(t)
+	if got := e.call(putMeetingSettings, auth.Bot, http.MethodPut, path, on); got.status != http.StatusForbidden || e.cfg.cfg.Meeting.AutoJoinNew {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	if got := e.call(putMeetingSettings, auth.User, http.MethodPut, path, on); got.status != http.StatusOK || !strings.HasPrefix(got.raw, `{"meeting":{"auto_join_new":true,`) || !e.cfg.cfg.Meeting.AutoJoinNew {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+}
