@@ -21,7 +21,7 @@
 
 - **lead 不重跑 worker 在同一個 commit 跑過的檢查**。只有三種情況跑一次 `check.sh changed`：合併帶進別人對同一批套件的改動、合併有衝突、改到上表最後兩列。
 - **全部測試只在三種時候跑**：上表最後兩列、main 安靜 20 分鐘後的背景補跑、最遲每 24 小時一次。背景補跑不擋部署；補跑中有新的 push 就停下先驗新的（24 小時那次不停）。補跑紅了 main 就是紅的，訊息點名測試與「上次全部綠..HEAD」的範圍；之後的 push 會跑全部 Go 套件，直到修好。
-- 固定守門套件（讀別的套件原始碼，從 import 看不出來）列在 `scripts/ci-go-guards.txt`；漏列時 `internal/repoguard` 的測試會紅並說要加哪個。
+- 固定守門套件（讀別的套件原始碼，從 import 看不出來）列在 `scripts/ci-go-guards.txt`，CI、`quick`、`changed` 只要有 go 段就都跑（清單只由 `scripts/check-go-ci-plan.sh` 讀；清單空、不存在或列了不存在的項目就紅）。實測改 `internal/voicecall` 一行：`quick` 多約 20 秒（193→213 秒），`changed` 量不出差異（275／287→244／248 秒，`cmd` 本來就全跑）。漏列時 `internal/repoguard` 的測試會紅並說要加哪個。
 
 ## 驗證（收尾前必跑）
 - **不建置、不測試 Rust**（使用者 2026-12-12）：`scripts/check.sh changed` 只跑 web／ops／ob／go，結束碼只反映這些部分。路徑沒有命中規則時照舊走 FULL（全部跑，仍不含 Rust）。不要自己補跑 `cargo check`／`test`／`clippy`。

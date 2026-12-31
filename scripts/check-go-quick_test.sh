@@ -70,18 +70,22 @@ else
     bad "leaf package plan unexpected: ${out_leaf}"
 fi
 
+m=github.com/Eden-Sun/agents-manager/godaemon
 repo="$tmp/repo"
-mkdir -p "$repo/godaemon/internal/quota" "$repo/godaemon/internal/schemaguard" "$repo/scripts"
+mkdir -p "$repo/godaemon/internal/leaf" "$repo/godaemon/internal/quota" "$repo/godaemon/internal/schemaguard" "$repo/godaemon/internal/guarded" "$repo/scripts"
 git -C "$repo" init -q
 git -C "$repo" config user.email test@example.com
 git -C "$repo" config user.name test
 cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$ROOT/scripts/check-go-affected.sh" \
    "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" \
-   "$repo/scripts/"
+   "$ROOT/scripts/check-go-ci-plan.sh" "$repo/scripts/"
+printf 'internal/quota\ninternal/guarded\ncmd/agents-managerd-go/wire_test.go\n' >"$repo/scripts/ci-go-guards.txt"
 ln -s "$ROOT/godaemon/go.mod" "$repo/godaemon/go.mod"
 ln -s "$ROOT/godaemon/cmd" "$repo/godaemon/cmd"
 printf 'package quota\n' >"$repo/godaemon/internal/quota/q.go"
 printf 'package schemaguard\n' >"$repo/godaemon/internal/schemaguard/s.go"
+printf 'package guarded\n' >"$repo/godaemon/internal/guarded/g.go"
+printf 'package leaf\n' >"$repo/godaemon/internal/leaf/l.go"
 git -C "$repo" add -A
 git -C "$repo" commit -q -m init
 
@@ -101,14 +105,15 @@ cat >"$tmp/fake/go" <<EOF
 #!/bin/sh
 echo "go GOMAXPROCS=\${GOMAXPROCS:-} \$*" >> "$tmp/calls.log"
 if [ "\$1" = list ] && [ "\$2" = -json ]; then
-    printf '{"ImportPath":"example.com/m/internal/quota","Dir":"%s/godaemon/internal/quota","Imports":[]}\n' "$repo"
-    printf '{"ImportPath":"example.com/m/internal/direct","Dir":"%s/godaemon/internal/direct","Imports":["example.com/m/internal/quota"]}\n' "$repo"
-    printf '{"ImportPath":"example.com/m/internal/twohop","Dir":"%s/godaemon/internal/twohop","Imports":["example.com/m/internal/direct"]}\n' "$repo"
-    printf '{"ImportPath":"example.com/m/cmd/agents-managerd-go","Dir":"%s/godaemon/cmd/agents-managerd-go","Imports":["example.com/m/internal/quota"]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/quota","Dir":"%s/godaemon/internal/quota","Imports":[]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/direct","Dir":"%s/godaemon/internal/direct","Imports":["$m/internal/quota"]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/leaf","Dir":"%s/godaemon/internal/leaf","Imports":[]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/twohop","Dir":"%s/godaemon/internal/twohop","Imports":["$m/internal/direct"]}\n' "$repo"
+    printf '{"ImportPath":"$m/cmd/agents-managerd-go","Dir":"%s/godaemon/cmd/agents-managerd-go","Imports":["$m/internal/quota"]}\n' "$repo"
     exit 0
 fi
 if [ "\$1" = list ]; then
-    printf 'example.com/m/internal/quota\nexample.com/m/internal/direct\nexample.com/m/internal/twohop\nexample.com/m/cmd/agents-managerd-go\n'
+    printf '$m/internal/quota\n$m/internal/direct\n$m/internal/twohop\n$m/cmd/agents-managerd-go\n'
     exit 0
 fi
 case "\$*" in *"test -list"*) printf 'TestA\nTestB\nTestC\nTestD\nTestE\n' ;; esac
@@ -119,8 +124,8 @@ printf '\n' >>"$repo/godaemon/internal/quota/q.go"
 rc=0
 env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/quick.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
-    && grep -q 'go GOMAXPROCS=4 test -race -count=1 -timeout 20m -p=4 -parallel=4 example.com/m/internal/direct example.com/m/internal/quota$' "$tmp/calls.log" \
-    && ! grep -q 'example.com/m/internal/twohop' "$tmp/calls.log" \
+    && grep -q "go GOMAXPROCS=4 test -race -count=1 -timeout 20m -p=4 -parallel=4 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
+    && ! grep -q 'internal/twohop' "$tmp/calls.log" \
     && grep -q 'go GOMAXPROCS=4 test -count=1 -timeout 20m -p=4 -parallel=4 -run ' "$tmp/calls.log" \
     && ! grep -q 'test -race.*agents-managerd-go' "$tmp/calls.log"; then
     ok "check.sh quick: runs direct+self with -race (4 cores), skips 2-hop, runs cmd without -race"
@@ -128,7 +133,86 @@ else
     bad "check.sh quick calls unexpected (rc=${rc}): $(cat "$tmp/calls.log") / $(cat "$tmp/quick.out")"
 fi
 
-git -C "$repo" checkout -q -- godaemon/internal/quota/q.go
+guard_test="$(sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' "$ROOT/godaemon/cmd/agents-managerd-go/wire_test.go" | head -1)"
+quick_run() {
+    rm -f "$tmp/calls.log"
+    rc=0
+    env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" "$1" HEAD >"$tmp/g.out" 2>&1 || rc=$?
+}
+guards_once() {
+    [ "$rc" = 0 ] && [ "$(grep -c -- "test -race.* $m/internal/guarded" "$tmp/calls.log")" = 1 ] &&
+        [ -z "$(grep -- 'test -race' "$tmp/calls.log" | grep -v -- '-run ' | tr ' ' '\n' | grep / | sort | uniq -d)" ]
+}
+for mode in quick changed; do
+    for pkg in quota leaf; do
+        git -C "$repo" checkout -q -- godaemon
+        printf '\n' >>"$(ls "$repo/godaemon/internal/$pkg"/*.go)"
+        quick_run "$mode"
+        if [ "$mode-$pkg" = changed-quota ]; then
+            cmd_ran="$(grep -c -- 'test -race.*-run ' "$tmp/calls.log")"
+            want=5
+        else
+            cmd_ran="$(grep -v -- -race "$tmp/calls.log" | grep -c -- "-run .*[(|]${guard_test}[|)]")"
+            want=1
+        fi
+        if guards_once && [ "$cmd_ran" = "$want" ]; then
+            ok "check.sh ${mode} (${pkg} changed): guards are in the plan, nothing twice"
+        else
+            bad "check.sh ${mode} ${pkg} guards (rc=${rc}): $(cat "$tmp/calls.log") / $(cat "$tmp/g.out")"
+        fi
+    done
+done
+cp "$tmp/fake/go" "$tmp/fake/go.quick"
+for guard_rc in 0 1; do
+    cp "$tmp/fake/go.quick" "$tmp/fake/go"
+    printf 'case "$*" in *-race*) ;; *"-run "*) sleep 1; echo guard-job-%s; exit %s ;; esac\n' "$guard_rc" "$guard_rc" >>"$tmp/fake/go"
+    git -C "$repo" checkout -q -- godaemon
+    printf '\n' >>"$repo/godaemon/internal/leaf/l.go"
+    quick_run changed
+    if [ "$((rc != 0))" = "$guard_rc" ] && grep -q "^guard-job-$guard_rc\$" "$tmp/g.out"; then
+        ok "check.sh changed: waits for the slower guard job (guard rc=$guard_rc)"
+    else
+        bad "check.sh changed slow guard job $guard_rc (rc=${rc}): $(cat "$tmp/g.out")"
+    fi
+done
+cp "$tmp/fake/go.quick" "$tmp/fake/go"
+cp "$repo/scripts/ci-go-guards.txt" "$tmp/guards.keep"
+for broken in 'internal/nowhere' 'cmd/agents-managerd-go/nowhere_test.go' '' absent; do
+    case "$broken" in
+        absent) rm "$repo/scripts/ci-go-guards.txt" ;;
+        '') : >"$repo/scripts/ci-go-guards.txt" ;;
+        *) printf '%s' "$broken" >"$repo/scripts/ci-go-guards.txt" ;;
+    esac
+    for mode in quick changed; do
+        quick_run "$mode"
+        if [ "$rc" != 0 ] && grep -q '拒絕放行' "$tmp/g.out" && ! grep -q '^go .* test ' "$tmp/calls.log" 2>/dev/null; then
+            ok "check.sh ${mode}: bad guard list '${broken:-empty}' is red"
+        else
+            bad "check.sh ${mode} with guard list '${broken:-empty}' (rc=${rc}): $(cat "$tmp/g.out")"
+        fi
+    done
+    cp "$tmp/guards.keep" "$repo/scripts/ci-go-guards.txt"
+done
+git -C "$repo" checkout -q -- godaemon
+printf '#!/bin/sh\nexit 0\n' >"$tmp/fake/bun"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/fake/bunx"
+chmod +x "$tmp/fake/bun" "$tmp/fake/bunx"
+printf '#!/bin/sh\nexit 0\n' >"$repo/scripts/web-test-shards.sh"
+git -C "$repo" add scripts/web-test-shards.sh
+git -C "$repo" commit -q -m shards
+for changed_file in docs/x.md web/src/x.ts; do
+    mkdir -p "$repo/$(dirname "$changed_file")"
+    echo x >"$repo/$changed_file"
+    for mode in quick changed; do
+        quick_run "$mode"
+        if [ "$rc" = 0 ] && ! grep -q '^go ' "$tmp/calls.log" 2>/dev/null; then
+            ok "check.sh ${mode}: ${changed_file} runs no guards"
+        else
+            bad "check.sh ${mode} ${changed_file} (rc=${rc}): $(cat "$tmp/g.out")"
+        fi
+    done
+    rm "$repo/$changed_file"
+done
 printf '\n' >>"$repo/godaemon/internal/schemaguard/s.go"
 rm -f "$tmp/calls.log"
 rc=0
@@ -197,6 +281,22 @@ pgit reset -q --hard "$base"
 echo internal/nowhere >>"$plan_repo/scripts/ci-go-guards.txt"
 out="$(ci_plan)"
 [ "$out" = "FALLBACK guard_missing (internal/nowhere)" ] && ok "ci plan: a missing guard falls back" || bad "ci plan missing guard: ${out}"
+
+pgit reset -q --hard "$base"
+add_guards() { bash "$plan_repo/scripts/check-go-ci-plan.sh" --add-guards </dev/null; }
+mkdir -p "$plan_repo/godaemon/internal/emptydir"
+for entry in internal/voicecall/voicecall_test.go cmd/agents-managerd-go/main.go go.mod internal/emptydir; do
+    cp "$ROOT/scripts/ci-go-guards.txt" "$plan_repo/scripts/ci-go-guards.txt"
+    echo "$entry" >>"$plan_repo/scripts/ci-go-guards.txt"
+    out="$(add_guards)"
+    [ "$out" = "FALLBACK guard_kind ($entry)" ] && ok "ci plan: ${entry} is refused" || bad "ci plan ${entry}: ${out}"
+done
+cp "$ROOT/scripts/ci-go-guards.txt" "$plan_repo/scripts/ci-go-guards.txt"
+mkdir -p "$tmp/badcat"
+printf '#!/bin/sh\n[ "$#" = 0 ] && exec %s\nprintf "internal/auth\\ninternal/db\\n"\nexit 1\n' "$(command -v cat)" >"$tmp/badcat/cat"
+chmod +x "$tmp/badcat/cat"
+out="$(PATH="$tmp/badcat:$PATH" bash "$plan_repo/scripts/check-go-ci-plan.sh" --add-guards <<<'')"
+[ "$out" = "FALLBACK no_guard_list" ] && ok "ci plan: a read that fails after two entries is refused" || bad "ci plan failing read: ${out}"
 
 run_plan() {
     rm -f "$tmp/calls.log"
