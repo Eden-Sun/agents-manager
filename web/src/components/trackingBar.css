@@ -99,3 +99,17 @@
     padding: 2px 8px 0;
   }
 }
+
+@media (max-width: 640px) {
+  .track-line {
+    min-height: 22px;
+  }
+
+  .track-summary {
+    padding: 1px 10px;
+  }
+
+  .track-collapse {
+    min-height: 22px;
+  }
+}
