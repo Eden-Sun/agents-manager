@@ -30,6 +30,8 @@ const dict: Dict = {
   '會議頁面已重設，請再按一次開始分享': 'The meeting page was reset; tap Start sharing again',
   '找不到會議的分享按鈕，請讓 Bot 離開會議後重新加入': "The meeting's share button was not found; have the bot leave and rejoin the meeting",
   '畫面更新失敗，仍顯示上一頁': 'Could not update the slide; the previous page stays',
+  '目前沒有在分享，沒有換頁': 'Not sharing right now; the page did not change',
+  '無法確認新頁面已送出，仍停在上一頁': 'Could not confirm the new page was sent; staying on the previous page',
   '請先選擇簡報檔案': 'Choose slides first',
   '下載檔案中': 'Downloading the file',
   '檔案已過期或不存在': 'The file is gone or has expired',

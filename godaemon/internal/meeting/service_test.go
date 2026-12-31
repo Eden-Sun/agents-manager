@@ -88,9 +88,12 @@ type fake struct {
 	slideSharing     bool
 	slideShareReply  any
 	slideOnShare     func()
+	slideUnsent      int
 	slidePhase       string
 	slideEnded       string
 	slideShowFail    bool
+	slideStateErr    error
+	slideFailPage    int
 	alone            time.Time
 	reading, setting atomic.Pointer[func()]
 	closings         atomic.Uint64
@@ -153,6 +156,9 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 		f.slideCmds = append(f.slideCmds, cmd)
 	}
 	if cmd == "state" {
+		if f.slideStateErr != nil {
+			return nil, f.slideStateErr
+		}
 		m := map[string]any{"sharing": f.slideSharing, "slide": 1}
 		if f.slidePhase != "" {
 			m["phase"] = f.slidePhase
@@ -161,6 +167,9 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 			m["ended"] = f.slideEnded
 		}
 		return m, nil
+	}
+	if cmd == "sent" {
+		return float64(3 - f.slideUnsent), nil
 	}
 	if cmd == "share" {
 		if f.slideOnShare != nil {
@@ -179,7 +188,7 @@ func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []b
 		return false, &joiner.Error{Code: joiner.CodeMeetingChanged, Message: "meeting changed"}
 	}
 	f.slideCmds = append(f.slideCmds, "page:"+strconv.Itoa(page))
-	if f.slideShowFail {
+	if f.slideShowFail || page == f.slideFailPage {
 		return false, nil
 	}
 	f.slideSharing = true

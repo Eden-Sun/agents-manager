@@ -43,7 +43,14 @@ const ERROR_CODES = new Set([
   'gone',
   'other_project',
   'staged_slides_changed',
+  'deck_changed',
+  'meeting_changed',
 ])
+
+function staleTab(e: unknown): boolean {
+  const code = (e as { body?: { error?: unknown } } | null)?.body?.error
+  return code === 'deck_changed' || code === 'meeting_changed'
+}
 
 function errorCode(e: unknown): string {
   if (e && typeof e === 'object') {
@@ -76,6 +83,9 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const totalPolls = useRef(0)
   const pressedAt = useRef(0)
   const workRef = useRef<Work | null>(null)
+  const deckRef = useRef(0)
+  const meetingRef = useRef(meeting.id)
+  meetingRef.current = meeting.id
   const failedRef = useRef<string | null>(null)
 
   const setWorkBoth = (value: Work | null) => {
@@ -95,11 +105,29 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
 
   const api = () => getMeetingApi()
 
+  const dropDeck = () => {
+    deckRef.current = 0
+    setBlobs([])
+    setLocalPages(0)
+    setLocalName(null)
+    setLoadedStagedId(null)
+  }
+
+  const slides = async (command: string, label?: string) => {
+    const seen = { meetingId: meetingRef.current, deck: deckRef.current }
+    try {
+      return await api().slides(command, label, seen)
+    } catch (e) {
+      if (staleTab(e) && deckRef.current === seen.deck) dropDeck()
+      throw e
+    }
+  }
+
   const refreshState = async (quiet = false) => {
     if (polling.current) return
     polling.current = true
     try {
-      const r = await api().slides('state')
+      const r = await slides('state')
       if (r && typeof r === 'object') {
         const m = r as { sharing?: unknown; page?: unknown; pages?: unknown; error?: unknown; ended?: unknown; phase?: unknown }
         const next: SlideState = {
@@ -120,12 +148,12 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
           if (pendingPolls.current >= SHARE_POLLS || totalPolls.current >= SHARE_POLLS_MAX || Date.now() - pressedAt.current >= 10000) {
             setPending(false)
             setFailed('no_share')
-            void api().slides('no_share').catch(() => {})
+            void slides('no_share').catch(() => {})
           }
         }
       }
-    } catch {
-      if (!quiet) setFailed('failed')
+    } catch (e) {
+      if (!quiet && !staleTab(e)) setFailed('failed')
     } finally {
       polling.current = false
     }
@@ -152,6 +180,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     void loadStaged()
     return () => {
       cancelRef.current.cancelled = true
+      deckRef.current = 0
       setPending(false)
       setBlobs([])
       setLocalPages(0)
@@ -215,7 +244,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     setWorkBoth('share')
     setFailed(null)
     try {
-      const r = await api().slides('share', label)
+      const r = await slides('share', label)
       const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown }) : null
       if (m?.ok === true) {
         setPending(true)
@@ -230,7 +259,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       await refreshState(true)
     } catch (e) {
       const code = errorCode(e)
-      setFailed(code === 'no_pages' && loadedPages > 0 ? 'failed' : code)
+      if (!staleTab(e)) setFailed(code === 'no_pages' && loadedPages > 0 ? 'failed' : code)
     } finally {
       setWorkBoth(null)
     }
@@ -263,13 +292,16 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         cancel,
       )
       if (cancel.cancelled) return
-      await api().slidesPagesBegin()
+      const meetingId = meeting.id
+      const begun = (await api().slidesPagesBegin(meetingId)) as { deck?: unknown } | null
+      const seen = { meetingId, deck: typeof begun?.deck === 'number' ? begun.deck : 0 }
       for (let i = 0; i < converted.length; i++) {
         if (cancel.cancelled) return
         setProgress({ done: i + 1, total: converted.length })
-        await api().slidesPagesPut(i + 1, converted[i])
+        await api().slidesPagesPut(i + 1, converted[i], seen)
       }
-      const count = await api().slidesPagesFinish()
+      const count = await api().slidesPagesFinish(seen)
+      deckRef.current = seen.deck
       const [first] = decks
       setBlobs(converted)
       setLocalPages(count)
@@ -279,7 +311,8 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       setState((s) => (s ? { ...s, pages: count, page: 1, ended: null, phase: null } : s))
       ready = !cancel.cancelled
     } catch (e) {
-      if (!cancel.cancelled) {
+      if (staleTab(e)) dropDeck()
+      else if (!cancel.cancelled) {
         const code = errorCode(e)
         setFailed(code)
         setPanelOpen(code !== 'staged_slides_changed')
@@ -355,13 +388,13 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     setWorkBoth('command')
     setFailed(null)
     try {
-      const r = await api().slides(cmd)
+      const r = await slides(cmd)
       const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown }) : null
       if (m && m.ok === false) setFailed(typeof m.reason === 'string' ? m.reason : 'failed')
       else if (cmd === 'stop') setPending(false)
       await refreshState(true)
     } catch (e) {
-      setFailed(errorCode(e))
+      if (!staleTab(e)) setFailed(errorCode(e))
     } finally {
       setWorkBoth(null)
     }
@@ -380,6 +413,10 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
             ? t('會議頁面沒有開始分享，請再試一次')
             : code === 'load_failed'
               ? t('畫面更新失敗，仍顯示上一頁')
+              : code === 'not_sharing'
+                ? t('目前沒有在分享，沒有換頁')
+                : code === 'unconfirmed' || code === 'not_sent'
+                  ? t('無法確認新頁面已送出，仍停在上一頁')
               : code === 'no_pages'
                 ? t('請先選擇簡報檔案')
                 : code === 'file_too_large'

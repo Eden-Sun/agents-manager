@@ -2514,3 +2514,49 @@ test('the mock prepared deck is a real three page PDF shown as 1/3 then 2/3', as
   assert.equal(status(), '分享中 · 2/3')
   resetMockMeeting()
 })
+
+test('a refused page turn says so and keeps the controls', async () => {
+  const { q, press, status } = await slidesRig({
+    state: { sharing: true, phase: 'sharing', pages: 3, page: 2 },
+    api: { slides: async (cmd) => (cmd === 'state' ? { sharing: true, phase: 'sharing', pages: 3, page: 2, error: false } : { ok: false, reason: 'not_sent' }) },
+  })
+  await press('meeting-slide-next')
+  assert.ok(status().includes('無法確認新頁面已送出，仍停在上一頁'), status())
+  assert.ok(status().includes('分享中 · 2/3'), status())
+  assert.equal(q('meeting-slide-next')!.disabled, false)
+})
+
+test('every slides request carries the meeting and its deck, and a stale tab drops the deck quietly', async () => {
+  const seen: string[] = []
+  let stale = false
+  let pages = 0
+  const { press, status } = await slidesRig({
+    api: {
+      slides: async (cmd, _label, at) => {
+        seen.push(`${cmd}:${at?.meetingId}:${at?.deck}`)
+        if (stale && cmd !== 'state') throw Object.assign(new Error('409'), { status: 409, body: { error: 'deck_changed' } })
+        return cmd === 'state' ? { sharing: pages > 0, phase: pages > 0 ? 'sharing' : 'idle', pages, page: 1, error: false } : { ok: true }
+      },
+      slidesPagesBegin: async (meetingId) => {
+        seen.push(`begin:${meetingId}`)
+        return { deck: 4 }
+      },
+      slidesPagesPut: async (n, _jpeg, at) => {
+        seen.push(`put${n}:${at.meetingId}:${at.deck}`)
+        return true
+      },
+      slidesPagesFinish: async (at) => {
+        seen.push(`finish:${at.meetingId}:${at.deck}`)
+        return (pages = 2)
+      },
+    },
+  })
+  await press('meeting-staged-share')
+  for (const want of ['state:m-rig:0', 'begin:m-rig', 'put1:m-rig:4', 'finish:m-rig:4', 'share:m-rig:4']) assert.ok(seen.includes(want), `${want} in ${seen.join(' ')}`)
+  stale = true
+  await press('meeting-slide-next')
+  assert.ok(!status().includes('失敗'), status())
+  assert.equal(seen.at(-1), 'next:m-rig:4')
+  await press('meeting-slide-next')
+  assert.equal(seen.at(-1), 'next:m-rig:0')
+})

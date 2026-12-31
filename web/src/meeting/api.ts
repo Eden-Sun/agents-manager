@@ -12,10 +12,10 @@ export interface MeetingApiClient {
   leave: () => Promise<Meeting | null>
   setPresentation: (action: MeetingPresentationAction, qaSeconds?: number) => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
-  slides: (command: string, label?: string) => Promise<unknown>
-  slidesPagesBegin: () => Promise<unknown>
-  slidesPagesPut: (n: number, jpeg: Blob) => Promise<unknown>
-  slidesPagesFinish: () => Promise<number>
+  slides: (command: string, label?: string, seen?: SlidesSeen) => Promise<unknown>
+  slidesPagesBegin: (meetingId: string) => Promise<unknown>
+  slidesPagesPut: (n: number, jpeg: Blob, seen: SlidesSeen) => Promise<unknown>
+  slidesPagesFinish: (seen: SlidesSeen) => Promise<number>
   convertSlides: (files: File[], onProgress: SlidesProgress, cancel: SlidesCancel) => Promise<Blob[]>
   outboxFiles: (botId: string) => Promise<{ name: string; size: number }[]>
   outboxFileBlob: (botId: string, name: string) => Promise<Blob>
@@ -23,6 +23,17 @@ export interface MeetingApiClient {
   stagedSlidesFile: (id: string) => Promise<Blob>
   deleteStagedSlides: () => Promise<void>
   repeat: (seen: Pick<Meeting, 'id'>, seq: number) => Promise<Meeting | null>
+}
+
+export interface SlidesSeen {
+  meetingId: string
+  deck: number
+}
+
+function slidesQuery(meetingId: string, deck = 0): string {
+  const q = new URLSearchParams({ meeting_id: meetingId })
+  if (deck > 0) q.set('deck', String(deck))
+  return `?${q.toString()}`
 }
 
 function extractMeeting(res: unknown): Meeting | null {
@@ -69,18 +80,18 @@ const httpMeetingClient: MeetingApiClient = {
     const res = await rawTransport.request('GET', `/meeting/captions?after=${Math.max(0, Math.floor(after))}`)
     return extractCaptions(res)
   },
-  async slides(command, label) {
-    const res = await rawTransport.request('POST', '/meeting/slides', { command, label: label ?? '' })
+  async slides(command, label, seen) {
+    const res = await rawTransport.request('POST', `/meeting/slides${seen ? slidesQuery(seen.meetingId, seen.deck) : ''}`, { command, label: label ?? '' })
     return res && typeof res === 'object' && 'result' in res ? (res as { result: unknown }).result : null
   },
-  async slidesPagesBegin() {
-    return rawTransport.request('POST', '/meeting/slides/pages/begin', {})
+  async slidesPagesBegin(meetingId) {
+    return rawTransport.request('POST', `/meeting/slides/pages/begin${slidesQuery(meetingId)}`, {})
   },
-  async slidesPagesPut(n, jpeg) {
-    await rawTransport.upload(`/meeting/slides/pages/${n}`, jpeg)
+  async slidesPagesPut(n, jpeg, seen) {
+    await rawTransport.upload(`/meeting/slides/pages/${n}${slidesQuery(seen.meetingId, seen.deck)}`, jpeg)
   },
-  async slidesPagesFinish() {
-    const res = await rawTransport.request('POST', '/meeting/slides/pages/finish', {})
+  async slidesPagesFinish(seen) {
+    const res = await rawTransport.request('POST', `/meeting/slides/pages/finish${slidesQuery(seen.meetingId, seen.deck)}`, {})
     const pages = res && typeof res === 'object' ? (res as { pages?: unknown }).pages : null
     return typeof pages === 'number' ? pages : 0
   },
