@@ -514,7 +514,7 @@ var (
 
 const slideTurnBudget = 1500 * time.Millisecond
 
-func (s *Service) deliverSlide(ctx context.Context, r *session, jpeg []byte, turn *slideTurn) error {
+func (s *Service) turnAllowed(ctx context.Context, r *session) error {
 	sharing, phase, _, err := s.slideStateInfo(ctx, r.view.ID)
 	if err == ErrChanged {
 		return ErrChanged
@@ -524,6 +524,13 @@ func (s *Service) deliverSlide(ctx context.Context, r *session, jpeg []byte, tur
 	}
 	if !sharing && phase != "starting" && phase != "sharing" && phase != "unknown" {
 		return errSlideNotSharing
+	}
+	return nil
+}
+
+func (s *Service) deliverSlide(ctx context.Context, r *session, jpeg []byte, turn *slideTurn) error {
+	if err := s.turnAllowed(ctx, r); err != nil {
+		return err
 	}
 	started := time.Now()
 	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, turn.requested, jpeg)
@@ -620,6 +627,13 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			return nil, terr
 		}
 		if !moved {
+			if err := s.turnAllowed(ctx, r); err == ErrChanged {
+				s.slideLog(r, cmd, "meeting_changed", nil, false, false)
+				return nil, ErrChanged
+			} else if err != nil {
+				s.slideLog(r, cmd, err.Error(), nil, false, false)
+				return map[string]any{"ok": false, "reason": err.Error()}, nil
+			}
 			s.slideLog(r, cmd, "edge", nil, false, false)
 			return true, nil
 		}

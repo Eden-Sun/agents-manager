@@ -123,6 +123,23 @@ func near(px []float64, r, g, b float64) bool {
 	return len(px) == 3 && px[0] > r-70 && px[0] < r+70 && px[1] > g-70 && px[1] < g+70 && px[2] > b-70 && px[2] < b+70
 }
 
+func dropPicture(t *testing.T, r *room) {
+	t.Helper()
+	var dropped bool
+	if err := r.other.eval("window.__video = null, true", &dropped); err != nil || !dropped {
+		t.Fatalf("drop the old picture: %v %v", dropped, err)
+	}
+}
+
+func freshPeer(t *testing.T, r *room) {
+	t.Helper()
+	dropPicture(t, r)
+	var replaced bool
+	if err := r.other.eval("(() => { const n = new RTCPeerConnection(); n.ontrack = pc.ontrack; n.onicecandidate = pc.onicecandidate; pc.close(); pc = n; return true })()", &replaced); err != nil || !replaced {
+		t.Fatalf("fresh second peer: %v %v", replaced, err)
+	}
+}
+
 func videoTracks(t *testing.T, r *room) int {
 	t.Helper()
 	var n int
@@ -377,6 +394,8 @@ func TestSlidesFreshPcReconnect(t *testing.T) {
 	}
 	waitFor(t, 20*time.Second, "first video track", func() bool { return videoTracks(t, r) >= 1 })
 	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	waitFor(t, 20*time.Second, "slide 1 before the reconnect", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	freshPeer(t, r)
 	var fresh bool
 	if err := s.eval("__freshPc()", &fresh); err != nil || !fresh {
 		t.Fatalf("fresh pc: %v %v", fresh, err)
