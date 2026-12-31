@@ -560,7 +560,11 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 		return
 	}
 	heard := r.hears(cap.At)
-	if r.voice.name.in(said) && !(cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said)) {
+	var known []string
+	if r.speakers != nil {
+		known = r.speakers.Names()
+	}
+	if r.voice.name.inFor(said, known) && !(cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said)) {
 		slog.Info("meeting: name_match", "meeting", r.view.ID, "caption_delay_ms", max(0, now.Sub(cap.At).Milliseconds()), "speak_mode", r.voice.mode,
 			"voice_state", r.voice.state.String(), "follow_up_open", r.voice.followOpen(now), "discarded", r.voice.mode == SpeakOff || !heard)
 	}
@@ -570,12 +574,14 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 	if cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said) {
 		r.voice.echo()
 	} else {
-		var known []string
 		if r.speakers != nil {
 			cap.Speaker = r.speakers.AttributeAt(cap.At, r.lastUserAt)
-			known = r.speakers.Names()
 		}
-		r.voice.user(said, cap.Speaker, known, now)
+		if r.voice.user(said, cap.Speaker, known, now) {
+			if s.endRepeat(r, "cleared") {
+				s.publish(r)
+			}
+		}
 		s.syncFollow(r)
 		r.lastUserAt = cap.At
 	}

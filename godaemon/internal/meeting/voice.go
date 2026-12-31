@@ -135,6 +135,7 @@ type voice struct {
 	rest     bool
 	late     bool
 	named    bool
+	silenced bool
 	hushed   bool
 	muting   bool
 	why      string
@@ -184,6 +185,7 @@ func (v *voice) set(mode string, now time.Time) {
 		return
 	}
 	v.mode = mode
+	v.silenced = false
 	v.passUntil = time.Time{}
 	v.clearFollowUp()
 	switch mode {
@@ -206,10 +208,11 @@ func (v *voice) set(mode string, now time.Time) {
 
 func (v *voice) restart(now time.Time) {
 	v.flush()
-	mode := v.mode
+	mode, silenced := v.mode, v.silenced
 	v.set(SpeakOff, now)
 	v.lastLoud, v.fresh = time.Time{}, true
 	v.set(mode, now)
+	v.silenced = silenced
 }
 
 func (v *voice) play(why string) {
@@ -321,6 +324,7 @@ func (v *voice) present(phase string) {
 		return
 	}
 	v.presentation = phase
+	v.silenced = false
 	if phase == "" {
 		v.turn++
 		v.rest = false
@@ -358,14 +362,14 @@ func (v *voice) begin(now time.Time) {
 	switch {
 	case v.mode == SpeakOff:
 		v.drop()
-	case v.mode == SpeakFree && !v.fresh:
+	case v.mode == SpeakFree && !v.fresh && !v.silenced:
 		v.play(whyFree)
 	case v.muting:
 		v.state, v.turnAt = dropping, v.turn
 		v.truncate()
-	case v.mode == SpeakCalled && v.presentation != "" && !v.fresh:
+	case v.mode == SpeakCalled && v.presentation != "" && !v.fresh && !v.silenced:
 		v.play(v.presented())
-	case v.mode == SpeakCalled && now.Before(v.passUntil) && pause >= restPause:
+	case v.mode != SpeakOff && now.Before(v.passUntil) && pause >= restPause:
 		v.passing = true
 		v.state, v.rest, v.late, v.until = holding, false, true, now.Add(callWait)
 	case v.named:
@@ -416,7 +420,7 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 	}
 	v.note(now)
 	v.tally(now)
-	if v.state == dropping && v.mode == SpeakFree && !v.fresh {
+	if v.state == dropping && v.mode == SpeakFree && !v.fresh && !v.silenced {
 		if v.current != nil && audible(in) {
 			v.current.out++
 		}
@@ -598,7 +602,17 @@ func calledBesideIntro(m nameMatcher, name, text string) bool {
 	if end := slices.IndexFunc(said, unicode.IsPunct); end >= 0 && end <= skip+1 {
 		skip = end + 1
 	}
-	return m.in(before) || m.in(string(said[skip:]))
+	return m.inWide(before) || m.inWide(string(said[skip:]))
+}
+
+func (v *voice) silence() {
+	v.silenced = true
+	v.named, v.rest, v.passing = false, false, false
+	v.passUntil = time.Time{}
+	v.clearFollowUp()
+	v.discard(v.held)
+	v.state, v.held, v.sure, v.lead = dropping, nil, 0, nil
+	v.turnAt = v.turn
 }
 
 func (v *voice) echo() {
@@ -632,9 +646,17 @@ func (v *voice) note(now time.Time) {
 	}
 }
 
-func (v *voice) user(text, who string, known []string, now time.Time) {
-	if v.state == playing && v.why == whyCalled && now.Sub(v.onset) < lateCaption {
-		return
+func (v *voice) activeForBareQuiet(now time.Time) bool {
+	playingNow := (v.state == playing || v.mode == SpeakFree && !v.fresh && !v.silenced) &&
+		(!v.lastLoud.IsZero() && now.Sub(v.lastLoud) < restPause || slices.ContainsFunc(v.held, func(p piece) bool { return audible(&p.frame) }))
+	return playingNow || v.state == holding && v.rest || v.followOpen(now) || now.Before(v.admitted)
+}
+
+func (v *voice) user(text, who string, known []string, now time.Time) bool {
+	decision := v.name.judge(text, known)
+	quiet := decision == matchQuiet || (decision == matchNone && v.activeForBareQuiet(now) && isBareQuietOrder(text))
+	if !quiet && v.state == playing && v.why == whyCalled && now.Sub(v.onset) < lateCaption {
+		return false
 	}
 	v.turn++
 	if v.fresh {
@@ -643,39 +665,47 @@ func (v *voice) user(text, who string, known []string, now time.Time) {
 			v.loud = notCounted
 		}
 	}
-	called := v.name.in(text)
+	if quiet {
+		v.silence()
+		return true
+	}
+	called := decision == matchCall
+	if called {
+		v.silenced = false
+	}
 	v.named = v.mode != SpeakOff && (v.named || called)
 	if v.mode == SpeakCalled {
-		v.follow(text, who, known, called, now)
+		v.follow(text, who, known, called, decision == matchMention, now)
 	}
 	if v.state != holding {
-		return
+		return false
 	}
-	if v.mode == SpeakFree {
+	if v.mode == SpeakFree && !v.silenced {
 		v.play(whyFree)
-		return
+		return false
 	}
-	if v.presentation != "" {
+	if v.presentation != "" && !v.silenced {
 		v.play(v.presented())
-		return
+		return false
 	}
 	if v.named {
 		v.play(whyCalled)
-		return
+		return false
 	}
 	if now.Before(v.admitted) {
 		if v.stale {
 			v.state, v.turnAt = dropping, v.turn
 			v.truncate()
-			return
+			return false
 		}
 		v.play(whyFollowUpWindow)
-		return
+		return false
 	}
 	v.rest = false
 	if until := v.onset.Add(callWait); v.until.Before(until) {
 		v.until = until
 	}
+	return false
 }
 
 func (v *voice) claude(c Caption, now time.Time) {
