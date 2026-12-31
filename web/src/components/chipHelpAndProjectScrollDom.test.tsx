@@ -40,7 +40,7 @@ test('電腦版：滑鼠停在主力晶片上不開狀態卡；尾端「?」開�
   assert.ok(document.querySelector('[role="dialog"][aria-label="主力晶片的顏色說明"]'))
 })
 
-test('手機版：主力區沒有「?」，也沒有狀態卡', async () => {
+test('窄版（≤720px，641–720 仍是主力 grid）：主力區沒有「?」，也沒有狀態卡', async () => {
   const original = window.matchMedia
   window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 720px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   try {

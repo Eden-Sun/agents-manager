@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { Bot, BotLimitHit } from '../api/types'
 import { limitHitWhen } from '../lib/limitHitWhen'
 import { KIND_LABEL } from './kindMeta'
-import { useMediaQuery } from '../hooks/useMediaQuery'
+import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { clipAfterRows, layoutBoxes, lineBudget, moreTitle } from '../lib/chipOverflow'
 import { chipTracked } from '../lib/supervisorProject'
 import { withProjectInitial } from '../lib/projectLabel'
@@ -158,12 +158,12 @@ function Chip({ it, dnd, lamp }: { it: ChipItem; dnd?: PinnedDnd; lamp?: boolean
   )
 }
 
-function ScrollRow({ items, label, selectedBotId, dnd }: { items: ChipItem[]; label: string; selectedBotId: string | null; dnd?: PinnedDnd }) {
+function ScrollRow({ items, label, selectedBotId, dnd, lamp }: { items: ChipItem[]; label: string; selectedBotId: string | null; dnd?: PinnedDnd; lamp?: boolean }) {
   if (items.length === 0) return null
-  return <ScrollRowBar items={items} label={label} selectedBotId={selectedBotId} dnd={dnd} />
+  return <ScrollRowBar items={items} label={label} selectedBotId={selectedBotId} dnd={dnd} lamp={lamp} />
 }
 
-function ScrollRowBar({ items, label, selectedBotId, dnd }: { items: ChipItem[]; label: string; selectedBotId: string | null; dnd?: PinnedDnd }) {
+function ScrollRowBar({ items, label, selectedBotId, dnd, lamp }: { items: ChipItem[]; label: string; selectedBotId: string | null; dnd?: PinnedDnd; lamp?: boolean }) {
   const t = useT()
   const barRef = useRef<HTMLDivElement | null>(null)
   const scroll = useHorizontalScroll(barRef, true)
@@ -178,7 +178,7 @@ function ScrollRowBar({ items, label, selectedBotId, dnd }: { items: ChipItem[];
       ) : null}
       <div className="unread-bar" ref={barRef} role="status" aria-live="polite" aria-label={label}>
         {items.map((it) => (
-          <Chip key={it.id} it={it} dnd={dnd} />
+          <Chip key={it.id} it={it} dnd={dnd} lamp={lamp} />
         ))}
         {dnd ? <span className="sr-only" aria-live="polite">{dnd.announce}</span> : null}
       </div>
@@ -206,6 +206,7 @@ export function UnreadChip() {
   const keptId = keepSelectedRow(selectedBotId, botUnread)
 
   const narrow = useMediaQuery(NARROW_QUERY)
+  const phone = useMediaQuery(PHONE_QUERY)
   const pinnedApiBotIds = useMemo(
     () => bots.filter((b) => b.primary && b.kind === 'claude-api').map((b) => b.id),
     [bots],
@@ -320,11 +321,12 @@ export function UnreadChip() {
   const [pinExpanded, setPinExpanded] = useState(false)
   const [pinRows, setPinRows] = useState(loadPinGridRows)
   const pinLayout = pinGridLayout(pinnedItems.length, pinExpanded, pinRows)
+  const pinGrid = narrow && !phone
   const shownPinned = useMemo(
-    () => (narrow ? pinnedItems.slice(0, pinLayout.shown) : pinnedItems),
-    [narrow, pinnedItems, pinLayout.shown],
+    () => (pinGrid ? pinnedItems.slice(0, pinLayout.shown) : pinnedItems),
+    [pinGrid, pinnedItems, pinLayout.shown],
   )
-  const hiddenPinned = useMemo(() => (narrow ? pinnedItems.slice(pinLayout.shown) : []), [narrow, pinnedItems, pinLayout.shown])
+  const hiddenPinned = useMemo(() => (pinGrid ? pinnedItems.slice(pinLayout.shown) : []), [pinGrid, pinnedItems, pinLayout.shown])
   const visiblePinned = useMemo(() => shownPinned.map((it) => it.id), [shownPinned])
   const names = useMemo(() => Object.fromEntries(pinnedItems.map((it) => [it.id, it.name])), [pinnedItems])
   const [legend, setLegend] = useState(false)
@@ -372,6 +374,17 @@ export function UnreadChip() {
   const hidden = hiddenItems.length
 
   if (items.length === 0) return null
+  if (phone) {
+    return (
+      <>
+        <PinHint />
+        <ScrollRow items={pinnedItems} label={t("主力 bot")} selectedBotId={selectedBotId} dnd={dnd} lamp />
+        <ScrollRow items={otherItems} label={t("在跑或剛完成的 bot")} selectedBotId={selectedBotId} />
+        <WorkModeChipController target={wmPopover} onClose={closeWmPopover} />
+        {legend ? <ChipLegend onClose={() => setLegend(false)} /> : null}
+      </>
+    )
+  }
   if (narrow) {
     return (
       <>
