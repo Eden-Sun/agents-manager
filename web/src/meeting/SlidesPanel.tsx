@@ -119,6 +119,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
           if (pendingPolls.current >= SHARE_POLLS || totalPolls.current >= SHARE_POLLS_MAX || Date.now() - pressedAt.current >= 10000) {
             setPending(false)
             setFailed('no_share')
+            void api().slides('no_share').catch(() => {})
           }
         }
       }
