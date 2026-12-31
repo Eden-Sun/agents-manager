@@ -1,0 +1,22 @@
+{
+  "id": "r5-relocate-double-resend",
+  "kind": "repo",
+  "difficulty": "hard",
+  "target": [
+    "internal/projectrelocate:TestAResendWaitingOnAnAbandonedMoveStartsItAgain",
+    "internal/projectrelocate:TestASecondResendWaitingOnTheFirstEndsAsANoOp"
+  ],
+  "fix": "6f2097c68067d743f2f8059adff8c9e72499f3d1",
+  "parent": "275777f0feb5012d9d121ea70f087a296ca6234a",
+  "subject": "fix(daemon): a resent project move that waited behind the first no longer reverts config.toml",
+  "fix_files": [
+    "godaemon/internal/projectrelocate/journal.go",
+    "godaemon/internal/projectrelocate/relocate.go"
+  ],
+  "hidden": [
+    "godaemon/internal/projectrelocate/journal_test.go"
+  ],
+  "packages": [
+    "./internal/projectrelocate/"
+  ]
+}

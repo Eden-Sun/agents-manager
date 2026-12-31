@@ -1,0 +1,203 @@
+diff --git a/godaemon/internal/projectrelocate/journal.go b/godaemon/internal/projectrelocate/journal.go
+index 7ee7cff..a4c4498 100644
+--- a/godaemon/internal/projectrelocate/journal.go
++++ b/godaemon/internal/projectrelocate/journal.go
+@@ -138,11 +138,6 @@ func (r Relocator) resume(ctx context.Context, project *db.Project, open *journa
+ 		return nil, true, ports.NewLcConflict("relocate_pending", map[string]any{"project_id": project.ID, "host": project.Host, "old": open.Old, "new": open.New})
+ 	}
+ 	rel := open.relocation(project.Host)
+-	set, err := r.lockIdle(ctx, project.ID)
+-	if err != nil {
+-		return nil, true, err
+-	}
+-	rel.Release = set
+ 	return &rel, true, nil
+ }
+ 
+@@ -207,11 +202,14 @@ func (r Relocator) recoverOne(ctx context.Context, projectID, host string, j jou
+ 	default:
+ 		return errors.New("the project path is neither the old nor the new path of the move")
+ 	}
+-	unlock, err := r.lockIdle(ctx, projectID)
++	locks, err := r.lockProjectBots(ctx, projectID)
+ 	if err != nil {
+ 		return err
+ 	}
+-	defer unlock()
++	defer locks.Unlock()
++	if err := r.checkIdle(ctx, projectID); err != nil {
++		return err
++	}
+ 	if err := r.RewriteDB(ctx, projectID, rel); err != nil {
+ 		return err
+ 	}
+diff --git a/godaemon/internal/projectrelocate/journal_test.go b/godaemon/internal/projectrelocate/journal_test.go
+index bcecfe4..1ea1dd9 100644
+--- a/godaemon/internal/projectrelocate/journal_test.go
++++ b/godaemon/internal/projectrelocate/journal_test.go
+@@ -5,6 +5,7 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"testing"
++	"testing/synctest"
+ 
+ 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+ 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+@@ -68,6 +69,80 @@ func TestResendingTheSamePathFinishesAHalfDoneMove(t *testing.T) {
+ 	}
+ }
+ 
++func TestWaitingResendUsesTheOutcomeOfTheFirstMove(t *testing.T) {
++	for _, tc := range []struct {
++		name, outcome string
++		deletedBot    bool
++	}{
++		{"completed", "done", false},
++		{"abandoned", "abandoned", false},
++		{"no live bots", "done", true},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				e := newEnv(t)
++				nw := e.moved()
++				move, bot := e.halfMoved(nw)
++				if tc.deletedBot {
++					e.exec("UPDATE bots SET deleted_at='2026-09-15T00:00:00.000Z' WHERE id=?", bot)
++				}
++				second := e.concurrentResend(move, tc.outcome)
++				if got := e.journalStatus(move.Intent); got != tc.outcome {
++					t.Fatalf("journal = %s, want %s", got, tc.outcome)
++				}
++				if tc.outcome == "done" {
++					if second != nil {
++						t.Fatalf("expected no-op, got %+v", second)
++					}
++					if got := e.strings("SELECT cwd FROM bots WHERE id=?", bot); got[0] != nw+"/sub" {
++						t.Fatalf("cwd = %v", got)
++					}
++				} else if second == nil || second.Intent != "" || second.Old != e.old || second.New != nw {
++					t.Fatalf("expected fresh move, got %+v", second)
++				}
++			})
++		})
++	}
++}
++
++func (e *env) concurrentResend(move core.Relocation, outcome string) *core.Relocation {
++	e.t.Helper()
++	first, err := e.r.Prepare(e.ctx, "p", move.New)
++	if err != nil || first == nil || first.Intent != move.Intent {
++		e.t.Fatalf("first resend = %+v, %v", first, err)
++	}
++	var second *core.Relocation
++	var secondErr error
++	done := make(chan struct{})
++	go func() {
++		second, secondErr = e.r.Prepare(e.ctx, "p", move.New)
++		close(done)
++	}()
++	synctest.Wait()
++	select {
++	case <-done:
++		e.t.Fatal("second resend returned while the first held the locks")
++	default:
++	}
++	if outcome == "done" {
++		if err := e.r.RewriteDB(e.ctx, "p", *first); err != nil {
++			e.t.Fatal(err)
++		}
++	} else {
++		e.exec("UPDATE projects SET path=? WHERE id='p'", move.Old)
++		e.r.Abandon(e.ctx, *first, "restored config")
++	}
++	first.Release()
++	<-done
++	if secondErr != nil {
++		e.t.Fatal(secondErr)
++	}
++	if second != nil {
++		e.t.Cleanup(second.Release)
++	}
++	return second
++}
++
+ func TestAnOpenMoveBlocksADifferentPath(t *testing.T) {
+ 	e := newEnv(t)
+ 	nw := e.moved()
+diff --git a/godaemon/internal/projectrelocate/relocate.go b/godaemon/internal/projectrelocate/relocate.go
+index f200871..83f207b 100644
+--- a/godaemon/internal/projectrelocate/relocate.go
++++ b/godaemon/internal/projectrelocate/relocate.go
+@@ -192,6 +192,24 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	locks, err := r.lockProjectBots(ctx, projectID)
++	if err != nil {
++		return nil, err
++	}
++	rel, err := r.prepareLocked(ctx, projectID, newPath)
++	if err != nil || rel == nil {
++		locks.Unlock()
++		return nil, err
++	}
++	if err := r.checkIdle(ctx, projectID); err != nil {
++		locks.Unlock()
++		return nil, err
++	}
++	rel.Release = locks.Unlock
++	return rel, nil
++}
++
++func (r Relocator) prepareLocked(ctx context.Context, projectID, newPath string) (*core.Relocation, error) {
+ 	var project *db.Project
+ 	var live []db.Project
+ 	var open *journal
+@@ -247,36 +265,31 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
+ 	if !isDir {
+ 		return nil, notFound(newPath)
+ 	}
+-	unlock, err := r.lockIdle(ctx, projectID)
+-	if err != nil {
+-		return nil, err
+-	}
+-	return &core.Relocation{Old: old, New: newPath, Host: project.Host, Label: project.Label, Home: home, Release: unlock}, nil
++	return &core.Relocation{Old: old, New: newPath, Host: project.Host, Label: project.Label, Home: home}, nil
+ }
+ 
+-func (r Relocator) lockIdle(ctx context.Context, projectID string) (func(), error) {
++func (r Relocator) lockProjectBots(ctx context.Context, projectID string) (ports.BotLockSet, error) {
+ 	bots, err := r.projectBots(ctx, projectID)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	ids := make([]ports.BotID, 0, len(bots))
++	ids := make([]ports.BotID, 1, len(bots)+1)
++	ids[0] = IntentKind + ":" + projectID
+ 	for _, b := range bots {
+ 		ids = append(ids, b.ID)
+ 	}
+-	set, err := r.Locks.LockBotsInOrder(ctx, ids)
+-	if err != nil {
+-		return nil, err
+-	}
++	return r.Locks.LockBotsInOrder(ctx, ids)
++}
++
++func (r Relocator) checkIdle(ctx context.Context, projectID string) error {
+ 	running, err := r.runningBots(ctx, projectID)
+ 	if err != nil {
+-		set.Unlock()
+-		return nil, err
++		return err
+ 	}
+ 	if len(running) > 0 {
+-		set.Unlock()
+-		return nil, ports.NewLcConflict("bots_running", map[string]any{"project_id": projectID, "bots": running})
++		return ports.NewLcConflict("bots_running", map[string]any{"project_id": projectID, "bots": running})
+ 	}
+-	return set.Unlock, nil
++	return nil
+ }
+ 
+ func (r Relocator) projectBots(ctx context.Context, projectID string) ([]db.Bot, error) {

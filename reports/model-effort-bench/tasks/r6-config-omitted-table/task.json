@@ -1,0 +1,22 @@
+{
+  "id": "r6-config-omitted-table",
+  "kind": "repo",
+  "difficulty": "hard",
+  "target": [
+    "internal/config:TestOmittedTableKeepsItsHeaderUnknownKeysAndComments"
+  ],
+  "fix": "f91c882d803feb0683147459ebf59dd0ec3f8034",
+  "parent": "3f475855647fd85a4b051944d5343fda83ce1a04",
+  "subject": "fix(godaemon): 省略整張表時保留表裡的未知鍵、表頭與註解，[codex] STOP_HOOK 之類不再被寫回刪掉（#2534 審查退回）",
+  "fix_files": [
+    "godaemon/internal/tomltext/merge.go",
+    "godaemon/internal/tomltext/place.go"
+  ],
+  "hidden": [
+    "godaemon/internal/config/owned_sections_test.go"
+  ],
+  "packages": [
+    "./internal/config/",
+    "./internal/tomltext/"
+  ]
+}

@@ -1,0 +1,14 @@
+$ go build ./... rc=0
+go-shim: 在本機沙箱跑（build 名額 1/不限）
+
+
+$ go vet ./internal/config/ ./internal/tomltext/ rc=0
+go-shim: 在本機沙箱跑（build 名額 1/4）
+
+
+$ go test ./internal/config/ ./internal/tomltext/ rc=0 build_failed=False
+PASS
+ok  	github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext	0.008s
+PASS
+ok  	github.com/Eden-Sun/agents-manager/godaemon/internal/config	0.209s
+go-shim: 在本機沙箱跑（light 名額 3/6）

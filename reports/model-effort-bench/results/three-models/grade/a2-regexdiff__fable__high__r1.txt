@@ -1,0 +1,16 @@
+$ go build ./... rc=0
+
+
+$ go vet ./regexdiff/ rc=0
+
+
+$ go test ./regexdiff/ rc=1 build_failed=False
+    zz_brute_test.go:342: differ=355 equal=45 long=1
+    zz_brute_test.go:342: differ=345 equal=55 long=4
+    zz_brute_test.go:342: differ=350 equal=50 long=5
+    zz_brute_test.go:342: differ=335 equal=65 long=4
+    zz_brute_test.go:342: differ=335 equal=65 long=3
+    zz_brute_test.go:342: differ=344 equal=56 long=2
+    zz_brute_test.go:342: differ=337 equal=63 long=4
+    zz_brute_test.go:342: differ=343 equal=57 long=4
+FAIL	bench/regexdiff	905.934s

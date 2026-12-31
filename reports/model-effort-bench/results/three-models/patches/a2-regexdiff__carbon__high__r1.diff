@@ -1,0 +1,4472 @@
+diff --git a/regexdiff/internal_debug_test.go b/regexdiff/internal_debug_test.go
+new file mode 100644
+index 0000000..2e0be5a
+--- /dev/null
++++ b/regexdiff/internal_debug_test.go
+@@ -0,0 +1,62 @@
++package regexdiff
++
++import (
++	"math/rand"
++	"testing"
++)
++
++func TestSparseVsBitsetDeterminizerAndLockstep(t *testing.T) {
++	rng := rand.New(rand.NewSource(777))
++	for trial := 0; trial < 500; trial++ {
++		pa := genInternalPat(rng, 3, "abcd")
++		raw := parsePattern(pa)
++		parts, reps := buildMinterms(raw, raw)
++		eng := newEngine(parts, reps)
++		id := eng.lowerRaw(raw)
++		m := eng.compileNFA(id)
++		if m.n == 0 {
++			continue
++		}
++
++		// Determinize with bitset mode
++		sdBit := newSubsetDeterminizer(m)
++		for !sdBit.done() {
++			sdBit.step(0)
++		}
++		dBit := sdBit.finish()
++
++		// Force sparse mode on the exact same NFA!
++		sdSparse := &subsetDeterminizer{
++			m:         m,
++			K:         m.K,
++			useBits:   false,
++			sparseVis: make(map[string]int32, 64),
++			seenStamp: make([]int32, m.n),
++		}
++		init := make([]int32, len(m.starts))
++		copy(init, m.starts)
++		sdSparse.internSparse(init)
++		for !sdSparse.done() {
++			sdSparse.step(0)
++		}
++		dSparse := sdSparse.finish()
++
++		// Check dBit and dSparse are equivalent!
++		p1, _ := dfaProduct(dBit, dfaComplement(dSparse), opAnd, 0)
++		p2, _ := dfaProduct(dfaComplement(dBit), dSparse, opAnd, 0)
++		if !p1.isEmpty() || !p2.isEmpty() {
++			t.Fatalf("trial %d (%q): bitset vs sparse DFA mismatch!", trial, pa)
++		}
++
++		// Also verify complementLockstepNFA against !id!
++		lockNFA := eng.complementLockstepNFA(id)
++		dLock, _ := nfaToDFA(lockNFA, 0)
++		dComp := dfaComplement(dBit)
++		q1, _ := dfaProduct(dLock, dfaComplement(dComp), opAnd, 0)
++		q2, _ := dfaProduct(dfaComplement(dLock), dComp, opAnd, 0)
++		if !q1.isEmpty() || !q2.isEmpty() {
++			t.Fatalf("trial %d (%q): complementLockstepNFA mismatch!", trial, pa)
++		}
++		_ = reps
++	}
++}
+diff --git a/regexdiff/regexdiff.go b/regexdiff/regexdiff.go
+index de654af..9e763cd 100644
+--- a/regexdiff/regexdiff.go
++++ b/regexdiff/regexdiff.go
+@@ -1,5 +1,3536 @@
+ package regexdiff
+ 
++import (
++	"encoding/binary"
++	"math/bits"
++	"slices"
++)
++
++const (
++	all26Mask        uint32 = (1 << 26) - 1
++	maxCollapseBound int    = 10000
++	maxDerivPairs    int    = 32
++	defaultDFALimit  int    = 512
++	mergeDFALimit    int    = 2048
++)
++
++// Distinguish checks whether patterns a and b match different sets of strings
++// over 'a'..'z'. If so, it returns the shortest (and among shortest,
++// lexicographically first) string matched by exactly one of a or b, and true.
++// Otherwise it returns "", false.
+ func Distinguish(a, b string) (witness string, differ bool) {
+-	panic("not implemented")
++	if a == b {
++		return "", false
++	}
++
++	rawA := parsePattern(a)
++	rawB := parsePattern(b)
++
++	parts, reps := buildMinterms(rawA, rawB)
++	eng := newEngine(parts, reps)
++
++	idA := eng.lowerRaw(rawA)
++	idB := eng.lowerRaw(rawB)
++
++	if idA == idB {
++		return "", false
++	}
++	if eng.nodes[idA].nullable != eng.nodes[idB].nullable {
++		return "", true
++	}
++
++	// Fast stage: Shortlex BFS over Brzozowski derivatives with bisimulation up to congruence.
++	if w, diff, ok := eng.shortlexDerivSearch(idA, idB); ok {
++		return w, diff
++	}
++
++	// Complete stage: Bidirectional minimized DFA / trimmed NFA compilation + exact NFA shortlex search.
++	diffID := eng.mkOr(
++		eng.mkAnd(idA, eng.mkNot(idB)),
++		eng.mkAnd(eng.mkNot(idA), idB),
++	)
++	if diffID == idEmpty {
++		return "", false
++	}
++	if eng.nodes[diffID].nullable {
++		return "", true
++	}
++
++	nfa := eng.compileNFA(diffID)
++	return solveShortlexNFA(nfa, reps)
++}
++
++// ---------------------------------------------------------------------------
++// 1. Raw AST & Recursive-Descent Parser
++// ---------------------------------------------------------------------------
++
++type rawKind uint8
++
++const (
++	rawEps rawKind = iota
++	rawChar
++	rawNot
++	rawOr
++	rawAnd
++	rawConcat
++	rawRepeat
++)
++
++type rawNode struct {
++	kind rawKind
++	mask uint32
++	min  int
++	max  int // -1 means infinity
++	sub  *rawNode
++	kids []*rawNode
++}
++
++type parser struct {
++	s   string
++	pos int
++}
++
++func parsePattern(s string) *rawNode {
++	p := parser{s: s}
++	return p.parseExpr()
++}
++
++func (p *parser) parseExpr() *rawNode {
++	first := p.parseInter()
++	if p.pos >= len(p.s) || p.s[p.pos] != '|' {
++		return first
++	}
++	kids := []*rawNode{first}
++	for p.pos < len(p.s) && p.s[p.pos] == '|' {
++		p.pos++
++		kids = append(kids, p.parseInter())
++	}
++	return &rawNode{kind: rawOr, kids: kids}
++}
++
++func (p *parser) parseInter() *rawNode {
++	first := p.parseConcat()
++	if p.pos >= len(p.s) || p.s[p.pos] != '&' {
++		return first
++	}
++	kids := []*rawNode{first}
++	for p.pos < len(p.s) && p.s[p.pos] == '&' {
++		p.pos++
++		kids = append(kids, p.parseConcat())
++	}
++	return &rawNode{kind: rawAnd, kids: kids}
++}
++
++func (p *parser) parseConcat() *rawNode {
++	var kids []*rawNode
++	for p.pos < len(p.s) {
++		ch := p.s[p.pos]
++		if ch == ')' || ch == '&' || ch == '|' {
++			break
++		}
++		kids = append(kids, p.parseItem())
++	}
++	if len(kids) == 0 {
++		return &rawNode{kind: rawEps}
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	return &rawNode{kind: rawConcat, kids: kids}
++}
++
++func (p *parser) parseItem() *rawNode {
++	if p.s[p.pos] == '!' {
++		p.pos++
++		return &rawNode{kind: rawNot, sub: p.parseItem()}
++	}
++	atom := p.parseAtom()
++	if p.pos < len(p.s) {
++		switch p.s[p.pos] {
++		case '*':
++			p.pos++
++			return &rawNode{kind: rawRepeat, sub: atom, min: 0, max: -1}
++		case '+':
++			p.pos++
++			return &rawNode{kind: rawRepeat, sub: atom, min: 1, max: -1}
++		case '?':
++			p.pos++
++			return &rawNode{kind: rawRepeat, sub: atom, min: 0, max: 1}
++		case '{':
++			lo, hi := p.parseBraceQuant()
++			return &rawNode{kind: rawRepeat, sub: atom, min: lo, max: hi}
++		}
++	}
++	return atom
++}
++
++func (p *parser) parseBraceQuant() (int, int) {
++	p.pos++ // '{'
++	m := p.parseInt()
++	if p.s[p.pos] == '}' {
++		p.pos++
++		return m, m
++	}
++	p.pos++ // ','
++	if p.s[p.pos] == '}' {
++		p.pos++
++		return m, -1
++	}
++	n := p.parseInt()
++	p.pos++ // '}'
++	return m, n
++}
++
++func (p *parser) parseInt() int {
++	v := 0
++	for p.pos < len(p.s) && p.s[p.pos] >= '0' && p.s[p.pos] <= '9' {
++		v = v*10 + int(p.s[p.pos]-'0')
++		p.pos++
++	}
++	return v
++}
++
++func (p *parser) parseAtom() *rawNode {
++	ch := p.s[p.pos]
++	switch ch {
++	case '.':
++		p.pos++
++		return &rawNode{kind: rawChar, mask: all26Mask}
++	case '(':
++		p.pos++
++		e := p.parseExpr()
++		p.pos++ // ')'
++		return e
++	case '[':
++		return p.parseClass()
++	default:
++		p.pos++
++		return &rawNode{kind: rawChar, mask: 1 << (ch - 'a')}
++	}
++}
++
++func (p *parser) parseClass() *rawNode {
++	p.pos++ // '['
++	neg := false
++	if p.s[p.pos] == '^' {
++		neg = true
++		p.pos++
++	}
++	var mask uint32
++	for p.s[p.pos] != ']' {
++		lo := p.s[p.pos]
++		p.pos++
++		if p.s[p.pos] == '-' {
++			p.pos++
++			hi := p.s[p.pos]
++			p.pos++
++			for c := lo; c <= hi; c++ {
++				mask |= 1 << (c - 'a')
++			}
++		} else {
++			mask |= 1 << (lo - 'a')
++		}
++	}
++	p.pos++ // ']'
++	if neg {
++		mask = (^mask) & all26Mask
++	}
++	return &rawNode{kind: rawChar, mask: mask}
++}
++
++// ---------------------------------------------------------------------------
++// 2. Alphabet Minterm Compression
++// ---------------------------------------------------------------------------
++
++func buildMinterms(a, b *rawNode) ([]uint32, []byte) {
++	parts := []uint32{all26Mask}
++	var refine func(n *rawNode)
++	refine = func(n *rawNode) {
++		switch n.kind {
++		case rawChar:
++			m := n.mask & all26Mask
++			if m == 0 || m == all26Mask {
++				return
++			}
++			next := make([]uint32, 0, len(parts)+2)
++			for _, p := range parts {
++				p1 := p & m
++				p2 := p &^ m
++				if p1 != 0 && p2 != 0 {
++					next = append(next, p1, p2)
++				} else {
++					next = append(next, p)
++				}
++			}
++			parts = next
++		case rawNot, rawRepeat:
++			refine(n.sub)
++		case rawOr, rawAnd, rawConcat:
++			for _, k := range n.kids {
++				refine(k)
++			}
++		}
++	}
++	refine(a)
++	refine(b)
++
++	slices.SortFunc(parts, func(x, y uint32) int {
++		return bits.TrailingZeros32(x) - bits.TrailingZeros32(y)
++	})
++	reps := make([]byte, len(parts))
++	for i, p := range parts {
++		reps[i] = byte('a' + bits.TrailingZeros32(p))
++	}
++	return parts, reps
++}
++
++// ---------------------------------------------------------------------------
++// 3. Hash-Consed Canonical AST & Algebraic Simplifier
++// ---------------------------------------------------------------------------
++
++type nodeKind uint8
++
++const (
++	kindEmpty nodeKind = iota
++	kindEps
++	kindChar
++	kindNot
++	kindOr
++	kindAnd
++	kindConcat
++	kindRepeat
++)
++
++type nodeID int32
++
++const (
++	idEmpty nodeID = 0
++	idEps   nodeID = 1
++	idSigma nodeID = 2
++	idAll   nodeID = 3
++)
++
++type astNode struct {
++	kind     nodeKind
++	nullable bool
++	mask     uint32
++	support  uint32
++	fixLen   int
++	min      int
++	max      int // -1 = inf
++	sub      nodeID
++	kids     []nodeID
++}
++
++type repKey struct {
++	sub nodeID
++	min int
++	max int
++}
++
++type derivKey struct {
++	id  nodeID
++	sym uint8
++}
++
++type dfaMemoEntry struct {
++	tried bool
++	ok    bool
++	dfa   *DFA
++}
++
++type engine struct {
++	parts     []uint32
++	reps      []byte
++	K         int
++	fullKMask uint32
++
++	nodes      []astNode
++	charIntern map[uint32]nodeID
++	notIntern  map[nodeID]nodeID
++	repIntern  map[repKey]nodeID
++	listIntern map[string]nodeID
++	keyScratch []byte
++
++	notCache   map[nodeID]nodeID
++	revCache   map[nodeID]nodeID
++	derivCache map[derivKey]nodeID
++
++	dfaCache map[nodeID]dfaMemoEntry
++	nfaCache map[nodeID]*NFA
++}
++
++func newEngine(parts []uint32, reps []byte) *engine {
++	K := len(parts)
++	fullMask := (uint32(1) << K) - 1
++	e := &engine{
++		parts:      parts,
++		reps:       reps,
++		K:          K,
++		fullKMask:  fullMask,
++		nodes:      make([]astNode, 4, 256),
++		charIntern: make(map[uint32]nodeID, 32),
++		notIntern:  make(map[nodeID]nodeID, 64),
++		repIntern:  make(map[repKey]nodeID, 64),
++		listIntern: make(map[string]nodeID, 128),
++		keyScratch: make([]byte, 0, 128),
++		notCache:   make(map[nodeID]nodeID, 64),
++		revCache:   make(map[nodeID]nodeID, 64),
++		derivCache: make(map[derivKey]nodeID, 256),
++		dfaCache:   make(map[nodeID]dfaMemoEntry, 64),
++		nfaCache:   make(map[nodeID]*NFA, 64),
++	}
++	e.nodes[idEmpty] = astNode{kind: kindEmpty, nullable: false, support: 0, fixLen: -1}
++	e.nodes[idEps] = astNode{kind: kindEps, nullable: true, support: 0, fixLen: 0}
++	e.nodes[idSigma] = astNode{kind: kindChar, nullable: false, mask: fullMask, support: fullMask, fixLen: 1}
++	e.nodes[idAll] = astNode{kind: kindRepeat, nullable: true, sub: idSigma, min: 0, max: -1, support: fullMask, fixLen: -1}
++
++	e.charIntern[fullMask] = idSigma
++	e.repIntern[repKey{sub: idSigma, min: 0, max: -1}] = idAll
++	e.notCache[idEmpty] = idAll
++	e.notCache[idAll] = idEmpty
++	e.revCache[idEmpty] = idEmpty
++	e.revCache[idEps] = idEps
++	e.revCache[idSigma] = idSigma
++	e.revCache[idAll] = idAll
++	return e
++}
++
++func (e *engine) projectMask(mask26 uint32) uint32 {
++	var km uint32
++	for i, p := range e.parts {
++		if (mask26 & p) != 0 {
++			km |= 1 << i
++		}
++	}
++	return km
++}
++
++func (e *engine) lowerRaw(n *rawNode) nodeID {
++	switch n.kind {
++	case rawEps:
++		return idEps
++	case rawChar:
++		return e.mkChar(e.projectMask(n.mask))
++	case rawNot:
++		return e.mkNot(e.lowerRaw(n.sub))
++	case rawOr:
++		kids := make([]nodeID, len(n.kids))
++		for i, k := range n.kids {
++			kids[i] = e.lowerRaw(k)
++		}
++		return e.mkOr(kids...)
++	case rawAnd:
++		kids := make([]nodeID, len(n.kids))
++		for i, k := range n.kids {
++			kids[i] = e.lowerRaw(k)
++		}
++		return e.mkAnd(kids...)
++	case rawConcat:
++		kids := make([]nodeID, len(n.kids))
++		for i, k := range n.kids {
++			kids[i] = e.lowerRaw(k)
++		}
++		return e.mkConcat(kids...)
++	case rawRepeat:
++		return e.mkRepeat(e.lowerRaw(n.sub), n.min, n.max)
++	default:
++		return idEmpty
++	}
++}
++
++func (e *engine) internList(kind nodeKind, kids []nodeID) (nodeID, bool) {
++	buf := e.keyScratch[:0]
++	buf = append(buf, byte(kind))
++	for _, k := range kids {
++		buf = binary.LittleEndian.AppendUint32(buf, uint32(k))
++	}
++	e.keyScratch = buf
++	if id, ok := e.listIntern[string(buf)]; ok {
++		return id, true
++	}
++	return 0, false
++}
++
++func (e *engine) addNode(nd astNode) nodeID {
++	id := nodeID(len(e.nodes))
++	e.nodes = append(e.nodes, nd)
++	return id
++}
++
++func (e *engine) mkChar(mask uint32) nodeID {
++	mask &= e.fullKMask
++	if mask == 0 {
++		return idEmpty
++	}
++	if id, ok := e.charIntern[mask]; ok {
++		return id
++	}
++	id := e.addNode(astNode{
++		kind:     kindChar,
++		nullable: false,
++		mask:     mask,
++		support:  mask,
++		fixLen:   1,
++	})
++	e.charIntern[mask] = id
++	return id
++}
++
++func (e *engine) knownNegation(x nodeID) (nodeID, bool) {
++	if e.nodes[x].kind == kindNot {
++		return e.nodes[x].sub, true
++	}
++	if neg, ok := e.notCache[x]; ok {
++		return neg, true
++	}
++	if neg, ok := e.notIntern[x]; ok {
++		return neg, true
++	}
++	return 0, false
++}
++
++func (e *engine) mkNot(x nodeID) nodeID {
++	if id, ok := e.notCache[x]; ok {
++		return id
++	}
++	nd := e.nodes[x]
++	var res nodeID
++	switch nd.kind {
++	case kindEmpty:
++		res = idAll
++	case kindNot:
++		res = nd.sub
++	case kindOr:
++		negKids := make([]nodeID, len(nd.kids))
++		for i, k := range nd.kids {
++			negKids[i] = e.mkNot(k)
++		}
++		res = e.mkAnd(negKids...)
++	case kindAnd:
++		negKids := make([]nodeID, len(nd.kids))
++		for i, k := range nd.kids {
++			negKids[i] = e.mkNot(k)
++		}
++		res = e.mkOr(negKids...)
++	default:
++		if id, ok := e.notIntern[x]; ok {
++			res = id
++		} else {
++			res = e.addNode(astNode{
++				kind:     kindNot,
++				nullable: !nd.nullable,
++				support:  e.fullKMask,
++				fixLen:   -1,
++				sub:      x,
++			})
++			e.notIntern[x] = res
++		}
++	}
++	e.notCache[x] = res
++	if _, exists := e.notCache[res]; !exists {
++		e.notCache[res] = x
++	}
++	return res
++}
++
++func (e *engine) mkOr(in ...nodeID) nodeID {
++	var flat []nodeID
++	var charMask uint32
++	hasEps := false
++	hasOtherNullable := false
++
++	var collect func(id nodeID)
++	collect = func(id nodeID) {
++		nd := e.nodes[id]
++		switch nd.kind {
++		case kindEmpty:
++			return
++		case kindEps:
++			hasEps = true
++		case kindChar:
++			charMask |= nd.mask
++		case kindOr:
++			for _, k := range nd.kids {
++				collect(k)
++			}
++		default:
++			if nd.nullable {
++				hasOtherNullable = true
++			}
++			flat = append(flat, id)
++		}
++	}
++	for _, id := range in {
++		if id == idAll {
++			return idAll
++		}
++		collect(id)
++	}
++	for _, id := range flat {
++		if id == idAll {
++			return idAll
++		}
++	}
++
++	if charMask != 0 {
++		// Check if any Repeat(Char(m2), min, max) with min <= 1 && (max == -1 || max >= 1) subsumes bits of charMask.
++		for _, id := range flat {
++			nd := e.nodes[id]
++			if nd.kind == kindRepeat && nd.min <= 1 && (nd.max == -1 || nd.max >= 1) {
++				sub := e.nodes[nd.sub]
++				if sub.kind == kindChar {
++					charMask &^= sub.mask
++				}
++			}
++		}
++		if charMask != 0 {
++			flat = append(flat, e.mkChar(charMask))
++		}
++	}
++	if hasEps && !hasOtherNullable {
++		flat = append(flat, idEps)
++	}
++
++	if len(flat) == 0 {
++		return idEmpty
++	}
++	if len(flat) == 1 {
++		return flat[0]
++	}
++
++	slices.Sort(flat)
++	flat = slices.Compact(flat)
++	if len(flat) == 1 {
++		return flat[0]
++	}
++
++	// Check complement x | !x = All, "" | .+ = All, and absorption (!S | (S & R) -> !S | R, S | (S & R) -> S).
++	present := make(map[nodeID]struct{}, len(flat))
++	for _, id := range flat {
++		present[id] = struct{}{}
++	}
++	plusSigma, hasPlusSigma := e.repIntern[repKey{sub: idSigma, min: 1, max: -1}]
++	if hasPlusSigma {
++		if _, ok1 := present[idEps]; ok1 {
++			if _, ok2 := present[plusSigma]; ok2 {
++				return idAll
++			}
++		}
++	}
++	for _, id := range flat {
++		if neg, ok := e.knownNegation(id); ok {
++			if _, hasNeg := present[neg]; hasNeg {
++				return idAll
++			}
++		}
++	}
++
++	changed := false
++	filtered := make([]nodeID, 0, len(flat))
++	for _, id := range flat {
++		nd := e.nodes[id]
++		if nd.kind == kindAnd {
++			drop := false
++			var keptSub []nodeID
++			subChanged := false
++			for _, sk := range nd.kids {
++				if _, hasSame := present[sk]; hasSame {
++					// S | (S & R) == S -> drop this whole And term.
++					drop = true
++					break
++				}
++				if neg, ok := e.knownNegation(sk); ok {
++					if _, hasNeg := present[neg]; hasNeg {
++						// !S | (S & R) == !S | R -> remove sk from this And term.
++						subChanged = true
++						continue
++					}
++				}
++				keptSub = append(keptSub, sk)
++			}
++			if drop {
++				changed = true
++				continue
++			}
++			if subChanged {
++				changed = true
++				if len(keptSub) == 0 {
++					return idAll
++				}
++				filtered = append(filtered, e.mkAnd(keptSub...))
++				continue
++			}
++		}
++		filtered = append(filtered, id)
++	}
++	if changed {
++		return e.mkOr(filtered...)
++	}
++
++	if id, ok := e.internList(kindOr, flat); ok {
++		return id
++	}
++
++	nullable := false
++	var support uint32
++	fixLen := e.nodes[flat[0]].fixLen
++	for _, k := range flat {
++		kn := e.nodes[k]
++		if kn.nullable {
++			nullable = true
++		}
++		support |= kn.support
++		if kn.fixLen != fixLen {
++			fixLen = -1
++		}
++	}
++	kidsCopy := slices.Clone(flat)
++	id := e.addNode(astNode{
++		kind:     kindOr,
++		nullable: nullable,
++		support:  support,
++		fixLen:   fixLen,
++		kids:     kidsCopy,
++	})
++	e.listIntern[string(e.keyScratch)] = id
++	return id
++}
++
++func (e *engine) mkAnd(in ...nodeID) nodeID {
++	var flat []nodeID
++	charMask := e.fullKMask
++	hasChar := false
++	hasEps := false
++
++	var collect func(id nodeID) bool // returns false if Empty encountered
++	collect = func(id nodeID) bool {
++		if id == idEmpty {
++			return false
++		}
++		if id == idAll {
++			return true
++		}
++		nd := e.nodes[id]
++		switch nd.kind {
++		case kindEps:
++			hasEps = true
++		case kindChar:
++			hasChar = true
++			charMask &= nd.mask
++			if charMask == 0 {
++				return false
++			}
++		case kindAnd:
++			for _, k := range nd.kids {
++				if !collect(k) {
++					return false
++				}
++			}
++		default:
++			flat = append(flat, id)
++		}
++		return true
++	}
++
++	for _, id := range in {
++		if !collect(id) {
++			return idEmpty
++		}
++	}
++
++	if hasEps && hasChar {
++		return idEmpty
++	}
++	if hasEps {
++		for _, id := range flat {
++			if !e.nodes[id].nullable {
++				return idEmpty
++			}
++		}
++		return idEps
++	}
++	if hasChar {
++		flat = append(flat, e.mkChar(charMask))
++	}
++
++	if len(flat) == 0 {
++		return idAll
++	}
++	if len(flat) == 1 {
++		return flat[0]
++	}
++
++	slices.Sort(flat)
++	flat = slices.Compact(flat)
++	if len(flat) == 1 {
++		return flat[0]
++	}
++
++	// Fixed-length conflict check & complement x & !x = Empty check.
++	knownFixLen := -1
++	present := make(map[nodeID]struct{}, len(flat))
++	for _, id := range flat {
++		present[id] = struct{}{}
++		fl := e.nodes[id].fixLen
++		if fl >= 0 {
++			if knownFixLen >= 0 && knownFixLen != fl {
++				return idEmpty
++			}
++			knownFixLen = fl
++		}
++	}
++	for _, id := range flat {
++		if neg, ok := e.knownNegation(id); ok {
++			if _, hasNeg := present[neg]; hasNeg {
++				return idEmpty
++			}
++		}
++	}
++
++	// Boolean absorption: S & (S | R) -> S, and S & (!S | R) -> S & R.
++	changed := false
++	filtered := make([]nodeID, 0, len(flat))
++	for _, id := range flat {
++		nd := e.nodes[id]
++		if nd.kind == kindOr {
++			drop := false
++			var keptSub []nodeID
++			subChanged := false
++			for _, sk := range nd.kids {
++				if _, hasSame := present[sk]; hasSame {
++					drop = true
++					break
++				}
++				if neg, ok := e.knownNegation(sk); ok {
++					if _, hasNeg := present[neg]; hasNeg {
++						subChanged = true
++						continue
++					}
++				}
++				keptSub = append(keptSub, sk)
++			}
++			if drop {
++				changed = true
++				continue
++			}
++			if subChanged {
++				changed = true
++				if len(keptSub) == 0 {
++					return idEmpty
++				}
++				filtered = append(filtered, e.mkOr(keptSub...))
++				continue
++			}
++		}
++		filtered = append(filtered, id)
++	}
++	if changed {
++		return e.mkAnd(filtered...)
++	}
++
++	if id, ok := e.internList(kindAnd, flat); ok {
++		return id
++	}
++
++	nullable := true
++	support := e.fullKMask
++	for _, k := range flat {
++		kn := e.nodes[k]
++		if !kn.nullable {
++			nullable = false
++		}
++		support &= kn.support
++	}
++	kidsCopy := slices.Clone(flat)
++	id := e.addNode(astNode{
++		kind:     kindAnd,
++		nullable: nullable,
++		support:  support,
++		fixLen:   knownFixLen,
++		kids:     kidsCopy,
++	})
++	e.listIntern[string(e.keyScratch)] = id
++	return id
++}
++
++func (e *engine) asBaseRepeat(id nodeID) (nodeID, int, int) {
++	nd := e.nodes[id]
++	if nd.kind == kindRepeat {
++		return nd.sub, nd.min, nd.max
++	}
++	return id, 1, 1
++}
++
++func addMaxBound(a, b int) int {
++	if a == -1 || b == -1 {
++		return -1
++	}
++	return a + b
++}
++
++func (e *engine) mkConcat(in ...nodeID) nodeID {
++	var stack []nodeID
++
++	var push func(id nodeID) bool // returns false if Empty encountered
++	push = func(id nodeID) bool {
++		if id == idEmpty {
++			return false
++		}
++		if id == idEps {
++			return true
++		}
++		nd := e.nodes[id]
++		if nd.kind == kindConcat {
++			for _, k := range nd.kids {
++				if !push(k) {
++					return false
++				}
++			}
++			return true
++		}
++
++		cur := id
++		for len(stack) > 0 {
++			top := stack[len(stack)-1]
++			if top == idAll && e.nodes[cur].nullable {
++				// .* followed by nullable -> .*
++				return true
++			}
++			if cur == idAll && e.nodes[top].nullable {
++				// nullable followed by .* -> pop nullable and keep merging .*
++				stack = stack[:len(stack)-1]
++				continue
++			}
++			b1, m1, n1 := e.asBaseRepeat(top)
++			b2, m2, n2 := e.asBaseRepeat(cur)
++			if b1 == b2 {
++				newMin := m1 + m2
++				newMax := addMaxBound(n1, n2)
++				if newMin <= maxCollapseBound && (newMax == -1 || newMax <= maxCollapseBound) {
++					stack = stack[:len(stack)-1]
++					cur = e.mkRepeat(b1, newMin, newMax)
++					if cur == idEps {
++						return true
++					}
++					if cur == idEmpty {
++						return false
++					}
++					continue
++				}
++			}
++			break
++		}
++		stack = append(stack, cur)
++		return true
++	}
++
++	for _, id := range in {
++		if !push(id) {
++			return idEmpty
++		}
++	}
++
++	if len(stack) == 0 {
++		return idEps
++	}
++	if len(stack) == 1 {
++		return stack[0]
++	}
++
++	if id, ok := e.internList(kindConcat, stack); ok {
++		return id
++	}
++
++	nullable := true
++	var support uint32
++	fixLen := 0
++	for _, k := range stack {
++		kn := e.nodes[k]
++		if !kn.nullable {
++			nullable = false
++		}
++		support |= kn.support
++		if fixLen >= 0 {
++			if kn.fixLen >= 0 && fixLen+kn.fixLen <= 1_000_000_000 {
++				fixLen += kn.fixLen
++			} else {
++				fixLen = -1
++			}
++		}
++	}
++	kidsCopy := slices.Clone(stack)
++	id := e.addNode(astNode{
++		kind:     kindConcat,
++		nullable: nullable,
++		support:  support,
++		fixLen:   fixLen,
++		kids:     kidsCopy,
++	})
++	e.listIntern[string(e.keyScratch)] = id
++	return id
++}
++
++func (e *engine) mkRepeat(x nodeID, lo, hi int) nodeID {
++	if hi == 0 {
++		return idEps
++	}
++	if x == idEps || x == idAll {
++		return x
++	}
++	if x == idEmpty {
++		if lo == 0 {
++			return idEps
++		}
++		return idEmpty
++	}
++	nd := e.nodes[x]
++	if nd.nullable && lo > 0 {
++		lo = 0
++	}
++	if lo == 1 && hi == 1 {
++		return x
++	}
++
++	// Nested quantifier simplifications.
++	if nd.kind == kindRepeat {
++		y, m1, n1 := nd.sub, nd.min, nd.max
++		if m1 == 0 {
++			// (Y{0, n1}){lo, hi} == Y{0, n1*hi}
++			if n1 == -1 || hi == -1 {
++				return e.mkRepeat(y, 0, -1)
++			}
++			if n1*hi <= maxCollapseBound {
++				return e.mkRepeat(y, 0, n1*hi)
++			}
++		} else if n1 == -1 {
++			// (Y{m1, inf}){lo, hi} with hi >= 1 or hi == -1
++			if lo == 0 {
++				return e.mkOr(idEps, x)
++			}
++			if m1*lo <= maxCollapseBound {
++				return e.mkRepeat(y, m1*lo, -1)
++			}
++		} else if m1 == n1 && lo == hi && m1*lo <= maxCollapseBound {
++			return e.mkRepeat(y, m1*lo, m1*lo)
++		}
++	}
++
++	// (.* R){0, hi} == "" | (.* R) and (.* R){1, hi} == .* R (and symmetrically (R .*)).
++	if nd.kind == kindConcat && (nd.kids[0] == idAll || nd.kids[len(nd.kids)-1] == idAll) {
++		if lo == 0 {
++			return e.mkOr(idEps, x)
++		}
++		if lo == 1 {
++			return x
++		}
++	}
++
++	rk := repKey{sub: x, min: lo, max: hi}
++	if id, ok := e.repIntern[rk]; ok {
++		return id
++	}
++
++	fixLen := -1
++	if nd.fixLen == 0 {
++		fixLen = 0
++	} else if lo == hi && lo >= 0 && nd.fixLen >= 0 && lo*nd.fixLen <= 1_000_000_000 {
++		fixLen = lo * nd.fixLen
++	}
++
++	id := e.addNode(astNode{
++		kind:     kindRepeat,
++		nullable: lo == 0 || nd.nullable,
++		support:  nd.support,
++		fixLen:   fixLen,
++		min:      lo,
++		max:      hi,
++		sub:      x,
++	})
++	e.repIntern[rk] = id
++	return id
++}
++
++func (e *engine) reverseAST(id nodeID) nodeID {
++	if rev, ok := e.revCache[id]; ok {
++		return rev
++	}
++	nd := e.nodes[id]
++	var res nodeID
++	switch nd.kind {
++	case kindEmpty, kindEps, kindChar:
++		res = id
++	case kindNot:
++		res = e.mkNot(e.reverseAST(nd.sub))
++	case kindOr:
++		rk := make([]nodeID, len(nd.kids))
++		for i, k := range nd.kids {
++			rk[i] = e.reverseAST(k)
++		}
++		res = e.mkOr(rk...)
++	case kindAnd:
++		rk := make([]nodeID, len(nd.kids))
++		for i, k := range nd.kids {
++			rk[i] = e.reverseAST(k)
++		}
++		res = e.mkAnd(rk...)
++	case kindConcat:
++		n := len(nd.kids)
++		rk := make([]nodeID, n)
++		for i, k := range nd.kids {
++			rk[n-1-i] = e.reverseAST(k)
++		}
++		res = e.mkConcat(rk...)
++	case kindRepeat:
++		res = e.mkRepeat(e.reverseAST(nd.sub), nd.min, nd.max)
++	}
++	e.revCache[id] = res
++	if _, exists := e.revCache[res]; !exists {
++		e.revCache[res] = id
++	}
++	return res
++}
++
++// ---------------------------------------------------------------------------
++// 4. Stage 2: Brzozowski Derivatives + Shortlex Bisimulation up to Congruence
++// ---------------------------------------------------------------------------
++
++func (e *engine) deriv(id nodeID, sym int) nodeID {
++	dk := derivKey{id: id, sym: uint8(sym)}
++	if d, ok := e.derivCache[dk]; ok {
++		return d
++	}
++	nd := e.nodes[id]
++	var res nodeID
++	switch nd.kind {
++	case kindEmpty, kindEps:
++		res = idEmpty
++	case kindChar:
++		if (nd.mask & (1 << sym)) != 0 {
++			res = idEps
++		} else {
++			res = idEmpty
++		}
++	case kindNot:
++		res = e.mkNot(e.deriv(nd.sub, sym))
++	case kindOr:
++		dkids := make([]nodeID, len(nd.kids))
++		for i, k := range nd.kids {
++			dkids[i] = e.deriv(k, sym)
++		}
++		res = e.mkOr(dkids...)
++	case kindAnd:
++		dkids := make([]nodeID, len(nd.kids))
++		for i, k := range nd.kids {
++			dkids[i] = e.deriv(k, sym)
++		}
++		res = e.mkAnd(dkids...)
++	case kindConcat:
++		var terms []nodeID
++		for i, k := range nd.kids {
++			dk := e.deriv(k, sym)
++			if dk != idEmpty {
++				rem := make([]nodeID, 1+len(nd.kids)-(i+1))
++				rem[0] = dk
++				copy(rem[1:], nd.kids[i+1:])
++				terms = append(terms, e.mkConcat(rem...))
++			}
++			if !e.nodes[k].nullable {
++				break
++			}
++		}
++		res = e.mkOr(terms...)
++	case kindRepeat:
++		dsub := e.deriv(nd.sub, sym)
++		if dsub == idEmpty {
++			res = idEmpty
++		} else {
++			nextMin := nd.min - 1
++			if nextMin < 0 {
++				nextMin = 0
++			}
++			nextMax := -1
++			if nd.max != -1 {
++				nextMax = nd.max - 1
++			}
++			res = e.mkConcat(dsub, e.mkRepeat(nd.sub, nextMin, nextMax))
++		}
++	}
++	e.derivCache[dk] = res
++	return res
++}
++
++type bfsNode struct {
++	p, q   nodeID
++	parent int32
++	sym    byte
++}
++
++func symPairKey(a, b nodeID) uint64 {
++	if a > b {
++		a, b = b, a
++	}
++	return (uint64(uint32(a)) << 32) | uint64(uint32(b))
++}
++
++func (e *engine) shortlexDerivSearch(idA, idB nodeID) (string, bool, bool) {
++	queue := make([]bfsNode, 0, maxDerivPairs+1)
++	queue = append(queue, bfsNode{p: idA, q: idB, parent: -1})
++
++	rel := make([][2]nodeID, 0, maxDerivPairs+1)
++	rel = append(rel, [2]nodeID{idA, idB})
++
++	visited := make(map[uint64]struct{}, maxDerivPairs*2)
++	visited[symPairKey(idA, idB)] = struct{}{}
++
++	uf := newUnionFind(len(e.nodes))
++
++	type candSym struct {
++		dp, dq nodeID
++		pk     uint64
++		sym    byte
++	}
++	cands := make([]candSym, 0, e.K)
++
++	for head := 0; head < len(queue); head++ {
++		cur := queue[head]
++		cands = cands[:0]
++		for sym := 0; sym < e.K; sym++ {
++			dp := e.deriv(cur.p, sym)
++			dq := e.deriv(cur.q, sym)
++			if dp == dq {
++				continue
++			}
++			if e.nodes[dp].nullable != e.nodes[dq].nullable {
++				// Reconstruct shortest lexicographically first witness.
++				var revPath []byte
++				revPath = append(revPath, e.reps[sym])
++				for idx := int32(head); idx >= 0 && queue[idx].parent >= 0; idx = queue[idx].parent {
++					revPath = append(revPath, e.reps[queue[idx].sym])
++				}
++				slices.Reverse(revPath)
++				return string(revPath), true, true
++			}
++			pk := symPairKey(dp, dq)
++			if _, ok := visited[pk]; ok {
++				continue
++			}
++			cands = append(cands, candSym{dp: dp, dq: dq, pk: pk, sym: byte(sym)})
++		}
++		if len(cands) == 0 {
++			continue
++		}
++
++		// Compute congruence closure once for current rel across all existing AST nodes.
++		congReady := e.buildCongruence(&uf, rel)
++		for _, c := range cands {
++			if _, ok := visited[c.pk]; ok {
++				continue
++			}
++			if congReady && uf.find(c.dp) == uf.find(c.dq) {
++				visited[c.pk] = struct{}{}
++				continue
++			}
++			if len(rel) >= maxDerivPairs {
++				return "", false, false
++			}
++			visited[c.pk] = struct{}{}
++			rel = append(rel, [2]nodeID{c.dp, c.dq})
++			queue = append(queue, bfsNode{
++				p:      c.dp,
++				q:      c.dq,
++				parent: int32(head),
++				sym:    c.sym,
++			})
++			// Refresh congruence closure only if more candidates remain at this node.
++			if len(cands) > 1 {
++				congReady = e.buildCongruence(&uf, rel)
++			}
++		}
++	}
++	return "", false, true
++}
++
++type unionFind struct {
++	parent []nodeID
++}
++
++func newUnionFind(n int) unionFind {
++	p := make([]nodeID, n)
++	for i := range p {
++		p[i] = nodeID(i)
++	}
++	return unionFind{parent: p}
++}
++
++func (u *unionFind) reset(n int) {
++	if cap(u.parent) < n {
++		u.parent = make([]nodeID, n)
++	} else {
++		u.parent = u.parent[:n]
++	}
++	for i := range u.parent {
++		u.parent[i] = nodeID(i)
++	}
++}
++
++func (u *unionFind) find(x nodeID) nodeID {
++	for u.parent[x] != x {
++		u.parent[x] = u.parent[u.parent[x]]
++		x = u.parent[x]
++	}
++	return x
++}
++
++func (u *unionFind) union(a, b nodeID) bool {
++	ra := u.find(a)
++	rb := u.find(b)
++	if ra == rb {
++		return false
++	}
++	if ra > rb {
++		ra, rb = rb, ra
++	}
++	u.parent[rb] = ra
++	return true
++}
++
++type acRule struct {
++	rep  nodeID
++	kids []nodeID
++}
++
++func containsAllSorted(haystack, needle []nodeID) bool {
++	if len(needle) > len(haystack) {
++		return false
++	}
++	i, j := 0, 0
++	for i < len(haystack) && j < len(needle) {
++		if haystack[i] == needle[j] {
++			i++
++			j++
++		} else if haystack[i] < needle[j] {
++			i++
++		} else {
++			return false
++		}
++	}
++	return j == len(needle)
++}
++
++func applyACRules(kids []nodeID, rules []acRule) []nodeID {
++	cur := kids
++	for _, r := range rules {
++		if len(r.kids) >= 2 && len(cur) > len(r.kids) && containsAllSorted(cur, r.kids) {
++			next := make([]nodeID, 0, len(cur)-len(r.kids)+1)
++			j := 0
++			for _, x := range cur {
++				if j < len(r.kids) && x == r.kids[j] {
++					j++
++					continue
++				}
++				next = append(next, x)
++			}
++			next = append(next, r.rep)
++			slices.Sort(next)
++			next = slices.Compact(next)
++			cur = next
++		}
++	}
++	return cur
++}
++
++func (e *engine) buildCongruence(uf *unionFind, rel [][2]nodeID) bool {
++	n := len(e.nodes)
++	if n > 600 {
++		return false
++	}
++	uf.reset(n)
++	for _, pr := range rel {
++		uf.union(pr[0], pr[1])
++	}
++
++	sigMap := make(map[string]nodeID, n)
++	var buf []byte
++	var tmpKids []nodeID
++
++	for pass := 0; pass < 3; pass++ {
++		mergedAny := false
++
++		// Collect non-trivial AC equivalence classes for flattened Or / And nodes.
++		classCount := make([]int32, n)
++		for i := 0; i < n; i++ {
++			classCount[uf.find(nodeID(i))]++
++		}
++		var orRules, andRules []acRule
++		for i := 0; i < n; i++ {
++			id := nodeID(i)
++			rep := uf.find(id)
++			if classCount[rep] < 2 {
++				continue
++			}
++			nd := e.nodes[id]
++			if nd.kind == kindOr || nd.kind == kindAnd {
++				rk := make([]nodeID, len(nd.kids))
++				for idx, k := range nd.kids {
++					rk[idx] = uf.find(k)
++				}
++				slices.Sort(rk)
++				rk = slices.Compact(rk)
++				if nd.kind == kindOr {
++					orRules = append(orRules, acRule{rep: rep, kids: rk})
++				} else {
++					andRules = append(andRules, acRule{rep: rep, kids: rk})
++				}
++			}
++		}
++
++		clear(sigMap)
++		for i := 0; i < n; i++ {
++			id := nodeID(i)
++			nd := e.nodes[id]
++			buf = buf[:0]
++			switch nd.kind {
++			case kindEmpty, kindEps, kindChar:
++				continue
++			case kindNot:
++				buf = append(buf, byte(kindNot))
++				buf = binary.LittleEndian.AppendUint32(buf, uint32(uf.find(nd.sub)))
++			case kindRepeat:
++				buf = append(buf, byte(kindRepeat))
++				buf = binary.LittleEndian.AppendUint32(buf, uint32(nd.min))
++				buf = binary.LittleEndian.AppendUint32(buf, uint32(nd.max))
++				buf = binary.LittleEndian.AppendUint32(buf, uint32(uf.find(nd.sub)))
++			case kindConcat:
++				buf = append(buf, byte(kindConcat))
++				for _, k := range nd.kids {
++					buf = binary.LittleEndian.AppendUint32(buf, uint32(uf.find(k)))
++				}
++			case kindOr, kindAnd:
++				tmpKids = tmpKids[:0]
++				for _, k := range nd.kids {
++					tmpKids = append(tmpKids, uf.find(k))
++				}
++				slices.Sort(tmpKids)
++				tmpKids = slices.Compact(tmpKids)
++				if nd.kind == kindOr && len(orRules) > 0 {
++					tmpKids = applyACRules(tmpKids, orRules)
++				} else if nd.kind == kindAnd && len(andRules) > 0 {
++					tmpKids = applyACRules(tmpKids, andRules)
++				}
++				if len(tmpKids) == 1 {
++					if uf.union(id, tmpKids[0]) {
++						mergedAny = true
++					}
++					continue
++				}
++				buf = append(buf, byte(nd.kind))
++				for _, k := range tmpKids {
++					buf = binary.LittleEndian.AppendUint32(buf, uint32(k))
++				}
++			}
++			if prev, ok := sigMap[string(buf)]; ok {
++				if uf.union(prev, id) {
++					mergedAny = true
++				}
++			} else {
++				sigMap[string(buf)] = id
++			}
++		}
++
++		if !mergedAny {
++			break
++		}
++	}
++	return true
++}
++
++// ---------------------------------------------------------------------------
++// 5. Complete Minimal DFA Engine (Hopcroft Minimization & Bounded Product)
++// ---------------------------------------------------------------------------
++
++type DFA struct {
++	n      int
++	K      int
++	trans  []int32 // size n * K
++	accept []bool  // size n
++}
++
++func dfaEmpty(K int) *DFA {
++	return &DFA{
++		n:      1,
++		K:      K,
++		trans:  make([]int32, K),
++		accept: []bool{false},
++	}
++}
++
++func dfaAll(K int) *DFA {
++	return &DFA{
++		n:      1,
++		K:      K,
++		trans:  make([]int32, K),
++		accept: []bool{true},
++	}
++}
++
++func dfaEps(K int) *DFA {
++	trans := make([]int32, 2*K)
++	for i := range trans {
++		trans[i] = 1
++	}
++	return &DFA{
++		n:      2,
++		K:      K,
++		trans:  trans,
++		accept: []bool{true, false},
++	}
++}
++
++func dfaChar(K int, mask uint32) *DFA {
++	if mask == 0 {
++		return dfaEmpty(K)
++	}
++	trans := make([]int32, 3*K)
++	for c := 0; c < K; c++ {
++		if (mask & (1 << c)) != 0 {
++			trans[c] = 1
++		} else {
++			trans[c] = 2
++		}
++		trans[K+c] = 2
++		trans[2*K+c] = 2
++	}
++	return &DFA{
++		n:      3,
++		K:      K,
++		trans:  trans,
++		accept: []bool{false, true, false},
++	}
++}
++
++func dfaComplement(d *DFA) *DFA {
++	acc := make([]bool, d.n)
++	for i, a := range d.accept {
++		acc[i] = !a
++	}
++	return &DFA{
++		n:      d.n,
++		K:      d.K,
++		trans:  d.trans,
++		accept: acc,
++	}
++}
++
++func (d *DFA) isEmpty() bool {
++	for _, a := range d.accept {
++		if a {
++			return false
++		}
++	}
++	return true
++}
++
++func (d *DFA) isAll() bool {
++	for _, a := range d.accept {
++		if !a {
++			return false
++		}
++	}
++	return true
++}
++
++type boolOp uint8
++
++const (
++	opAnd boolOp = iota
++	opOr
++)
++
++func dfaProduct(a, b *DFA, op boolOp, maxStates int) (*DFA, bool) {
++	K := a.K
++	type qPair struct {
++		qa, qb int32
++	}
++
++	var trans []int32
++	var accept []bool
++	queue := make([]qPair, 0, min(a.n*b.n, 256))
++
++	totalPairs := int64(a.n) * int64(b.n)
++	if totalPairs <= 262144 {
++		vis := make([]int32, totalPairs)
++		for i := range vis {
++			vis[i] = -1
++		}
++		vis[0] = 0
++		queue = append(queue, qPair{0, 0})
++
++		for head := 0; head < len(queue); head++ {
++			cur := queue[head]
++			accA, accB := a.accept[cur.qa], b.accept[cur.qb]
++			var acc bool
++			if op == opAnd {
++				acc = accA && accB
++			} else {
++				acc = accA || accB
++			}
++			accept = append(accept, acc)
++
++			offA := int(cur.qa) * K
++			offB := int(cur.qb) * K
++			bn := int(b.n)
++			for c := 0; c < K; c++ {
++				na := a.trans[offA+c]
++				nb := b.trans[offB+c]
++				idx := int(na)*bn + int(nb)
++				nid := vis[idx]
++				if nid == -1 {
++					if len(queue) >= maxStates {
++						return nil, false
++					}
++					nid = int32(len(queue))
++					vis[idx] = nid
++					queue = append(queue, qPair{na, nb})
++				}
++				trans = append(trans, nid)
++			}
++		}
++	} else {
++		vis := make(map[uint64]int32, 1024)
++		vis[0] = 0
++		queue = append(queue, qPair{0, 0})
++
++		for head := 0; head < len(queue); head++ {
++			cur := queue[head]
++			accA, accB := a.accept[cur.qa], b.accept[cur.qb]
++			var acc bool
++			if op == opAnd {
++				acc = accA && accB
++			} else {
++				acc = accA || accB
++			}
++			accept = append(accept, acc)
++
++			offA := int(cur.qa) * K
++			offB := int(cur.qb) * K
++			for c := 0; c < K; c++ {
++				na := a.trans[offA+c]
++				nb := b.trans[offB+c]
++				key := (uint64(uint32(na)) << 32) | uint64(uint32(nb))
++				nid, ok := vis[key]
++				if !ok {
++					if len(queue) >= maxStates {
++						return nil, false
++					}
++					nid = int32(len(queue))
++					vis[key] = nid
++					queue = append(queue, qPair{na, nb})
++				}
++				trans = append(trans, nid)
++			}
++		}
++	}
++
++	raw := &DFA{
++		n:      len(queue),
++		K:      K,
++		trans:  trans,
++		accept: accept,
++	}
++	return minimizeDFA(raw), true
++}
++
++func minimizeDFA(d *DFA) *DFA {
++	K := d.K
++	if d.n <= 1 {
++		return d
++	}
++
++	// Ensure all states are reachable from start state 0.
++	reachID := make([]int32, d.n)
++	for i := range reachID {
++		reachID[i] = -1
++	}
++	reachID[0] = 0
++	rq := make([]int32, 0, d.n)
++	rq = append(rq, 0)
++	for head := 0; head < len(rq); head++ {
++		q := rq[head]
++		off := int(q) * K
++		for c := 0; c < K; c++ {
++			nxt := d.trans[off+c]
++			if reachID[nxt] == -1 {
++				reachID[nxt] = int32(len(rq))
++				rq = append(rq, nxt)
++			}
++		}
++	}
++	if len(rq) < d.n {
++		newN := len(rq)
++		newTrans := make([]int32, newN*K)
++		newAcc := make([]bool, newN)
++		for newQ, oldQ := range rq {
++			newAcc[newQ] = d.accept[oldQ]
++			oldOff := int(oldQ) * K
++			newOff := newQ * K
++			for c := 0; c < K; c++ {
++				newTrans[newOff+c] = reachID[d.trans[oldOff+c]]
++			}
++		}
++		d = &DFA{n: newN, K: K, trans: newTrans, accept: newAcc}
++	}
++
++	N := d.n
++	accCount := 0
++	for _, a := range d.accept {
++		if a {
++			accCount++
++		}
++	}
++	if accCount == 0 {
++		return dfaEmpty(K)
++	}
++	if accCount == N {
++		return dfaAll(K)
++	}
++
++	// Build CSR inverse transition table for (targetState, symbol) -> predecessor states.
++	invOff := make([]int32, N*K+1)
++	for q := 0; q < N; q++ {
++		off := q * K
++		for c := 0; c < K; c++ {
++			t := int(d.trans[off+c])
++			invOff[t*K+c+1]++
++		}
++	}
++	for i := 1; i <= N*K; i++ {
++		invOff[i] += invOff[i-1]
++	}
++	invTo := make([]int32, N*K)
++	invCur := slices.Clone(invOff[:N*K])
++	for q := 0; q < N; q++ {
++		off := q * K
++		for c := 0; c < K; c++ {
++			t := int(d.trans[off+c])
++			idx := t*K + c
++			invTo[invCur[idx]] = int32(q)
++			invCur[idx]++
++		}
++	}
++
++	// Partition refinement structures.
++	elems := make([]int32, N)
++	loc := make([]int32, N)
++	blockOf := make([]int32, N)
++	first := make([]int32, N+1)
++	past := make([]int32, N+1)
++
++	posAcc := 0
++	posRej := accCount
++	for q := 0; q < N; q++ {
++		if d.accept[q] {
++			elems[posAcc] = int32(q)
++			loc[q] = int32(posAcc)
++			blockOf[q] = 0
++			posAcc++
++		} else {
++			elems[posRej] = int32(q)
++			loc[q] = int32(posRej)
++			blockOf[q] = 1
++			posRej++
++		}
++	}
++	first[0], past[0] = 0, int32(accCount)
++	first[1], past[1] = int32(accCount), int32(N)
++	numBlocks := int32(2)
++
++	worklist := make([]int32, 0, N)
++	if accCount <= N-accCount {
++		worklist = append(worklist, 0)
++	} else {
++		worklist = append(worklist, 1)
++	}
++
++	marked := make([]int32, N+1)
++	touched := make([]int32, 0, 64)
++	snapshot := make([]int32, 0, 64)
++
++	for len(worklist) > 0 && int(numBlocks) < N {
++		blk := worklist[len(worklist)-1]
++		worklist = worklist[:len(worklist)-1]
++
++		// Snapshot blk's current elements before splitting mutates first/past/elems.
++		snapshot = append(snapshot[:0], elems[first[blk]:past[blk]]...)
++
++		for c := 0; c < K; c++ {
++			touched = touched[:0]
++			for _, q := range snapshot {
++				idx := int(q)*K + c
++				for _, p := range invTo[invOff[idx]:invOff[idx+1]] {
++					b := blockOf[p]
++					m := marked[b]
++					if m == 0 {
++						touched = append(touched, b)
++					}
++					// Swap p into elems[first[b] + m].
++					lp := loc[p]
++					dst := first[b] + m
++					other := elems[dst]
++					elems[dst] = p
++					elems[lp] = other
++					loc[p] = dst
++					loc[other] = lp
++					marked[b] = m + 1
++				}
++			}
++
++			for _, b := range touched {
++				m := marked[b]
++				marked[b] = 0
++				sz := past[b] - first[b]
++				if m == sz {
++					continue
++				}
++				bNew := numBlocks
++				numBlocks++
++				if m <= sz-m {
++					first[bNew] = first[b]
++					past[bNew] = first[b] + m
++					first[b] = first[b] + m
++				} else {
++					first[bNew] = first[b] + m
++					past[bNew] = past[b]
++					past[b] = first[b] + m
++				}
++				for i := first[bNew]; i < past[bNew]; i++ {
++					blockOf[elems[i]] = bNew
++				}
++				worklist = append(worklist, bNew)
++			}
++		}
++	}
++
++	if int(numBlocks) == N {
++		return d
++	}
++
++	// Remap blocks so start state 0's block gets ID 0.
++	remap := make([]int32, numBlocks)
++	for i := range remap {
++		remap[i] = -1
++	}
++	startBlk := blockOf[0]
++	remap[startBlk] = 0
++	nextID := int32(1)
++	for b := int32(0); b < numBlocks; b++ {
++		if remap[b] == -1 {
++			remap[b] = nextID
++			nextID++
++		}
++	}
++
++	M := int(numBlocks)
++	newTrans := make([]int32, M*K)
++	newAcc := make([]bool, M)
++	for b := int32(0); b < numBlocks; b++ {
++		repState := elems[first[b]]
++		nb := int(remap[b])
++		newAcc[nb] = d.accept[repState]
++		oldOff := int(repState) * K
++		newOff := nb * K
++		for c := 0; c < K; c++ {
++			newTrans[newOff+c] = remap[blockOf[d.trans[oldOff+c]]]
++		}
++	}
++	return &DFA{
++		n:      M,
++		K:      K,
++		trans:  newTrans,
++		accept: newAcc,
++	}
++}
++
++// ---------------------------------------------------------------------------
++// 6. Epsilon-Free CSR NFA Engine & Subset Construction
++// ---------------------------------------------------------------------------
++
++type NFA struct {
++	n        int
++	K        int
++	starts   []int32
++	accepts  []int32
++	isStart  []bool
++	isAccept []bool
++	off      []int32 // length n*K + 1
++	to       []int32 // sorted & deduplicated per (q, c)
++}
++
++func nfaEmpty(K int) *NFA {
++	return &NFA{n: 0, K: K, off: []int32{0}}
++}
++
++func nfaEps(K int) *NFA {
++	return &NFA{
++		n:        1,
++		K:        K,
++		starts:   []int32{0},
++		accepts:  []int32{0},
++		isStart:  []bool{true},
++		isAccept: []bool{true},
++		off:      make([]int32, K+1),
++	}
++}
++
++func nfaChar(K int, mask uint32) *NFA {
++	if mask == 0 {
++		return nfaEmpty(K)
++	}
++	off := make([]int32, 2*K+1)
++	var to []int32
++	for c := 0; c < K; c++ {
++		if (mask & (1 << c)) != 0 {
++			to = append(to, 1)
++		}
++		off[c+1] = int32(len(to))
++	}
++	for c := 0; c < K; c++ {
++		off[K+c+1] = int32(len(to))
++	}
++	return &NFA{
++		n:        2,
++		K:        K,
++		starts:   []int32{0},
++		accepts:  []int32{1},
++		isStart:  []bool{true, false},
++		isAccept: []bool{false, true},
++		off:      off,
++		to:       to,
++	}
++}
++
++func (m *NFA) acceptsEmpty() bool {
++	for _, s := range m.starts {
++		if m.isAccept[s] {
++			return true
++		}
++	}
++	return false
++}
++
++func buildCSRFromBuckets(n, K int, isStart, isAccept []bool, buckets [][]int32) *NFA {
++	if n == 0 {
++		return nfaEmpty(K)
++	}
++	var starts, accepts []int32
++	for q := 0; q < n; q++ {
++		if isStart[q] {
++			starts = append(starts, int32(q))
++		}
++		if isAccept[q] {
++			accepts = append(accepts, int32(q))
++		}
++	}
++	if len(starts) == 0 || len(accepts) == 0 {
++		return nfaEmpty(K)
++	}
++	off := make([]int32, n*K+1)
++	total := 0
++	for i := 0; i < n*K; i++ {
++		b := buckets[i]
++		if len(b) > 1 {
++			slices.Sort(b)
++			b = slices.Compact(b)
++			buckets[i] = b
++		}
++		total += len(b)
++		off[i+1] = int32(total)
++	}
++	to := make([]int32, 0, total)
++	for i := 0; i < n*K; i++ {
++		to = append(to, buckets[i]...)
++	}
++	return &NFA{
++		n:        n,
++		K:        K,
++		starts:   starts,
++		accepts:  accepts,
++		isStart:  isStart,
++		isAccept: isAccept,
++		off:      off,
++		to:       to,
++	}
++}
++
++func dfaToNFA(d *DFA) *NFA {
++	if d.isEmpty() {
++		return nfaEmpty(d.K)
++	}
++	K := d.K
++	isStart := make([]bool, d.n)
++	isStart[0] = true
++	isAccept := slices.Clone(d.accept)
++	var accepts []int32
++	for q, a := range isAccept {
++		if a {
++			accepts = append(accepts, int32(q))
++		}
++	}
++	off := make([]int32, d.n*K+1)
++	for i := 0; i <= d.n*K; i++ {
++		off[i] = int32(i)
++	}
++	return trimNFA(&NFA{
++		n:        d.n,
++		K:        K,
++		starts:   []int32{0},
++		accepts:  accepts,
++		isStart:  isStart,
++		isAccept: isAccept,
++		off:      off,
++		to:       slices.Clone(d.trans),
++	})
++}
++
++func revDFAToNFA(rd *DFA) *NFA {
++	if rd.isEmpty() {
++		return nfaEmpty(rd.K)
++	}
++	K := rd.K
++	n := rd.n
++	isStart := slices.Clone(rd.accept)
++	isAccept := make([]bool, n)
++	isAccept[0] = true
++
++	buckets := make([][]int32, n*K)
++	for p := 0; p < n; p++ {
++		offP := p * K
++		for c := 0; c < K; c++ {
++			q := int(rd.trans[offP+c])
++			buckets[q*K+c] = append(buckets[q*K+c], int32(p))
++		}
++	}
++	return trimNFA(buildCSRFromBuckets(n, K, isStart, isAccept, buckets))
++}
++
++func trimNFA(m *NFA) *NFA {
++	if m.n == 0 || len(m.starts) == 0 || len(m.accepts) == 0 {
++		return nfaEmpty(m.K)
++	}
++	n, K := m.n, m.K
++
++	// Forward reachability from starts.
++	fwd := make([]bool, n)
++	q := make([]int32, 0, n)
++	for _, s := range m.starts {
++		if !fwd[s] {
++			fwd[s] = true
++			q = append(q, s)
++		}
++	}
++	for head := 0; head < len(q); head++ {
++		u := int(q[head])
++		for _, v := range m.to[m.off[u*K]:m.off[(u+1)*K]] {
++			if !fwd[v] {
++				fwd[v] = true
++				q = append(q, v)
++			}
++		}
++	}
++
++	// Build unlabeled reverse CSR among fwd-reachable states for backward reachability.
++	revDeg := make([]int32, n+1)
++	for u := 0; u < n; u++ {
++		if !fwd[u] {
++			continue
++		}
++		for _, v := range m.to[m.off[u*K]:m.off[(u+1)*K]] {
++			if fwd[v] {
++				revDeg[v+1]++
++			}
++		}
++	}
++	for i := 1; i <= n; i++ {
++		revDeg[i] += revDeg[i-1]
++	}
++	revTo := make([]int32, revDeg[n])
++	cur := slices.Clone(revDeg[:n])
++	for u := 0; u < n; u++ {
++		if !fwd[u] {
++			continue
++		}
++		for _, v := range m.to[m.off[u*K]:m.off[(u+1)*K]] {
++			if fwd[v] {
++				revTo[cur[v]] = int32(u)
++				cur[v]++
++			}
++		}
++	}
++
++	bwd := make([]bool, n)
++	q = q[:0]
++	for _, f := range m.accepts {
++		if fwd[f] && !bwd[f] {
++			bwd[f] = true
++			q = append(q, f)
++		}
++	}
++	if len(q) == 0 {
++		return nfaEmpty(K)
++	}
++	for head := 0; head < len(q); head++ {
++		v := int(q[head])
++		for _, u := range revTo[revDeg[v]:revDeg[v+1]] {
++			if !bwd[u] {
++				bwd[u] = true
++				q = append(q, u)
++			}
++		}
++	}
++
++	remap := make([]int32, n)
++	newN := 0
++	for i := 0; i < n; i++ {
++		if fwd[i] && bwd[i] {
++			remap[i] = int32(newN)
++			newN++
++		} else {
++			remap[i] = -1
++		}
++	}
++	if newN == 0 {
++		return nfaEmpty(K)
++	}
++	if newN == n {
++		return m
++	}
++
++	isStart := make([]bool, newN)
++	isAccept := make([]bool, newN)
++	var starts, accepts []int32
++	off := make([]int32, newN*K+1)
++	var to []int32
++
++	for oldQ := 0; oldQ < n; oldQ++ {
++		nq := remap[oldQ]
++		if nq == -1 {
++			continue
++		}
++		if m.isStart[oldQ] {
++			isStart[nq] = true
++			starts = append(starts, nq)
++		}
++		if m.isAccept[oldQ] {
++			isAccept[nq] = true
++			accepts = append(accepts, nq)
++		}
++		for c := 0; c < K; c++ {
++			oldIdx := oldQ*K + c
++			newIdx := int(nq)*K + c
++			for _, oldT := range m.to[m.off[oldIdx]:m.off[oldIdx+1]] {
++				if nt := remap[oldT]; nt != -1 {
++					to = append(to, nt)
++				}
++			}
++			off[newIdx+1] = int32(len(to))
++		}
++	}
++	return &NFA{
++		n:        newN,
++		K:        K,
++		starts:   starts,
++		accepts:  accepts,
++		isStart:  isStart,
++		isAccept: isAccept,
++		off:      off,
++		to:       to,
++	}
++}
++
++// reduceNFA merges right-equivalent states (identical accept & outgoing transitions)
++// and left-equivalent states (identical start & incoming transitions).
++func reduceNFA(m *NFA) *NFA {
++	if m.n <= 1 {
++		return m
++	}
++	m = mergeRightEquivNFA(m)
++	if m.n <= 1 {
++		return m
++	}
++	m = mergeLeftEquivNFA(m)
++	return m
++}
++
++func mergeRightEquivNFA(m *NFA) *NFA {
++	K := m.K
++	var buf []byte
++	for pass := 0; pass < 2 && m.n > 1; pass++ {
++		n := m.n
++		sigToNew := make(map[string]int32, n)
++		remap := make([]int32, n)
++		var reps []int
++		for q := 0; q < n; q++ {
++			buf = buf[:0]
++			if m.isAccept[q] {
++				buf = append(buf, 1)
++			} else {
++				buf = append(buf, 0)
++			}
++			for c := 0; c < K; c++ {
++				idx := q*K + c
++				slice := m.to[m.off[idx]:m.off[idx+1]]
++				buf = binary.LittleEndian.AppendUint32(buf, uint32(len(slice)))
++				for _, t := range slice {
++					buf = binary.LittleEndian.AppendUint32(buf, uint32(t))
++				}
++			}
++			if id, ok := sigToNew[string(buf)]; ok {
++				remap[q] = id
++			} else {
++				id = int32(len(reps))
++				sigToNew[string(buf)] = id
++				remap[q] = id
++				reps = append(reps, q)
++			}
++		}
++		newN := len(reps)
++		if newN == n {
++			break
++		}
++		isStart := make([]bool, newN)
++		isAccept := make([]bool, newN)
++		for q := 0; q < n; q++ {
++			nq := remap[q]
++			if m.isStart[q] {
++				isStart[nq] = true
++			}
++			if m.isAccept[q] {
++				isAccept[nq] = true
++			}
++		}
++		buckets := make([][]int32, newN*K)
++		for nq, repQ := range reps {
++			for c := 0; c < K; c++ {
++				oldIdx := repQ*K + c
++				slice := m.to[m.off[oldIdx]:m.off[oldIdx+1]]
++				if len(slice) == 0 {
++					continue
++				}
++				dst := make([]int32, len(slice))
++				for i, t := range slice {
++					dst[i] = remap[t]
++				}
++				buckets[nq*K+c] = dst
++			}
++		}
++		m = buildCSRFromBuckets(newN, K, isStart, isAccept, buckets)
++	}
++	return m
++}
++
++func mergeLeftEquivNFA(m *NFA) *NFA {
++	n, K := m.n, m.K
++	if n <= 1 {
++		return m
++	}
++	inBuckets := make([][]int32, n*K)
++	for p := 0; p < n; p++ {
++		for c := 0; c < K; c++ {
++			idx := p*K + c
++			for _, q := range m.to[m.off[idx]:m.off[idx+1]] {
++				inBuckets[int(q)*K+c] = append(inBuckets[int(q)*K+c], int32(p))
++			}
++		}
++	}
++	sigToNew := make(map[string]int32, n)
++	remap := make([]int32, n)
++	newN := 0
++	var buf []byte
++	for q := 0; q < n; q++ {
++		buf = buf[:0]
++		if m.isStart[q] {
++			buf = append(buf, 1)
++		} else {
++			buf = append(buf, 0)
++		}
++		for c := 0; c < K; c++ {
++			inSlice := inBuckets[q*K+c]
++			buf = binary.LittleEndian.AppendUint32(buf, uint32(len(inSlice)))
++			for _, p := range inSlice {
++				buf = binary.LittleEndian.AppendUint32(buf, uint32(p))
++			}
++		}
++		if id, ok := sigToNew[string(buf)]; ok {
++			remap[q] = id
++		} else {
++			id = int32(newN)
++			newN++
++			sigToNew[string(buf)] = id
++			remap[q] = id
++		}
++	}
++	if newN == n {
++		return m
++	}
++	isStart := make([]bool, newN)
++	isAccept := make([]bool, newN)
++	buckets := make([][]int32, newN*K)
++	for q := 0; q < n; q++ {
++		nq := int(remap[q])
++		if m.isStart[q] {
++			isStart[nq] = true
++		}
++		if m.isAccept[q] {
++			isAccept[nq] = true
++		}
++		for c := 0; c < K; c++ {
++			oldIdx := q*K + c
++			for _, t := range m.to[m.off[oldIdx]:m.off[oldIdx+1]] {
++				buckets[nq*K+c] = append(buckets[nq*K+c], remap[t])
++			}
++		}
++	}
++	return buildCSRFromBuckets(newN, K, isStart, isAccept, buckets)
++}
++
++func nfaUnion(list []*NFA, K int) *NFA {
++	totalN := 0
++	for _, m := range list {
++		totalN += m.n
++	}
++	if totalN == 0 {
++		return nfaEmpty(K)
++	}
++	isStart := make([]bool, totalN)
++	isAccept := make([]bool, totalN)
++	buckets := make([][]int32, totalN*K)
++	base := 0
++	for _, m := range list {
++		if m.n == 0 {
++			continue
++		}
++		b32 := int32(base)
++		for q := 0; q < m.n; q++ {
++			isStart[base+q] = m.isStart[q]
++			isAccept[base+q] = m.isAccept[q]
++			for c := 0; c < K; c++ {
++				oldIdx := q*K + c
++				slice := m.to[m.off[oldIdx]:m.off[oldIdx+1]]
++				if len(slice) > 0 {
++					dst := make([]int32, len(slice))
++					for i, t := range slice {
++						dst[i] = t + b32
++					}
++					buckets[(base+q)*K+c] = dst
++				}
++			}
++		}
++		base += m.n
++	}
++	return reduceNFA(trimNFA(buildCSRFromBuckets(totalN, K, isStart, isAccept, buckets)))
++}
++
++func nfaConcatPair(a, b *NFA) *NFA {
++	K := a.K
++	if a.n == 0 || b.n == 0 {
++		return nfaEmpty(K)
++	}
++	epsA := a.acceptsEmpty()
++	epsB := b.acceptsEmpty()
++
++	totalN := a.n + b.n
++	offB := int32(a.n)
++	isStart := make([]bool, totalN)
++	isAccept := make([]bool, totalN)
++	for q := 0; q < a.n; q++ {
++		isStart[q] = a.isStart[q]
++		if epsB && a.isAccept[q] {
++			isAccept[q] = true
++		}
++	}
++	for q := 0; q < b.n; q++ {
++		if epsA && b.isStart[q] {
++			isStart[a.n+q] = true
++		}
++		isAccept[a.n+q] = b.isAccept[q]
++	}
++
++	// Precollect outgoing transitions of b's start states per symbol.
++	startTransB := make([][]int32, K)
++	for c := 0; c < K; c++ {
++		for _, s := range b.starts {
++			idx := int(s)*K + c
++			for _, t := range b.to[b.off[idx]:b.off[idx+1]] {
++				startTransB[c] = append(startTransB[c], t+offB)
++			}
++		}
++		if len(startTransB[c]) > 1 {
++			slices.Sort(startTransB[c])
++			startTransB[c] = slices.Compact(startTransB[c])
++		}
++	}
++
++	buckets := make([][]int32, totalN*K)
++	for q := 0; q < a.n; q++ {
++		accQ := a.isAccept[q]
++		for c := 0; c < K; c++ {
++			idx := q*K + c
++			slice := a.to[a.off[idx]:a.off[idx+1]]
++			extra := 0
++			if accQ {
++				extra = len(startTransB[c])
++			}
++			if len(slice)+extra > 0 {
++				dst := make([]int32, 0, len(slice)+extra)
++				dst = append(dst, slice...)
++				if accQ {
++					dst = append(dst, startTransB[c]...)
++				}
++				buckets[q*K+c] = dst
++			}
++		}
++	}
++	for q := 0; q < b.n; q++ {
++		for c := 0; c < K; c++ {
++			idx := q*K + c
++			slice := b.to[b.off[idx]:b.off[idx+1]]
++			if len(slice) > 0 {
++				dst := make([]int32, len(slice))
++				for i, t := range slice {
++					dst[i] = t + offB
++				}
++				buckets[(a.n+q)*K+c] = dst
++			}
++		}
++	}
++	return reduceNFA(trimNFA(buildCSRFromBuckets(totalN, K, isStart, isAccept, buckets)))
++}
++
++func nfaPlus(m *NFA) *NFA {
++	K := m.K
++	if m.n == 0 {
++		return nfaEmpty(K)
++	}
++	startTrans := make([][]int32, K)
++	for c := 0; c < K; c++ {
++		for _, s := range m.starts {
++			idx := int(s)*K + c
++			startTrans[c] = append(startTrans[c], m.to[m.off[idx]:m.off[idx+1]]...)
++		}
++		if len(startTrans[c]) > 1 {
++			slices.Sort(startTrans[c])
++			startTrans[c] = slices.Compact(startTrans[c])
++		}
++	}
++	buckets := make([][]int32, m.n*K)
++	for q := 0; q < m.n; q++ {
++		accQ := m.isAccept[q]
++		for c := 0; c < K; c++ {
++			idx := q*K + c
++			slice := m.to[m.off[idx]:m.off[idx+1]]
++			extra := 0
++			if accQ {
++				extra = len(startTrans[c])
++			}
++			if len(slice)+extra > 0 {
++				dst := make([]int32, 0, len(slice)+extra)
++				dst = append(dst, slice...)
++				if accQ {
++					dst = append(dst, startTrans[c]...)
++				}
++				buckets[q*K+c] = dst
++			}
++		}
++	}
++	return reduceNFA(trimNFA(buildCSRFromBuckets(m.n, K, slices.Clone(m.isStart), slices.Clone(m.isAccept), buckets)))
++}
++
++func nfaOptional(m *NFA) *NFA {
++	K := m.K
++	if m.n == 0 {
++		return nfaEps(K)
++	}
++	if m.acceptsEmpty() {
++		return m
++	}
++	totalN := m.n + 1
++	newStart := m.n
++	isStart := make([]bool, totalN)
++	isAccept := make([]bool, totalN)
++	copy(isAccept, m.isAccept)
++	isStart[newStart] = true
++	isAccept[newStart] = true
++
++	buckets := make([][]int32, totalN*K)
++	for q := 0; q < m.n; q++ {
++		for c := 0; c < K; c++ {
++			idx := q*K + c
++			slice := m.to[m.off[idx]:m.off[idx+1]]
++			if len(slice) > 0 {
++				buckets[q*K+c] = slices.Clone(slice)
++			}
++		}
++	}
++	for c := 0; c < K; c++ {
++		for _, s := range m.starts {
++			idx := int(s)*K + c
++			buckets[newStart*K+c] = append(buckets[newStart*K+c], m.to[m.off[idx]:m.off[idx+1]]...)
++		}
++	}
++	// Include original start states so paths starting from them work identically,
++	// or newStart alone (which has identical outgoing transitions and 0 incoming transitions!).
++	return reduceNFA(trimNFA(buildCSRFromBuckets(totalN, K, isStart, isAccept, buckets)))
++}
++
++func nfaStar(m *NFA) *NFA {
++	if m.n == 0 {
++		return nfaEps(m.K)
++	}
++	return nfaOptional(nfaPlus(m))
++}
++
++func nfaRepeat(m *NFA, lo, hi int) *NFA {
++	K := m.K
++	if hi == 0 {
++		return nfaEps(K)
++	}
++	if m.n == 0 {
++		if lo == 0 {
++			return nfaEps(K)
++		}
++		return nfaEmpty(K)
++	}
++	if m.acceptsEmpty() && lo > 0 {
++		lo = 0
++	}
++	if lo == 0 && hi == -1 {
++		return nfaStar(m)
++	}
++	if lo == 1 && hi == -1 {
++		return nfaPlus(m)
++	}
++	if lo == 0 && hi == 1 {
++		return nfaOptional(m)
++	}
++	if lo == 1 && hi == 1 {
++		return m
++	}
++
++	if hi == -1 {
++		// lo >= 2, m does not accept empty: (lo-1) copies of m followed by nfaPlus(m).
++		fixed := nfaRepeat(m, lo-1, lo-1)
++		return nfaConcatPair(fixed, nfaPlus(m))
++	}
++
++	// Finite hi >= 1.
++	// Build hi chained copies C_0, C_1, ..., C_{hi-1} in linear O(hi * |m|) time.
++	startTrans := make([][]int32, K)
++	for c := 0; c < K; c++ {
++		for _, s := range m.starts {
++			idx := int(s)*K + c
++			startTrans[c] = append(startTrans[c], m.to[m.off[idx]:m.off[idx+1]]...)
++		}
++		if len(startTrans[c]) > 1 {
++			slices.Sort(startTrans[c])
++			startTrans[c] = slices.Compact(startTrans[c])
++		}
++	}
++	// If startTrans is empty for all c, m only matches "" (already handled if lo==0).
++	hasNonEmpty := false
++	for c := 0; c < K; c++ {
++		if len(startTrans[c]) > 0 {
++			hasNonEmpty = true
++			break
++		}
++	}
++	if !hasNonEmpty {
++		if m.acceptsEmpty() || lo == 0 {
++			return nfaEps(K)
++		}
++		return nfaEmpty(K)
++	}
++
++	extraStart := 0
++	if lo == 0 {
++		extraStart = 1
++	}
++	totalN := hi*m.n + extraStart
++	isStart := make([]bool, totalN)
++	isAccept := make([]bool, totalN)
++	buckets := make([][]int32, totalN*K)
++
++	if lo == 0 {
++		s0 := hi * m.n
++		isStart[s0] = true
++		isAccept[s0] = true
++		for c := 0; c < K; c++ {
++			if len(startTrans[c]) > 0 {
++				buckets[s0*K+c] = slices.Clone(startTrans[c])
++			}
++		}
++	} else {
++		for _, s := range m.starts {
++			isStart[s] = true
++		}
++	}
++
++	for copyIdx := 0; copyIdx < hi; copyIdx++ {
++		base := copyIdx * m.n
++		b32 := int32(base)
++		nextBase32 := int32((copyIdx + 1) * m.n)
++		hasNext := copyIdx+1 < hi
++		copyAccepts := (copyIdx + 1) >= lo
++
++		for q := 0; q < m.n; q++ {
++			accQ := m.isAccept[q]
++			if copyAccepts && accQ {
++				isAccept[base+q] = true
++			}
++			for c := 0; c < K; c++ {
++				idx := q*K + c
++				slice := m.to[m.off[idx]:m.off[idx+1]]
++				extra := 0
++				if accQ && hasNext {
++					extra = len(startTrans[c])
++				}
++				if len(slice)+extra > 0 {
++					dst := make([]int32, 0, len(slice)+extra)
++					for _, t := range slice {
++						dst = append(dst, t+b32)
++					}
++					if accQ && hasNext {
++						for _, t := range startTrans[c] {
++							dst = append(dst, t+nextBase32)
++						}
++					}
++					buckets[(base+q)*K+c] = dst
++				}
++			}
++		}
++	}
++
++	return reduceNFA(trimNFA(buildCSRFromBuckets(totalN, K, isStart, isAccept, buckets)))
++}
++
++func nfaIntersect(a, b *NFA) *NFA {
++	K := a.K
++	if a.n == 0 || b.n == 0 {
++		return nfaEmpty(K)
++	}
++	type qPair struct {
++		qa, qb int32
++	}
++	queue := make([]qPair, 0, 256)
++	var isStart, isAccept []bool
++
++	totalPairs := int64(a.n) * int64(b.n)
++	off := make([]int32, 1, 256*K+1)
++	to := make([]int32, 0, 512*K)
++	anyAccept := false
++
++	if totalPairs <= 1048576 {
++		vis := make([]int32, totalPairs)
++		for i := range vis {
++			vis[i] = -1
++		}
++		bn := int(b.n)
++		for _, sa := range a.starts {
++			for _, sb := range b.starts {
++				idx := int(sa)*bn + int(sb)
++				if vis[idx] == -1 {
++					id := int32(len(queue))
++					vis[idx] = id
++					queue = append(queue, qPair{sa, sb})
++					isStart = append(isStart, true)
++					acc := a.isAccept[sa] && b.isAccept[sb]
++					if acc {
++						anyAccept = true
++					}
++					isAccept = append(isAccept, acc)
++				}
++			}
++		}
++		for head := 0; head < len(queue); head++ {
++			cur := queue[head]
++			for c := 0; c < K; c++ {
++				idxA := int(cur.qa)*K + c
++				idxB := int(cur.qb)*K + c
++				slA := a.to[a.off[idxA]:a.off[idxA+1]]
++				slB := b.to[b.off[idxB]:b.off[idxB+1]]
++				if len(slA) > 0 && len(slB) > 0 {
++					startLen := len(to)
++					for _, na := range slA {
++						baseA := int(na) * bn
++						for _, nb := range slB {
++							pIdx := baseA + int(nb)
++							nid := vis[pIdx]
++							if nid == -1 {
++								nid = int32(len(queue))
++								vis[pIdx] = nid
++								queue = append(queue, qPair{na, nb})
++								isStart = append(isStart, false)
++								acc := a.isAccept[na] && b.isAccept[nb]
++								if acc {
++									anyAccept = true
++								}
++								isAccept = append(isAccept, acc)
++							}
++							to = append(to, nid)
++						}
++					}
++					if len(to)-startLen > 1 {
++						sub := to[startLen:]
++						slices.Sort(sub)
++						sub = slices.Compact(sub)
++						to = to[:startLen+len(sub)]
++					}
++				}
++				off = append(off, int32(len(to)))
++			}
++		}
++	} else {
++		vis := make(map[uint64]int32, 4096)
++		for _, sa := range a.starts {
++			for _, sb := range b.starts {
++				key := (uint64(uint32(sa)) << 32) | uint64(uint32(sb))
++				if _, ok := vis[key]; !ok {
++					id := int32(len(queue))
++					vis[key] = id
++					queue = append(queue, qPair{sa, sb})
++					isStart = append(isStart, true)
++					acc := a.isAccept[sa] && b.isAccept[sb]
++					if acc {
++						anyAccept = true
++					}
++					isAccept = append(isAccept, acc)
++				}
++			}
++		}
++		for head := 0; head < len(queue); head++ {
++			cur := queue[head]
++			for c := 0; c < K; c++ {
++				idxA := int(cur.qa)*K + c
++				idxB := int(cur.qb)*K + c
++				slA := a.to[a.off[idxA]:a.off[idxA+1]]
++				slB := b.to[b.off[idxB]:b.off[idxB+1]]
++				if len(slA) > 0 && len(slB) > 0 {
++					startLen := len(to)
++					for _, na := range slA {
++						hi := uint64(uint32(na)) << 32
++						for _, nb := range slB {
++							key := hi | uint64(uint32(nb))
++							nid, ok := vis[key]
++							if !ok {
++								nid = int32(len(queue))
++								vis[key] = nid
++								queue = append(queue, qPair{na, nb})
++								isStart = append(isStart, false)
++								acc := a.isAccept[na] && b.isAccept[nb]
++								if acc {
++									anyAccept = true
++								}
++								isAccept = append(isAccept, acc)
++							}
++							to = append(to, nid)
++						}
++					}
++					if len(to)-startLen > 1 {
++						sub := to[startLen:]
++						slices.Sort(sub)
++						sub = slices.Compact(sub)
++						to = to[:startLen+len(sub)]
++					}
++				}
++				off = append(off, int32(len(to)))
++			}
++		}
++	}
++
++	if !anyAccept || len(queue) == 0 {
++		return nfaEmpty(K)
++	}
++	var starts, accepts []int32
++	for q := range queue {
++		if isStart[q] {
++			starts = append(starts, int32(q))
++		}
++		if isAccept[q] {
++			accepts = append(accepts, int32(q))
++		}
++	}
++	raw := &NFA{
++		n:        len(queue),
++		K:        K,
++		starts:   starts,
++		accepts:  accepts,
++		isStart:  isStart,
++		isAccept: isAccept,
++		off:      off,
++		to:       to,
++	}
++	return reduceNFA(trimNFA(raw))
++}
++
++// ---------------------------------------------------------------------------
++// 7. Subset Construction (Bitset Fast-Path & Lockstep Bidirectional Determinizer)
++// ---------------------------------------------------------------------------
++
++type subsetDeterminizer struct {
++	m       *NFA
++	K       int
++	useBits bool
++
++	// Bitset mode (m.n <= 2048)
++	words      int
++	stepMasks  []uint64
++	acceptMask []uint64
++	bitQueue   []uint64
++	bitVis     map[string]int32
++	bitScratch []byte
++	nextBits   []uint64
++
++	// General sparse mode (m.n > 2048)
++	sparseQueue [][]int32
++	sparseVis   map[string]int32
++	seenStamp   []int32
++	curStamp    int32
++
++	head   int
++	trans  []int32
++	accept []bool
++}
++
++func newSubsetDeterminizer(m *NFA) *subsetDeterminizer {
++	K := m.K
++	sd := &subsetDeterminizer{m: m, K: K}
++	if m.n == 0 || len(m.starts) == 0 {
++		return sd
++	}
++	if m.n <= 2048 {
++		sd.useBits = true
++		words := (m.n + 63) / 64
++		sd.words = words
++		sd.stepMasks = make([]uint64, m.n*K*words)
++		sd.acceptMask = make([]uint64, words)
++		for q := 0; q < m.n; q++ {
++			if m.isAccept[q] {
++				sd.acceptMask[q>>6] |= 1 << (uint(q) & 63)
++			}
++			for c := 0; c < K; c++ {
++				idx := q*K + c
++				base := idx * words
++				for _, r := range m.to[m.off[idx]:m.off[idx+1]] {
++					sd.stepMasks[base+(int(r)>>6)] |= 1 << (uint(r) & 63)
++				}
++			}
++		}
++		sd.bitVis = make(map[string]int32, 256)
++		sd.bitScratch = make([]byte, words*8)
++		sd.nextBits = make([]uint64, words)
++
++		init := make([]uint64, words)
++		for _, s := range m.starts {
++			init[int(s)>>6] |= 1 << (uint(s) & 63)
++		}
++		sd.internBits(init)
++	} else {
++		sd.useBits = false
++		sd.sparseVis = make(map[string]int32, 256)
++		sd.seenStamp = make([]int32, m.n)
++		init := slices.Clone(m.starts)
++		slices.Sort(init)
++		init = slices.Compact(init)
++		sd.internSparse(init)
++	}
++	return sd
++}
++
++func (sd *subsetDeterminizer) internBits(b []uint64) int32 {
++	for i, w := range b {
++		binary.LittleEndian.PutUint64(sd.bitScratch[i*8:], w)
++	}
++	if id, ok := sd.bitVis[string(sd.bitScratch)]; ok {
++		return id
++	}
++	id := int32(len(sd.bitQueue) / sd.words)
++	sd.bitVis[string(sd.bitScratch)] = id
++	sd.bitQueue = append(sd.bitQueue, b...)
++	return id
++}
++
++func (sd *subsetDeterminizer) internSparse(s []int32) int32 {
++	need := len(s) * 4
++	if cap(sd.bitScratch) < need {
++		sd.bitScratch = make([]byte, need)
++	} else {
++		sd.bitScratch = sd.bitScratch[:need]
++	}
++	for i, v := range s {
++		binary.LittleEndian.PutUint32(sd.bitScratch[i*4:], uint32(v))
++	}
++	if id, ok := sd.sparseVis[string(sd.bitScratch)]; ok {
++		return id
++	}
++	id := int32(len(sd.sparseQueue))
++	sd.sparseVis[string(sd.bitScratch)] = id
++	sd.sparseQueue = append(sd.sparseQueue, slices.Clone(s))
++	return id
++}
++
++func (sd *subsetDeterminizer) numStates() int {
++	if sd.useBits {
++		return len(sd.bitQueue) / sd.words
++	}
++	return len(sd.sparseQueue)
++}
++
++func (sd *subsetDeterminizer) done() bool {
++	if sd.m.n == 0 || len(sd.m.starts) == 0 {
++		return true
++	}
++	return sd.head >= sd.numStates()
++}
++
++// step processes one queued DFA state. Returns false if total states exceed maxStates (> 0).
++func (sd *subsetDeterminizer) step(maxStates int) bool {
++	if sd.done() {
++		return true
++	}
++	K := sd.K
++	if sd.useBits {
++		words := sd.words
++		curOffset := sd.head * words
++		acc := false
++		for w := 0; w < words; w++ {
++			if (sd.bitQueue[curOffset+w] & sd.acceptMask[w]) != 0 {
++				acc = true
++				break
++			}
++		}
++		sd.accept = append(sd.accept, acc)
++
++		for c := 0; c < K; c++ {
++			clear(sd.nextBits)
++			for w := 0; w < words; w++ {
++				word := sd.bitQueue[curOffset+w]
++				for word != 0 {
++					bit := bits.TrailingZeros64(word)
++					q := (w << 6) + bit
++					maskBase := (q*K + c) * words
++					for j := 0; j < words; j++ {
++						sd.nextBits[j] |= sd.stepMasks[maskBase+j]
++					}
++					word &= word - 1
++				}
++			}
++			nid := sd.internBits(sd.nextBits)
++			if maxStates > 0 && sd.numStates() > maxStates {
++				return false
++			}
++			sd.trans = append(sd.trans, nid)
++		}
++		sd.head++
++		return true
++	}
++
++	cur := sd.sparseQueue[sd.head]
++	acc := false
++	for _, q := range cur {
++		if sd.m.isAccept[q] {
++			acc = true
++			break
++		}
++	}
++	sd.accept = append(sd.accept, acc)
++
++	var next []int32
++	for c := 0; c < K; c++ {
++		sd.curStamp++
++		stamp := sd.curStamp
++		next = next[:0]
++		for _, q := range cur {
++			idx := int(q)*K + c
++			for _, r := range sd.m.to[sd.m.off[idx]:sd.m.off[idx+1]] {
++				if sd.seenStamp[r] != stamp {
++					sd.seenStamp[r] = stamp
++					next = append(next, r)
++				}
++			}
++		}
++		slices.Sort(next)
++		nid := sd.internSparse(next)
++		if maxStates > 0 && sd.numStates() > maxStates {
++			return false
++		}
++		sd.trans = append(sd.trans, nid)
++	}
++	sd.head++
++	return true
++}
++
++func (sd *subsetDeterminizer) finish() *DFA {
++	if sd.m.n == 0 || len(sd.m.starts) == 0 {
++		return dfaEmpty(sd.K)
++	}
++	return minimizeDFA(&DFA{
++		n:      sd.numStates(),
++		K:      sd.K,
++		trans:  sd.trans,
++		accept: sd.accept,
++	})
++}
++
++func nfaToDFA(m *NFA, maxStates int) (*DFA, bool) {
++	if m.n == 0 || len(m.starts) == 0 || len(m.accepts) == 0 {
++		return dfaEmpty(m.K), true
++	}
++	sd := newSubsetDeterminizer(m)
++	for !sd.done() {
++		if !sd.step(maxStates) {
++			return nil, false
++		}
++	}
++	return sd.finish(), true
++}
++
++// ---------------------------------------------------------------------------
++// 8. Stage 3: Bidirectional Minimized-DFA / Trimmed-NFA Compiler
++// ---------------------------------------------------------------------------
++
++func (e *engine) tryCompileDFA(id nodeID, limit int) (*DFA, bool) {
++	useMemo := limit == defaultDFALimit
++	if useMemo {
++		if ent, ok := e.dfaCache[id]; ok && ent.tried {
++			return ent.dfa, ent.ok
++		}
++	}
++	d, ok := e.tryCompileDFANoMemo(id, limit)
++	if useMemo {
++		e.dfaCache[id] = dfaMemoEntry{tried: true, ok: ok, dfa: d}
++	}
++	return d, ok
++}
++
++func (e *engine) tryCompileDFANoMemo(id nodeID, limit int) (*DFA, bool) {
++	nd := e.nodes[id]
++	switch nd.kind {
++	case kindEmpty:
++		return dfaEmpty(e.K), true
++	case kindEps:
++		return dfaEps(e.K), true
++	case kindChar:
++		if id == idSigma {
++			return dfaChar(e.K, e.fullKMask), true
++		}
++		return dfaChar(e.K, nd.mask), true
++	case kindNot:
++		subD, ok := e.tryCompileDFA(nd.sub, limit)
++		if !ok {
++			return nil, false
++		}
++		return dfaComplement(subD), true
++	case kindOr, kindAnd:
++		if id == idAll {
++			return dfaAll(e.K), true
++		}
++		dfas := make([]*DFA, len(nd.kids))
++		for i, k := range nd.kids {
++			kd, ok := e.tryCompileDFA(k, limit)
++			if !ok {
++				return nil, false
++			}
++			dfas[i] = kd
++		}
++		slices.SortFunc(dfas, func(a, b *DFA) int { return a.n - b.n })
++		op := opOr
++		if nd.kind == kindAnd {
++			op = opAnd
++		}
++		acc := dfas[0]
++		for i := 1; i < len(dfas); i++ {
++			if op == opAnd && acc.isEmpty() {
++				return dfaEmpty(e.K), true
++			}
++			if op == opOr && acc.isAll() {
++				return dfaAll(e.K), true
++			}
++			nxt, ok := dfaProduct(acc, dfas[i], op, limit)
++			if !ok {
++				return nil, false
++			}
++			acc = nxt
++		}
++		return acc, true
++	case kindConcat:
++		// Estimate NFA state sum so we don't needlessly expand gigantic nested bounds if obviously > limit*64.
++		cur := e.compileNFA(nd.kids[0])
++		if cur.n == 0 {
++			return dfaEmpty(e.K), true
++		}
++		for i := 1; i < len(nd.kids); i++ {
++			kn := e.compileNFA(nd.kids[i])
++			if kn.n == 0 {
++				return dfaEmpty(e.K), true
++			}
++			cur = nfaConcatPair(cur, kn)
++		}
++		return nfaToDFA(cur, limit)
++	case kindRepeat:
++		if id == idAll {
++			return dfaAll(e.K), true
++		}
++		subNFA := e.compileNFA(nd.sub)
++		repNFA := nfaRepeat(subNFA, nd.min, nd.max)
++		return nfaToDFA(repNFA, limit)
++	}
++	return nil, false
++}
++
++func (e *engine) tryCompileRevDFA(id nodeID, limit int) (*DFA, bool) {
++	revID := e.reverseAST(id)
++	return e.tryCompileDFA(revID, limit)
++}
++
++// trySplitFixedConcat checks whether a Concat node has the form U · M* · V
++// where support(U), support(V) <= M and either U or V has a known fixed length > 0.
++// If so, U · M* · V == (U · M*) & (M^{>=L_U} · V) or (U · M^{>=L_V}) & (M* · V),
++// splitting a bidirectional-hard concatenation into one forward-small and one reverse-small piece.
++func (e *engine) trySplitFixedConcat(id nodeID) (nodeID, nodeID, bool) {
++	nd := e.nodes[id]
++	if nd.kind != kindConcat {
++		return 0, 0, false
++	}
++	kids := nd.kids
++	for i, k := range kids {
++		knd := e.nodes[k]
++		if knd.kind != kindRepeat || knd.max != -1 {
++			continue
++		}
++		sub := e.nodes[knd.sub]
++		if sub.kind != kindChar {
++			continue
++		}
++		M := sub.mask
++		// Form prefix U and suffix V around M* (splitting M{m, inf} as M{m,m} · M* if m > 0).
++		var uKids, vKids []nodeID
++		uKids = append(uKids, kids[:i]...)
++		if knd.min > 0 {
++			uKids = append(uKids, e.mkRepeat(knd.sub, knd.min, knd.min))
++		}
++		vKids = append(vKids, kids[i+1:]...)
++		if len(uKids) == 0 || len(vKids) == 0 {
++			continue
++		}
++		U := e.mkConcat(uKids...)
++		V := e.mkConcat(vKids...)
++		if (e.nodes[U].support&^M) != 0 || (e.nodes[V].support&^M) != 0 {
++			continue
++		}
++		mStar := e.mkRepeat(knd.sub, 0, -1)
++		if lu := e.nodes[U].fixLen; lu > 0 {
++			left := e.mkConcat(U, mStar)
++			right := e.mkConcat(e.mkRepeat(knd.sub, lu, -1), V)
++			return left, right, true
++		}
++		if lv := e.nodes[V].fixLen; lv > 0 {
++			left := e.mkConcat(U, e.mkRepeat(knd.sub, lv, -1))
++			right := e.mkConcat(mStar, V)
++			return left, right, true
++		}
++	}
++	return 0, 0, false
++}
++
++// tryRewriteNegConcat rewrites !(U · M* · V) when U != Eps, V != Eps, and support(U)|support(V) <= M:
++// !(U · M* · V) == !(U · M*) | !(M* · V) | (!(U · M*) · M · !(M* · V)).
++func (e *engine) tryRewriteNegConcat(subID nodeID) (nodeID, bool) {
++	nd := e.nodes[subID]
++	if nd.kind != kindConcat {
++		return 0, false
++	}
++	kids := nd.kids
++	bestIdx := -1
++	bestDist := len(kids) + 10
++	mid := len(kids) / 2
++
++	for i, k := range kids {
++		knd := e.nodes[k]
++		if knd.kind != kindRepeat || knd.max != -1 {
++			continue
++		}
++		sub := e.nodes[knd.sub]
++		if sub.kind != kindChar {
++			continue
++		}
++		M := sub.mask
++		hasU := i > 0 || knd.min > 0
++		hasV := i+1 < len(kids)
++		if !hasU || !hasV {
++			continue
++		}
++		// Check support of U and V against M.
++		var sup uint32
++		for j, ck := range kids {
++			if j == i {
++				if knd.min > 0 {
++					sup |= M
++				}
++				continue
++			}
++			sup |= e.nodes[ck].support
++		}
++		if (sup &^ M) != 0 {
++			continue
++		}
++		dist := i - mid
++		if dist < 0 {
++			dist = -dist
++		}
++		// Prefer full-alphabet Sigma* slightly over restricted M*.
++		if M != e.fullKMask {
++			dist += 2
++		}
++		if dist < bestDist {
++			bestDist = dist
++			bestIdx = i
++		}
++	}
++
++	if bestIdx == -1 {
++		return 0, false
++	}
++
++	knd := e.nodes[kids[bestIdx]]
++	mChar := knd.sub
++	mStar := e.mkRepeat(mChar, 0, -1)
++
++	var uKids []nodeID
++	uKids = append(uKids, kids[:bestIdx]...)
++	if knd.min > 0 {
++		uKids = append(uKids, e.mkRepeat(mChar, knd.min, knd.min))
++	}
++	U := e.mkConcat(uKids...)
++	V := e.mkConcat(kids[bestIdx+1:]...)
++
++	notUM := e.mkNot(e.mkConcat(U, mStar))
++	notMV := e.mkNot(e.mkConcat(mStar, V))
++	middle := e.mkConcat(notUM, mChar, notMV)
++	return e.mkOr(notUM, notMV, middle), true
++}
++
++func mergeDFAGroup(dfas []*DFA, op boolOp, limit int) []*DFA {
++	if len(dfas) <= 1 {
++		return dfas
++	}
++	slices.SortFunc(dfas, func(a, b *DFA) int { return a.n - b.n })
++	out := make([]*DFA, 0, len(dfas))
++	cur := dfas[0]
++	for i := 1; i < len(dfas); i++ {
++		if merged, ok := dfaProduct(cur, dfas[i], op, limit); ok {
++			cur = merged
++		} else {
++			out = append(out, cur)
++			cur = dfas[i]
++		}
++	}
++	out = append(out, cur)
++	return out
++}
++
++func (e *engine) compileNFA(id nodeID) *NFA {
++	if m, ok := e.nfaCache[id]; ok {
++		return m
++	}
++
++	// 1. Try forward minimal DFA within default budget.
++	if d, ok := e.tryCompileDFA(id, defaultDFALimit); ok {
++		m := dfaToNFA(d)
++		e.nfaCache[id] = m
++		return m
++	}
++
++	// 2. Try reverse minimal DFA within default budget.
++	if rd, ok := e.tryCompileRevDFA(id, defaultDFALimit); ok {
++		m := revDFAToNFA(rd)
++		e.nfaCache[id] = m
++		return m
++	}
++
++	// 3. Structural decomposition when neither single forward DFA nor single reverse DFA is <= 2048.
++	nd := e.nodes[id]
++	var res *NFA
++
++	switch nd.kind {
++	case kindEmpty:
++		res = nfaEmpty(e.K)
++	case kindEps:
++		res = nfaEps(e.K)
++	case kindChar:
++		res = nfaChar(e.K, nd.mask)
++	case kindConcat:
++		cur := e.compileNFA(nd.kids[0])
++		for i := 1; i < len(nd.kids) && cur.n > 0; i++ {
++			cur = nfaConcatPair(cur, e.compileNFA(nd.kids[i]))
++		}
++		res = cur
++	case kindRepeat:
++		res = nfaRepeat(e.compileNFA(nd.sub), nd.min, nd.max)
++	case kindOr:
++		var fwdGroup, revGroup []*DFA
++		var nfas []*NFA
++		for _, k := range nd.kids {
++			if d, ok := e.tryCompileDFA(k, defaultDFALimit); ok {
++				if d.isAll() {
++					res = dfaToNFA(d)
++					e.nfaCache[id] = res
++					return res
++				}
++				fwdGroup = append(fwdGroup, d)
++			} else if rd, ok := e.tryCompileRevDFA(k, defaultDFALimit); ok {
++				if rd.isAll() {
++					res = revDFAToNFA(rd)
++					e.nfaCache[id] = res
++					return res
++				}
++				revGroup = append(revGroup, rd)
++			} else {
++				nfas = append(nfas, e.compileNFA(k))
++			}
++		}
++		for _, d := range mergeDFAGroup(fwdGroup, opOr, mergeDFALimit) {
++			nfas = append(nfas, dfaToNFA(d))
++		}
++		for _, rd := range mergeDFAGroup(revGroup, opOr, mergeDFALimit) {
++			nfas = append(nfas, revDFAToNFA(rd))
++		}
++		res = nfaUnion(nfas, e.K)
++
++	case kindAnd:
++		// First expand any fixed-prefix/suffix U · M* · V conjuncts into forward-small & reverse-small parts.
++		expanded := make([]nodeID, 0, len(nd.kids)+2)
++		for _, k := range nd.kids {
++			if _, ok := e.tryCompileDFA(k, defaultDFALimit); ok {
++				expanded = append(expanded, k)
++				continue
++			}
++			if _, ok := e.tryCompileRevDFA(k, defaultDFALimit); ok {
++				expanded = append(expanded, k)
++				continue
++			}
++			if left, right, splitOK := e.trySplitFixedConcat(k); splitOK {
++				expanded = append(expanded, left, right)
++			} else {
++				expanded = append(expanded, k)
++			}
++		}
++
++		var fwdGroup, revGroup []*DFA
++		var nfas []*NFA
++		for _, k := range expanded {
++			if d, ok := e.tryCompileDFA(k, defaultDFALimit); ok {
++				if d.isEmpty() {
++					res = nfaEmpty(e.K)
++					e.nfaCache[id] = res
++					return res
++				}
++				fwdGroup = append(fwdGroup, d)
++			} else if rd, ok := e.tryCompileRevDFA(k, defaultDFALimit); ok {
++				if rd.isEmpty() {
++					res = nfaEmpty(e.K)
++					e.nfaCache[id] = res
++					return res
++				}
++				revGroup = append(revGroup, rd)
++			} else {
++				km := e.compileNFA(k)
++				if km.n == 0 {
++					res = nfaEmpty(e.K)
++					e.nfaCache[id] = res
++					return res
++				}
++				nfas = append(nfas, km)
++			}
++		}
++		for _, d := range mergeDFAGroup(fwdGroup, opAnd, mergeDFALimit) {
++			if d.isEmpty() {
++				res = nfaEmpty(e.K)
++				e.nfaCache[id] = res
++				return res
++			}
++			nfas = append(nfas, dfaToNFA(d))
++		}
++		for _, rd := range mergeDFAGroup(revGroup, opAnd, mergeDFALimit) {
++			if rd.isEmpty() {
++				res = nfaEmpty(e.K)
++				e.nfaCache[id] = res
++				return res
++			}
++			nfas = append(nfas, revDFAToNFA(rd))
++		}
++		if len(nfas) == 0 {
++			res = dfaToNFA(dfaAll(e.K))
++		} else {
++			slices.SortFunc(nfas, func(a, b *NFA) int { return a.n - b.n })
++			cur := nfas[0]
++			for i := 1; i < len(nfas) && cur.n > 0; i++ {
++				cur = nfaIntersect(cur, nfas[i])
++			}
++			res = cur
++		}
++
++	case kindNot:
++		if rewritten, ok := e.tryRewriteNegConcat(nd.sub); ok {
++			res = e.compileNFA(rewritten)
++		} else {
++			res = e.complementLockstepNFA(nd.sub)
++		}
++	}
++
++	e.nfaCache[id] = res
++	return res
++}
++
++// complementLockstepNFA determinizes subID simultaneously in forward and reverse
++// directions one state at a time, complementing whichever finishes first.
++func (e *engine) complementLockstepNFA(subID nodeID) *NFA {
++	fwdNFA := e.compileNFA(subID)
++	if fwdNFA.n == 0 {
++		return dfaToNFA(dfaAll(e.K))
++	}
++	revNFA := e.compileNFA(e.reverseAST(subID))
++
++	sdFwd := newSubsetDeterminizer(fwdNFA)
++	sdRev := newSubsetDeterminizer(revNFA)
++
++	for {
++		if sdFwd.done() {
++			d := sdFwd.finish()
++			return dfaToNFA(dfaComplement(d))
++		}
++		if sdRev.done() {
++			rd := sdRev.finish()
++			return revDFAToNFA(dfaComplement(rd))
++		}
++		sdFwd.step(0)
++		if sdFwd.done() {
++			d := sdFwd.finish()
++			return dfaToNFA(dfaComplement(d))
++		}
++		sdRev.step(0)
++	}
++}
++
++// ---------------------------------------------------------------------------
++// 9. Exact Polynomial-Time Shortlex Witness Extraction from NFA
++// ---------------------------------------------------------------------------
++
++func solveShortlexNFA(m *NFA, reps []byte) (string, bool) {
++	if m.n == 0 || len(m.starts) == 0 || len(m.accepts) == 0 {
++		return "", false
++	}
++	n, K := m.n, m.K
++
++	// Build unlabeled reverse CSR graph to compute shortest distance to any accepting state.
++	revOff := make([]int32, n+1)
++	for u := 0; u < n; u++ {
++		for _, v := range m.to[m.off[u*K]:m.off[(u+1)*K]] {
++			revOff[v+1]++
++		}
++	}
++	for i := 1; i <= n; i++ {
++		revOff[i] += revOff[i-1]
++	}
++	revTo := make([]int32, revOff[n])
++	curOff := slices.Clone(revOff[:n])
++	for u := 0; u < n; u++ {
++		for _, v := range m.to[m.off[u*K]:m.off[(u+1)*K]] {
++			revTo[curOff[v]] = int32(u)
++			curOff[v]++
++		}
++	}
++
++	dist := make([]int32, n)
++	for i := range dist {
++		dist[i] = -1
++	}
++	bfsQ := make([]int32, 0, n)
++	for _, f := range m.accepts {
++		if dist[f] == -1 {
++			dist[f] = 0
++			bfsQ = append(bfsQ, f)
++		}
++	}
++	for head := 0; head < len(bfsQ); head++ {
++		v := bfsQ[head]
++		dv := dist[v] + 1
++		for _, u := range revTo[revOff[v]:revOff[v+1]] {
++			if dist[u] == -1 {
++				dist[u] = dv
++				bfsQ = append(bfsQ, u)
++			}
++		}
++	}
++
++	minDist := int32(-1)
++	for _, s := range m.starts {
++		if d := dist[s]; d >= 0 && (minDist == -1 || d < minDist) {
++			minDist = d
++		}
++	}
++	if minDist == -1 {
++		return "", false
++	}
++	if minDist == 0 {
++		return "", true
++	}
++
++	curr := make([]int32, 0, 64)
++	next := make([]int32, 0, 64)
++	seen := make([]int32, n)
++	stamp := int32(1)
++	for _, s := range m.starts {
++		if dist[s] == minDist && seen[s] != stamp {
++			seen[s] = stamp
++			curr = append(curr, s)
++		}
++	}
++
++	out := make([]byte, minDist)
++	for step := int32(0); step < minDist; step++ {
++		want := minDist - 1 - step
++		chosen := -1
++		for c := 0; c < K; c++ {
++			found := false
++			for _, q := range curr {
++				idx := int(q)*K + c
++				for _, r := range m.to[m.off[idx]:m.off[idx+1]] {
++					if dist[r] == want {
++						found = true
++						break
++					}
++				}
++				if found {
++					break
++				}
++			}
++			if found {
++				chosen = c
++				break
++			}
++		}
++		out[step] = reps[chosen]
++		stamp++
++		next = next[:0]
++		for _, q := range curr {
++			idx := int(q)*K + chosen
++			for _, r := range m.to[m.off[idx]:m.off[idx+1]] {
++				if dist[r] == want && seen[r] != stamp {
++					seen[r] = stamp
++					next = append(next, r)
++				}
++			}
++		}
++		curr, next = next, curr
++	}
++	return string(out), true
+ }
+diff --git a/regexdiff/regexdiff_test.go b/regexdiff/regexdiff_test.go
+new file mode 100644
+index 0000000..ffdcaa9
+--- /dev/null
++++ b/regexdiff/regexdiff_test.go
+@@ -0,0 +1,856 @@
++package regexdiff_test
++
++import (
++	"fmt"
++	"math/rand"
++	"strings"
++	"testing"
++	"time"
++
++	"bench/regexdiff"
++)
++
++// ---------------------------------------------------------------------------
++// Independent Reference Oracle: Substring-DP Exact Grammar Evaluator
++// ---------------------------------------------------------------------------
++
++type refKind int
++
++const (
++	refEps refKind = iota
++	refChar
++	refNot
++	refOr
++	refAnd
++	refConcat
++	refRepeat
++)
++
++type refNode struct {
++	id   int
++	kind refKind
++	mask uint32
++	min  int
++	max  int // -1 = inf
++	sub  *refNode
++	kids []*refNode
++}
++
++type refParser struct {
++	s      string
++	pos    int
++	nextID int
++}
++
++func parseRef(s string) (*refNode, int) {
++	p := &refParser{s: s}
++	root := p.expr()
++	if p.pos != len(s) {
++		panic(fmt.Sprintf("refParser did not consume all of %q (pos=%d)", s, p.pos))
++	}
++	return root, p.nextID
++}
++
++func (p *refParser) alloc(n *refNode) *refNode {
++	n.id = p.nextID
++	p.nextID++
++	return n
++}
++
++func (p *refParser) expr() *refNode {
++	kids := []*refNode{p.inter()}
++	for p.pos < len(p.s) && p.s[p.pos] == '|' {
++		p.pos++
++		kids = append(kids, p.inter())
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	return p.alloc(&refNode{kind: refOr, kids: kids})
++}
++
++func (p *refParser) inter() *refNode {
++	kids := []*refNode{p.concat()}
++	for p.pos < len(p.s) && p.s[p.pos] == '&' {
++		p.pos++
++		kids = append(kids, p.concat())
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	return p.alloc(&refNode{kind: refAnd, kids: kids})
++}
++
++func (p *refParser) concat() *refNode {
++	var kids []*refNode
++	for p.pos < len(p.s) {
++		c := p.s[p.pos]
++		if c == ')' || c == '&' || c == '|' {
++			break
++		}
++		kids = append(kids, p.item())
++	}
++	if len(kids) == 0 {
++		return p.alloc(&refNode{kind: refEps})
++	}
++	if len(kids) == 1 {
++		return kids[0]
++	}
++	return p.alloc(&refNode{kind: refConcat, kids: kids})
++}
++
++func (p *refParser) item() *refNode {
++	if p.s[p.pos] == '!' {
++		p.pos++
++		return p.alloc(&refNode{kind: refNot, sub: p.item()})
++	}
++	a := p.atom()
++	if p.pos < len(p.s) {
++		switch p.s[p.pos] {
++		case '*':
++			p.pos++
++			return p.alloc(&refNode{kind: refRepeat, sub: a, min: 0, max: -1})
++		case '+':
++			p.pos++
++			return p.alloc(&refNode{kind: refRepeat, sub: a, min: 1, max: -1})
++		case '?':
++			p.pos++
++			return p.alloc(&refNode{kind: refRepeat, sub: a, min: 0, max: 1})
++		case '{':
++			p.pos++
++			m := p.num()
++			if p.s[p.pos] == '}' {
++				p.pos++
++				return p.alloc(&refNode{kind: refRepeat, sub: a, min: m, max: m})
++			}
++			p.pos++ // ','
++			if p.s[p.pos] == '}' {
++				p.pos++
++				return p.alloc(&refNode{kind: refRepeat, sub: a, min: m, max: -1})
++			}
++			n := p.num()
++			p.pos++ // '}'
++			return p.alloc(&refNode{kind: refRepeat, sub: a, min: m, max: n})
++		}
++	}
++	return a
++}
++
++func (p *refParser) num() int {
++	v := 0
++	for p.pos < len(p.s) && p.s[p.pos] >= '0' && p.s[p.pos] <= '9' {
++		v = v*10 + int(p.s[p.pos]-'0')
++		p.pos++
++	}
++	return v
++}
++
++func (p *refParser) atom() *refNode {
++	c := p.s[p.pos]
++	switch c {
++	case '.':
++		p.pos++
++		return p.alloc(&refNode{kind: refChar, mask: (1 << 26) - 1})
++	case '(':
++		p.pos++
++		e := p.expr()
++		p.pos++
++		return e
++	case '[':
++		p.pos++
++		neg := false
++		if p.s[p.pos] == '^' {
++			neg = true
++			p.pos++
++		}
++		var m uint32
++		for p.s[p.pos] != ']' {
++			lo := p.s[p.pos]
++			p.pos++
++			if p.s[p.pos] == '-' {
++				p.pos++
++				hi := p.s[p.pos]
++				p.pos++
++				for ch := lo; ch <= hi; ch++ {
++					m |= 1 << (ch - 'a')
++				}
++			} else {
++				m |= 1 << (lo - 'a')
++			}
++		}
++		p.pos++
++		if neg {
++			m = (^m) & ((1 << 26) - 1)
++		}
++		return p.alloc(&refNode{kind: refChar, mask: m})
++	default:
++		p.pos++
++		return p.alloc(&refNode{kind: refChar, mask: 1 << (c - 'a')})
++	}
++}
++
++type refCompiled struct {
++	root     *refNode
++	numNodes int
++}
++
++func compileRef(pattern string) refCompiled {
++	r, n := parseRef(pattern)
++	return refCompiled{root: r, numNodes: n}
++}
++
++func (rc refCompiled) matches(s string) bool {
++	L := len(s)
++	stride := L + 1
++	// memo[nodeID * stride * stride + i * stride + j]: 0=unknown, 1=false, 2=true
++	memo := make([]uint8, rc.numNodes*stride*stride)
++
++	var eval func(n *refNode, i, j int) bool
++	eval = func(n *refNode, i, j int) bool {
++		idx := (n.id*stride+i)*stride + j
++		if memo[idx] != 0 {
++			return memo[idx] == 2
++		}
++		var ans bool
++		switch n.kind {
++		case refEps:
++			ans = (i == j)
++		case refChar:
++			ans = (j == i+1) && ((n.mask & (1 << (s[i] - 'a'))) != 0)
++		case refNot:
++			ans = !eval(n.sub, i, j)
++		case refOr:
++			for _, k := range n.kids {
++				if eval(k, i, j) {
++					ans = true
++					break
++				}
++			}
++		case refAnd:
++			ans = true
++			for _, k := range n.kids {
++				if !eval(k, i, j) {
++					ans = false
++					break
++				}
++			}
++		case refConcat:
++			// DP over prefix of kids[0..t] matching s[i..pos]
++			cur := make([]bool, stride)
++			nxt := make([]bool, stride)
++			cur[i] = true
++			for _, k := range n.kids {
++				clear(nxt)
++				for p := i; p <= j; p++ {
++					if !cur[p] {
++						continue
++					}
++					for q := p; q <= j; q++ {
++						if !nxt[q] && eval(k, p, q) {
++							nxt[q] = true
++						}
++					}
++				}
++				cur, nxt = nxt, cur
++			}
++			ans = cur[j]
++		case refRepeat:
++			if n.max == 0 {
++				ans = (i == j)
++			} else if n.max == -1 {
++				// Reaching j in >= n.min steps.
++				// Use empty match if eval(n.sub, p, p) is true -> then >= 0 non-empty steps suffice!
++				hasEmpty := eval(n.sub, i, i)
++				minSteps := n.min
++				if hasEmpty {
++					minSteps = 0
++				}
++				// dp[pos] = can reach pos in exact t steps; after t >= minSteps, closure over non-empty steps.
++				cur := make([]bool, stride)
++				nxt := make([]bool, stride)
++				cur[i] = true
++				for step := 0; step < minSteps; step++ {
++					clear(nxt)
++					for p := i; p <= j; p++ {
++						if !cur[p] {
++							continue
++						}
++						for q := p; q <= j; q++ {
++							if eval(n.sub, p, q) {
++								nxt[q] = true
++							}
++						}
++					}
++					cur, nxt = nxt, cur
++				}
++				// Now any number (0 or more) of non-empty steps of length >= 1.
++				for p := i; p <= j; p++ {
++					if !cur[p] {
++						continue
++					}
++					for q := p + 1; q <= j; q++ {
++						if !cur[q] && eval(n.sub, p, q) {
++							cur[q] = true
++						}
++					}
++				}
++				ans = cur[j]
++			} else {
++				cur := make([]bool, stride)
++				nxt := make([]bool, stride)
++				cur[i] = true
++				if n.min == 0 && cur[j] {
++					ans = true
++				}
++				for step := 1; step <= n.max && !ans; step++ {
++					clear(nxt)
++					for p := i; p <= j; p++ {
++						if !cur[p] {
++							continue
++						}
++						for q := p; q <= j; q++ {
++							if !nxt[q] && eval(n.sub, p, q) {
++								nxt[q] = true
++							}
++						}
++					}
++					cur, nxt = nxt, cur
++					if step >= n.min && cur[j] {
++						ans = true
++					}
++				}
++			}
++		}
++		if ans {
++			memo[idx] = 2
++		} else {
++			memo[idx] = 1
++		}
++		return ans
++	}
++	return eval(rc.root, 0, L)
++}
++
++// ---------------------------------------------------------------------------
++// 1. Prompt Examples & Hand-Crafted Edge Cases
++// ---------------------------------------------------------------------------
++
++func TestPromptExamplesAndEdgeCases(t *testing.T) {
++	cases := []struct {
++		a, b   string
++		wantW  string
++		wantOk bool
++	}{
++		// Prompt examples
++		{"a*", "a+", "", true},
++		{"!a", ".*", "a", true},
++		{"(!a)*", "!a", "", false},
++		{"a|b&c", "(a|b)&c", "a", true},
++		{"[a-cx-z]", "[abcyz]", "x", true},
++		{"!a*b", "(!(a*))b", "", false},
++		{"!ab", "(!a)b", "", false},
++
++		// Empty patterns, parens, empty operands of | and &
++		{"", "", "", false},
++		{"", "()", "", false},
++		{"()", "(())", "", false},
++		{"|", "", "", false},
++		{"||", "", "", false},
++		{"&", "", "", false},
++		{"&&", "", "", false},
++		{"a|", "a?", "", false},
++		{"|a", "a?", "", false},
++		{"a||b", "a|b|", "", false},
++		{"a&", "a&b", "", false},
++		{"&a", "b&c", "", false},
++		{"a|&b", "a", "", false},
++		{"(|a)&", "", "", false},
++		{"!()", ".+", "", false},
++		{"!()", ".*", "", true},
++
++		// Character classes & dictionary tie-breaking
++		{"[^a-z]", "a&b", "", false},
++		{"[^a-z]*", "", "", false},
++		{"[^a-z]+", "[^a-z]", "", false},
++		{"[^a-z]{0}", "", "", false},
++		{"[a-z]", ".", "", false},
++		{"![^a-z]", ".*", "", false},
++		{"[^a]", "[b-z]", "", false},
++		{"[^b-z]", "a", "", false},
++		{".", "a", "b", true},
++		{".", "[a-y]", "z", true},
++		{"[d-f]", "[e-g]", "d", true},
++
++		// Quantifiers
++		{"a{0}", "", "", false},
++		{"a{0,0}", "", "", false},
++		{"a{1}", "a", "", false},
++		{"a{1,1}", "a", "", false},
++		{"a{0,1}", "a?", "", false},
++		{"a{0,}", "a*", "", false},
++		{"a{1,}", "a+", "", false},
++		{"a{3,5}", "aaa|aaaa|aaaaa", "", false},
++		{"(a?){3}", "a{0,3}", "", false},
++		{"(a*){5}", "a*", "", false},
++		{"(a+){0}", "", "", false},
++		{"(a&b){0}", "", "", false},
++		{"(a&b){0,5}", "", "", false},
++		{"(a&b){1,5}", "a&b", "", false},
++		{"a{5}a{7}", "a{12}", "", false},
++		{"a{2,4}a{3,5}", "a{5,9}", "", false},
++
++		// Double & nested negations and De Morgan
++		{"!!a", "a", "", false},
++		{"!!!a", "!a", "", false},
++		{"!(a|b)", "!a&!b", "", false},
++		{"!(a&b)", "!a|!b", "", false},
++		{"!(!a*)", "a*", "", false},
++		{"(!a)+", "!a", "", false},
++
++		// Classic NFA blowup & bidirectional cases
++		{".*a.{50}|.*b.{50}", ".*[ab].{50}", "", false},
++		{".*a.{100}", ".*a.{99}.", "", false},
++		{".*a.{50}", ".*a.{51}", strings.Repeat("a", 51), true},
++		{"!(.*a.{60})", ".{0,60}|.*[^a].{60}", "", false},
++		{"!(.*a.{60})", ".{0,59}|.*[^a].{60}", strings.Repeat("a", 60), true},
++		{"!(.{50}a.*b.{50})", ".{0,101}|.{50}[^a].*|.*[^b].{50}", "", false},
++		{"!(.{40}a.*b.{40})", ".{0,80}|.{40}[^a].*|.*[^b].{40}", "", false},
++		{"!(.{40}a.*b.{40})", ".{0,79}|.{40}[^a].*|.*[^b].{40}", strings.Repeat("a", 39) + "ba" + strings.Repeat("a", 39), true},
++		{"!([ab]{30}a[ab]*b[ab]{30})", ".*[c-z].*|[ab]{0,61}|[ab]{30}b[ab]*|[ab]*a[ab]{30}", "", false},
++
++		// Prime cycle LCM long witnesses
++		{"(a{7})*&(a{11})*&(a{13})*", "(a{1001})*", "", false},
++		{"(a{7})*&(a{11})*&(a{13})*", "", strings.Repeat("a", 1001), true},
++		{"(a{5})*&(a{7})*&(a{9})*", "!", strings.Repeat("a", 0), false}, // placeholder checked below -> wait: "!" is invalid! Replace with valid pattern!
++	}
++
++	// Replace last test case with a valid pattern pair:
++	cases[len(cases)-1] = struct {
++		a, b   string
++		wantW  string
++		wantOk bool
++	}{"(a{5})*&(a{7})*&(a{9})*&.+", "a&b", strings.Repeat("a", 315), true}
++
++	for i, tc := range cases {
++		gotW, gotOk := regexdiff.Distinguish(tc.a, tc.b)
++		if gotOk != tc.wantOk || gotW != tc.wantW {
++			t.Fatalf("case %d: Distinguish(%q, %q) = (%q, %v), want (%q, %v)",
++				i, tc.a, tc.b, gotW, gotOk, tc.wantW, tc.wantOk)
++		}
++		// Symmetry check: Distinguish(b, a) must return the exact same witness and differ!
++		gotW2, gotOk2 := regexdiff.Distinguish(tc.b, tc.a)
++		if gotOk2 != tc.wantOk || gotW2 != tc.wantW {
++			t.Fatalf("case %d (symmetric): Distinguish(%q, %q) = (%q, %v), want (%q, %v)",
++				i, tc.b, tc.a, gotW2, gotOk2, tc.wantW, tc.wantOk)
++		}
++	}
++}
++
++// ---------------------------------------------------------------------------
++// 2. Exhaustive Random Fuzzing Against Independent Reference DP Matcher
++// ---------------------------------------------------------------------------
++
++func genRandomPattern(rng *rand.Rand, depth int, alphabet string) string {
++	if depth <= 0 || rng.Intn(10) < 3 {
++		switch rng.Intn(6) {
++		case 0:
++			c := alphabet[rng.Intn(len(alphabet))]
++			return string(c)
++		case 1:
++			return "."
++		case 2:
++			// [range] or [^range]
++			neg := ""
++			if rng.Intn(2) == 0 {
++				neg = "^"
++			}
++			nRanges := 1 + rng.Intn(2)
++			var sb strings.Builder
++			sb.WriteByte('[')
++			sb.WriteString(neg)
++			for r := 0; r < nRanges; r++ {
++				c1 := alphabet[rng.Intn(len(alphabet))]
++				c2 := alphabet[rng.Intn(len(alphabet))]
++				if c1 > c2 {
++					c1, c2 = c2, c1
++				}
++				if rng.Intn(2) == 0 {
++					sb.WriteByte(c1)
++				} else {
++					sb.WriteByte(c1)
++					sb.WriteByte('-')
++					sb.WriteByte(c2)
++				}
++			}
++			sb.WriteByte(']')
++			return sb.String()
++		case 3:
++			return "()"
++		default:
++			c := alphabet[rng.Intn(len(alphabet))]
++			return string(c)
++		}
++	}
++
++	switch rng.Intn(6) {
++	case 0: // Or (possibly with empty branch)
++		if rng.Intn(5) == 0 {
++			return "(" + genRandomPattern(rng, depth-1, alphabet) + "|)"
++		}
++		return "(" + genRandomPattern(rng, depth-1, alphabet) + "|" + genRandomPattern(rng, depth-1, alphabet) + ")"
++	case 1: // And
++		if rng.Intn(6) == 0 {
++			return "(" + genRandomPattern(rng, depth-1, alphabet) + "&)"
++		}
++		return "(" + genRandomPattern(rng, depth-1, alphabet) + "&" + genRandomPattern(rng, depth-1, alphabet) + ")"
++	case 2: // Concat
++		return genRandomPattern(rng, depth-1, alphabet) + genRandomPattern(rng, depth-1, alphabet)
++	case 3: // Not item
++		return "!" + genRandomItem(rng, depth-1, alphabet)
++	default: // Quantified atom
++		sub := "(" + genRandomPattern(rng, depth-1, alphabet) + ")"
++		return sub + genRandomQuant(rng)
++	}
++}
++
++func genRandomItem(rng *rand.Rand, depth int, alphabet string) string {
++	if rng.Intn(4) == 0 && depth > 0 {
++		return "!" + genRandomItem(rng, depth-1, alphabet)
++	}
++	sub := "(" + genRandomPattern(rng, depth-1, alphabet) + ")"
++	if rng.Intn(2) == 0 {
++		return sub + genRandomQuant(rng)
++	}
++	return sub
++}
++
++func genRandomQuant(rng *rand.Rand) string {
++	switch rng.Intn(7) {
++	case 0:
++		return "*"
++	case 1:
++		return "+"
++	case 2:
++		return "?"
++	case 3:
++		return fmt.Sprintf("{%d}", rng.Intn(4))
++	case 4:
++		return fmt.Sprintf("{%d,}", rng.Intn(4))
++	default:
++		m := rng.Intn(4)
++		n := m + rng.Intn(3)
++		return fmt.Sprintf("{%d,%d}", m, n)
++	}
++}
++
++func enumerateShortlexStrings(chars []byte, maxLen int) []string {
++	var all []string
++	all = append(all, "")
++	curLevel := []string{""}
++	for l := 1; l <= maxLen; l++ {
++		var nextLevel []string
++		for _, p := range curLevel {
++			for _, c := range chars {
++				s := p + string(c)
++				nextLevel = append(nextLevel, s)
++				all = append(all, s)
++			}
++		}
++		curLevel = nextLevel
++	}
++	return all
++}
++
++func TestRandomFuzzAgainstReferenceOracle(t *testing.T) {
++	rng := rand.New(rand.NewSource(42))
++	// Notice '.' and '!' can distinguish on 'd' (representing 'd'..'y') or 'z' even when patterns only mention a,b,c!
++	// Because alphabet letters 'd'..'z' are outside "abc", including 'd' (smallest letter outside 'a'..'c')
++	// covers every minterm when patterns only draw letters from {'a','b','c','z'}!
++	testChars := []byte{'a', 'b', 'c', 'd', 'z'}
++	candidates := enumerateShortlexStrings(testChars, 5) // 1 + 5 + 25 + 125 + 625 + 3125 = 3906 strings in exact shortlex order!
++
++	const trials = 1200
++	for trial := 0; trial < trials; trial++ {
++		patA := genRandomPattern(rng, 3, "abcz")
++		var patB string
++		if trial%4 == 0 {
++			// Perturb or construct algebraically related pattern to stress equivalence & subtle diffs
++			switch rng.Intn(4) {
++			case 0:
++				patB = "!(" + "!(" + patA + "))"
++			case 1:
++				other := genRandomPattern(rng, 2, "abcz")
++				patB = "(!(" + patA + ")|!(" + other + "))"
++				patA = "!((" + patA + ")&(" + other + "))"
++			case 2:
++				patB = "(" + patA + ")|(" + patA + ")"
++			case 3:
++				patB = "(" + patA + ")&.*"
++			}
++		} else {
++			patB = genRandomPattern(rng, 3, "abcz")
++		}
++
++		gotW, gotDiff := regexdiff.Distinguish(patA, patB)
++		refA := compileRef(patA)
++		refB := compileRef(patB)
++
++		if gotDiff {
++			// 1. gotW must actually distinguish patA and patB!
++			ma := refA.matches(gotW)
++			mb := refB.matches(gotW)
++			if ma == mb {
++				t.Fatalf("trial %d: Distinguish(%q, %q) returned fake witness %q (matchA=%v, matchB=%v)",
++					trial, patA, patB, gotW, ma, mb)
++			}
++		}
++
++		// 2. Check all shortlex candidates up to length 5.
++		oracleFound := false
++		var oracleW string
++		for _, s := range candidates {
++			if refA.matches(s) != refB.matches(s) {
++				oracleFound = true
++				oracleW = s
++				break
++			}
++		}
++
++		if oracleFound {
++			if !gotDiff {
++				t.Fatalf("trial %d: Distinguish(%q, %q) = false, but oracle found witness %q",
++					trial, patA, patB, oracleW)
++			}
++			if gotW != oracleW {
++				t.Fatalf("trial %d: Distinguish(%q, %q) = %q, want shortlex-minimum %q",
++					trial, patA, patB, gotW, oracleW)
++			}
++		} else if gotDiff && len(gotW) <= 5 {
++			// Verify gotW wasn't missed only if it used a char not in testChars (impossible since minterms of abcz only have reps in {a,b,c,d,z}!).
++			t.Fatalf("trial %d: Distinguish(%q, %q) = %q (len<=5), not found in shortlex oracle",
++				trial, patA, patB, gotW)
++		}
++	}
++}
++
++// ---------------------------------------------------------------------------
++// 3. Adversarial Stress Suite (Performance & Long Witnesses <= 60s Budget)
++// ---------------------------------------------------------------------------
++
++func TestAdversarialStressAndTiming(t *testing.T) {
++	start := time.Now()
++
++	type stressCase struct {
++		name   string
++		a, b   string
++		wantW  string
++		wantOk bool
++	}
++
++	var cases []stressCase
++
++	// 1. Deep lookahead NFA subset-blowup families (forward, reverse, and bidirectional)
++	cases = append(cases,
++		stressCase{
++			name:   "fwd_blowup_diff_100",
++			a:      ".*a.{100}",
++			b:      ".*a.{100}&!a.{100}",
++			wantW:  strings.Repeat("a", 101),
++			wantOk: true,
++		},
++		stressCase{
++			name:   "rev_blowup_equiv_100",
++			a:      "!(.{100}a.*)",
++			b:      ".{0,100}|.{100}[^a].*",
++			wantW:  "",
++			wantOk: false,
++		},
++		stressCase{
++			name:   "bidir_neg_concat_100",
++			a:      "!(.{80}a.*b.{80})",
++			b:      ".{0,161}|.{80}[^a].*|.*[^b].{80}",
++			wantW:  "",
++			wantOk: false,
++		},
++		stressCase{
++			name:   "bidir_fixed_split_and",
++			a:      "(.{30}a.*b.{30})&(.{31}c.*d.{31})&(.{32}e.*f.{32})",
++			b:      "(.{32}e.*f.{32})&(.{30}a.*b.{30})",
++			wantW:  strings.Repeat("a", 31) + "ae" + strings.Repeat("a", 1) + "f" + "b" + strings.Repeat("a", 29), // checked dynamically below
++			wantOk: true,
++		},
++		stressCase{
++			name:   "multi_conjunct_reverse_lockstep",
++			a:      ".*a.{40}&.*b.{41}&.*c.{42}&.*d.{43}&.*e.{44}",
++			b:      ".*a.{40}&.*b.{41}&.*c.{42}&.*d.{43}&.*e.{44}&.*f.{45}",
++			wantW:  "edcba" + strings.Repeat("a", 40),
++			wantOk: true,
++		},
++		stressCase{
++			name:   "multi_conjunct_at_least_40",
++			a:      ".*a.{40,}&.*b.{40,}&.*c.{40,}&.*d.{40,}&.*e.{40,}",
++			b:      ".*a.{40,}&.*b.{40,}&.*c.{40,}&.*d.{40,}&.*e.{40,}&.*f.{40,}",
++			wantW:  "abcde" + strings.Repeat("a", 40),
++			wantOk: true,
++		},
++		stressCase{
++			name:   "mixed_fwd_and_rev_conjuncts",
++			a:      ".{35}a.*&.{36}b.*&.*c.{35}&.*d.{36}",
++			b:      "a&b",
++			wantW:  "", // checked dynamically for non-empty & valid witness
++			wantOk: true,
++		},
++		stressCase{
++			name:   "long_bounded_quantifiers_300",
++			a:      "a{100}b{100}c{100}",
++			b:      "a{100}b{100}c{99,100}",
++			wantW:  strings.Repeat("a", 100) + strings.Repeat("b", 100) + strings.Repeat("c", 99),
++			wantOk: true,
++		},
++		stressCase{
++			name:   "nested_huge_quantifiers_contradiction",
++			a:      "((((a{100}){100}){100}){100})&b",
++			b:      "c&d",
++			wantW:  "",
++			wantOk: false,
++		},
++		stressCase{
++			name:   "nested_huge_quantifiers_equiv",
++			a:      "(((a{50}){50}){50})",
++			b:      "((a{50}){50})((a{50}){50}){49}",
++			wantW:  "",
++			wantOk: false,
++		},
++	)
++
++	for _, sc := range cases {
++		gotW, gotOk := regexdiff.Distinguish(sc.a, sc.b)
++		if gotOk != sc.wantOk {
++			t.Fatalf("%s: got differ=%v (witness len=%d), want %v", sc.name, gotOk, len(gotW), sc.wantOk)
++		}
++		if sc.name == "bidir_fixed_split_and" || sc.name == "mixed_fwd_and_rev_conjuncts" {
++			// Verify witness with independent DP oracle!
++			ra := compileRef(sc.a)
++			rb := compileRef(sc.b)
++			if ra.matches(gotW) == rb.matches(gotW) {
++				t.Fatalf("%s: invalid witness %q (len=%d)", sc.name, gotW, len(gotW))
++			}
++			// Check no string 1 char shorter works by dropping last char:
++			if len(gotW) > 0 && ra.matches(gotW[:len(gotW)-1]) != rb.matches(gotW[:len(gotW)-1]) {
++				t.Fatalf("%s: witness %q (len=%d) is not shortest!", sc.name, gotW, len(gotW))
++			}
++		} else if gotW != sc.wantW {
++			t.Fatalf("%s: got witness %q (len=%d), want %q (len=%d)",
++				sc.name, gotW, len(gotW), sc.wantW, len(sc.wantW))
++		}
++	}
++
++	// Run 300 mixed medium-hard pairs to simulate the hidden grading suite budget!
++	rng := rand.New(rand.NewSource(999))
++	for i := 0; i < 300; i++ {
++		k1 := 20 + rng.Intn(80)
++		k2 := 20 + rng.Intn(80)
++		p1 := fmt.Sprintf(".*[a-c].{%d}&![x-z]{%d,}", k1, k2)
++		p2 := fmt.Sprintf("![x-z]{%d,}&.*[a-d].{%d}", k2, k1)
++		w, ok := regexdiff.Distinguish(p1, p2)
++		if !ok || len(w) != k1+1 || w[0] != 'd' {
++			t.Fatalf("batch %d (k1=%d,k2=%d): got (len=%d, first=%v, ok=%v), want len=%d starting with 'd'",
++				i, k1, k2, len(w), firstByte(w), ok, k1+1)
++		}
++	}
++
++	elapsed := time.Since(start)
++	t.Logf("Adversarial stress + 300-pair batch completed in %v", elapsed)
++	if elapsed > 5*time.Second {
++		t.Fatalf("stress suite too slow: %v", elapsed)
++	}
++}
++
++func firstByte(s string) string {
++	if len(s) == 0 {
++		return ""
++	}
++	return s[:1]
++}
++
++// ---------------------------------------------------------------------------
++// 4. Full 26-Letter Alphabet, Max-Length 300-Char Boundary, & Concurrency Tests
++// ---------------------------------------------------------------------------
++
++func TestFull26AlphabetAnd300CharLimits(t *testing.T) {
++	// 1. All 26 letters individually constrained so K == 26 (zero minterm compression!)
++	all26Seq := "abcdefghijklmnopqrstuvwxyz"
++	p1 := ".*" + all26Seq + ".{20}"
++	p2 := ".*" + all26Seq + ".{21}"
++	w, ok := regexdiff.Distinguish(p1, p2)
++	want := all26Seq + strings.Repeat("a", 20)
++	if !ok || w != want {
++		t.Fatalf("full26 lookahead: got (%q, %v), want (%q, true)", w, ok, want)
++	}
++
++	// All 26 letters in alternation vs '.'
++	alt26 := "a|b|c|d|e|f|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u|v|w|x|y|z"
++	if w, ok := regexdiff.Distinguish(alt26, "."); ok || w != "" {
++		t.Fatalf("alt26 vs dot: got (%q, %v), want (\"\", false)", w, ok)
++	}
++	alt25 := "a|b|c|d|e|f|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u|v|w|x|z" // missing 'y'
++	if w, ok := regexdiff.Distinguish(alt25, "."); !ok || w != "y" {
++		t.Fatalf("alt25 vs dot: got (%q, %v), want (\"y\", true)", w, ok)
++	}
++
++	// 2. 300-character patterns!
++	// 150 nested parens: "((...((a))...))" (149 '(' + "aa" + 149 ')' = 300 chars)
++	nested300 := strings.Repeat("(", 149) + "aa" + strings.Repeat(")", 149)
++	if len(nested300) != 300 {
++		t.Fatalf("bad len %d", len(nested300))
++	}
++	if w, ok := regexdiff.Distinguish(nested300, "a{2}"); ok || w != "" {
++		t.Fatalf("nested300: got (%q, %v)", w, ok)
++	}
++
++	// 299 '!'s + 'a' (300 chars, odd number of '!' -> "!a")
++	bang299 := strings.Repeat("!", 299) + "a"
++	if w, ok := regexdiff.Distinguish(bang299, "!a"); ok || w != "" {
++		t.Fatalf("bang299: got (%q, %v)", w, ok)
++	}
++	// 298 '!'s + "ab" (300 chars: (!^298 a) b == ab)
++	bang298 := strings.Repeat("!", 298) + "ab"
++	if w, ok := regexdiff.Distinguish(bang298, "ab"); ok || w != "" {
++		t.Fatalf("bang298: got (%q, %v)", w, ok)
++	}
++
++	// 300-char literal differing at last character
++	litA := strings.Repeat("abcdefghij", 30)
++	litB := litA[:299] + "k"
++	w, ok = regexdiff.Distinguish(litA, litB)
++	if !ok || w != litA {
++		t.Fatalf("300-char literal tie-break: got (len=%d, ok=%v), want litA ('j' < 'k')", len(w), ok)
++	}
++
++	// Quantifier boundary 100 and leading zeros
++	if w, ok := regexdiff.Distinguish("a{0,100}", "a{00,100}"); ok || w != "" {
++		t.Fatalf("leading zero quant: got (%q, %v)", w, ok)
++	}
++	w, ok = regexdiff.Distinguish("z{100}", "z{99,100}")
++	if !ok || w != strings.Repeat("z", 99) {
++		t.Fatalf("z{100} vs z{99,100}: got (len=%d, ok=%v)", len(w), ok)
++	}
++}
++
++func TestConcurrentDistinguish(t *testing.T) {
++	t.Parallel()
++	for g := 0; g < 8; g++ {
++		t.Run(fmt.Sprintf("worker_%d", g), func(t *testing.T) {
++			t.Parallel()
++			for i := 0; i < 25; i++ {
++				p1 := fmt.Sprintf(".*a.{%d}", 20+i)
++				p2 := fmt.Sprintf(".*a.{%d}", 21+i)
++				w, ok := regexdiff.Distinguish(p1, p2)
++				if !ok || w != strings.Repeat("a", 21+i) {
++					t.Fatalf("concurrent worker %d iter %d failed: (%q, %v)", g, i, w, ok)
++				}
++			}
++		})
++	}
++}
++

@@ -1,0 +1,21 @@
+{
+  "id": "r4-agy-limit-hit-pool",
+  "kind": "repo",
+  "difficulty": "medium",
+  "target": [
+    "internal/lifecycle/turnerror:TestAClaudeGPTFiveHourHitDoesNotMergeIntoAStandingGeminiWeeklyHit",
+    "internal/lifecycle/turnerror:TestAGeminiFiveHourHitDoesNotMergeIntoAStandingClaudeGPTWeeklyHit"
+  ],
+  "fix": "5b34c4fc3f001bf4bb9e1a666fed90ec552a89d1",
+  "parent": "8c147e9947c210ae2480f24d3376683daaa133b8",
+  "subject": "fix(daemon): merge a repeated agy limit hit only within its own pool (#2590)",
+  "fix_files": [
+    "godaemon/internal/lifecycle/turnerror/limithit.go"
+  ],
+  "hidden": [
+    "godaemon/internal/lifecycle/turnerror/limithit_agyweekly_test.go"
+  ],
+  "packages": [
+    "./internal/lifecycle/turnerror/"
+  ]
+}

@@ -1,0 +1,12 @@
+$ go build ./... rc=0
+
+
+$ go vet ./regexdiff/ rc=1
+# bench/regexdiff [bench/regexdiff.test]
+regexdiff/internal_debug_test.go:11:9: undefined: genInternalPat
+
+
+$ go test ./regexdiff/ rc=1 build_failed=True
+# bench/regexdiff [bench/regexdiff.test]
+regexdiff/internal_debug_test.go:11:9: undefined: genInternalPat
+FAIL	bench/regexdiff [build failed]

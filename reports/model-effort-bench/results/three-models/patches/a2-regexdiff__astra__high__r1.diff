@@ -1,0 +1,613 @@
+diff --git a/regexdiff/regexdiff.go b/regexdiff/regexdiff.go
+index de654af..9402183 100644
+--- a/regexdiff/regexdiff.go
++++ b/regexdiff/regexdiff.go
+@@ -1,5 +1,561 @@
+ package regexdiff
+ 
++import (
++	"math"
++	"math/bits"
++	"slices"
++)
++
++// Distinguish returns the shortest, lexicographically first word in the
++// symmetric difference of the two languages, if there is one.
+ func Distinguish(a, b string) (witness string, differ bool) {
+-	panic("not implemented")
++	if a == b {
++		return "", false
++	}
++	forward := newSearch(a, b, false)
++	if forward.nullable(forward.queue[0].q) {
++		return "", true
++	}
++
++	// A pattern like .*a.{80} needs exponentially many forward states
++	// but only a linear number in reverse. If a layer grows wide, let
++	// both searches progress, expanding the smaller search first.
++	var backward *search
++	for {
++		s := forward
++		if len(forward.queue)-forward.head >= 256 {
++			if backward == nil {
++				backward = newSearch(a, b, true)
++			}
++			if len(backward.nodes) < len(forward.nodes) {
++				s = backward
++			}
++		}
++		if s.expand() {
++			var word []byte
++			for i := len(s.queue) - 1; i > 0; i = s.queue[i].parent {
++				word = append(word, s.queue[i].letter)
++			}
++			if !s.reverse {
++				slices.Reverse(word)
++			}
++			return string(word), true
++		}
++		if s.head == len(s.queue) {
++			return "", false
++		}
++	}
++}
++
++type step struct {
++	q      state
++	parent int
++	letter byte
++}
++
++type search struct {
++	*machine
++	reverse bool
++	head    int
++	queue   []step
++	seen    map[state]bool
++}
++
++func newSearch(a, b string, reverse bool) *search {
++	m := newMachine()
++	x := (&parser{m, a, reverse}).expr()
++	y := (&parser{m, b, reverse}).expr()
++	start := m.choose(x, y^1, y) // x XOR y
++
++	// Letters in the same class have identical derivatives everywhere.
++	// Keep just the smallest letter of each class, in dictionary order.
++	for i, mask := range m.alphabet {
++		m.alphabet[i] = mask & -mask
++	}
++	slices.Sort(m.alphabet)
++	return &search{
++		machine: m,
++		reverse: reverse,
++		queue:   []step{{q: start}},
++		seen:    map[state]bool{start: true},
++	}
++}
++
++// expand explores one length in dictionary order. Forward we append
++// each letter to a prefix. Backward we prepend a letter, so the letter
++// must be the outer loop, followed by suffixes in dictionary order.
++func (s *search) expand() bool {
++	end := len(s.queue)
++	if s.reverse {
++		for i := range s.alphabet {
++			for j := s.head; j < end; j++ {
++				if s.visit(j, i) {
++					return true
++				}
++			}
++		}
++	} else {
++		for j := s.head; j < end; j++ {
++			for i := range s.alphabet {
++				if s.visit(j, i) {
++					return true
++				}
++			}
++		}
++	}
++	s.head = end
++	return false
++}
++
++// The first path to each state gives the best word for every continuation.
++func (s *search) visit(parent, i int) bool {
++	q := s.unseen(s.derive(s.queue[parent].q, i))
++	if q == none {
++		return false
++	}
++	s.seen[q] = true
++	letter := 'a' + byte(bits.TrailingZeros32(s.alphabet[i]))
++	s.queue = append(s.queue, step{q, parent, letter})
++	return s.nullable(q)
++}
++
++// Any continuation accepted by an earlier state already has a shorter
++// or lexicographically earlier path. We can drop such a term from a union,
++// or skip an entire intersection containing it. This avoids remembering
++// every possible start of a match in patterns such as .*a.{80}b.*.
++func (s *search) unseen(q state) state {
++	for !s.seen[q] {
++		n := s.nodes[q>>1]
++		if n.test == q&^1 {
++			return q
++		}
++		x := n.test
++		high, low := s.split(q, x)
++		if high == none || low == all {
++			x, high, low = x^1, low, high
++		}
++		switch {
++		case high == all && s.seen[x]: // x | low
++			q = low
++		case high == all && s.seen[low]:
++			q = x
++		case low == none && (s.seen[x] || s.seen[high]): // x & high
++			return none
++		default:
++			return q
++		}
++	}
++	return none
++}
++
++// A state denotes a language. A reduced ordered binary decision diagram
++// gives each Boolean function of the same atoms a unique ID. This keeps
++// repeated unions during derivation from generating new states forever.
++// The low bit complements a state, including the two constant languages.
++type state uint32
++
++const (
++	none      state  = 0
++	all       state  = 1
++	letters   uint32 = 1<<26 - 1
++	unbounded        = -1
++)
++
++const (
++	opEpsilon byte = iota
++	opClass
++	opConcat
++	opRepeat
++)
++
++type atom struct {
++	op       byte
++	mask     uint32
++	x, y     state
++	min, max int
++}
++
++// A branch matches a word if the word matches high when it matches test,
++// or low otherwise. Tests appear in decreasing ID order down any path.
++type branch struct {
++	test, high, low state
++}
++
++type node struct {
++	branch
++	nullable bool
++	next     []state // derivative IDs plus one, zero means not yet computed
++}
++
++type machine struct {
++	epsilon  state
++	alphabet []uint32
++	nodes    []node
++	atoms    map[state]atom
++	literals map[atom]state
++	branches map[branch]state
++	choices  map[branch]state
++}
++
++func newMachine() *machine {
++	m := &machine{
++		alphabet: []uint32{letters},
++		nodes:    []node{{}}, // none and its complement
++		atoms:    make(map[state]atom),
++		literals: make(map[atom]state),
++		branches: make(map[branch]state),
++		choices:  make(map[branch]state),
++	}
++	m.epsilon = m.literal(atom{op: opEpsilon}, true)
++	return m
++}
++
++func (m *machine) nullable(q state) bool {
++	return m.nodes[q>>1].nullable != (q&1 != 0)
++}
++
++func (m *machine) literal(a atom, nullable bool) state {
++	if q, ok := m.literals[a]; ok {
++		return q
++	}
++	q := state(len(m.nodes) << 1)
++	m.nodes = append(m.nodes, node{branch: branch{q, all, none}, nullable: nullable})
++	m.atoms[q] = a
++	m.literals[a] = q
++	return q
++}
++
++func (m *machine) decision(test, high, low state) state {
++	if high == low {
++		return high
++	}
++	// Always store an uncomplemented low edge, so that a function
++	// and its complement share the same node.
++	neg := low & 1
++	key := branch{test, high ^ neg, low ^ neg}
++	if key.high == all && key.low == none {
++		return test ^ neg
++	}
++	if q, ok := m.branches[key]; ok {
++		return q ^ neg
++	}
++	child := key.low
++	if m.nullable(test) {
++		child = key.high
++	}
++	q := state(len(m.nodes) << 1)
++	m.nodes = append(m.nodes, node{branch: key, nullable: m.nullable(child)})
++	m.branches[key] = q
++	return q ^ neg
++}
++
++func (m *machine) split(q, test state) (high, low state) {
++	n := m.nodes[q>>1]
++	if n.test != test {
++		return q, q
++	}
++	return n.high ^ (q & 1), n.low ^ (q & 1)
++}
++
++// choose computes (x & y) | (!x & z). Splitting all three operands on
++// their greatest test preserves the order even when x is a compound state.
++func (m *machine) choose(x, y, z state) state {
++	if x&1 != 0 {
++		x, y, z = x^1, z, y
++	}
++	if x == none {
++		return z
++	}
++	switch y {
++	case x:
++		y = all
++	case x ^ 1:
++		y = none
++	}
++	switch z {
++	case x:
++		z = none
++	case x ^ 1:
++		z = all
++	}
++	if y == z {
++		return y
++	}
++	if y == all && z == none {
++		return x
++	}
++	if y == none && z == all {
++		return x ^ 1
++	}
++	key := branch{x, y, z}
++	if q, ok := m.choices[key]; ok {
++		return q
++	}
++	test := max(m.nodes[x>>1].test, m.nodes[y>>1].test, m.nodes[z>>1].test)
++	xh, xl := m.split(x, test)
++	yh, yl := m.split(y, test)
++	zh, zl := m.split(z, test)
++	q := m.decision(test, m.choose(xh, yh, zh), m.choose(xl, yl, zl))
++	m.choices[key] = q
++	return q
++}
++
++func (m *machine) class(mask uint32) state {
++	if mask == 0 {
++		return none
++	}
++	for i, group := range m.alphabet {
++		if part := group & mask; part != 0 && part != group {
++			m.alphabet[i] = group ^ part
++			m.alphabet = append(m.alphabet, part)
++		}
++	}
++	return m.literal(atom{op: opClass, mask: mask}, false)
++}
++
++func (m *machine) concat(x, y state) state {
++	switch {
++	case x == none || y == none:
++		return none
++	case x == m.epsilon:
++		return y
++	case y == m.epsilon:
++		return x
++	case x == all && m.nullable(y), y == all && m.nullable(x):
++		return all
++	}
++	return m.literal(atom{op: opConcat, x: x, y: y}, m.nullable(x) && m.nullable(y))
++}
++
++func (m *machine) repeat(x state, lo, hi int) state {
++	if hi == 0 || x == m.epsilon || x == none && lo == 0 {
++		return m.epsilon
++	}
++	if x == none || x == all || lo == 1 && hi == 1 {
++		return x
++	}
++	if m.nullable(x) {
++		lo = 0 // empty copies can always pad a shorter repetition
++	}
++	// For k copies of r{a,b} the possible counts are [ka,kb].
++	// Merge nested repetitions only when these intervals have no gaps.
++	// It suffices to check the first pair, where the gap is largest.
++	inner := m.atoms[x]
++	if inner.op == opRepeat && max(lo, hi, 1) <= math.MaxInt/max(inner.min, inner.max, 1) {
++		a, b := inner.min, inner.max
++		if lo == hi || a <= 1 || lo > 0 && (b == unbounded || lo*(b-a) >= a-1) {
++			x = inner.x
++			lo *= a
++			if hi == unbounded || b == unbounded {
++				hi = unbounded
++			} else {
++				hi *= b
++			}
++		}
++	}
++	if lo == 0 && hi == unbounded && m.atoms[x].mask == letters {
++		return all
++	}
++	return m.literal(atom{op: opRepeat, x: x, min: lo, max: hi}, lo == 0)
++}
++
++// derive returns the language of suffixes that match q after consuming
++// letter i. Derivatives commute with Boolean operations, so we substitute
++// derivatives for the tests in the decision diagram. For concatenation
++// x·y we keep the right factor fixed: each residual is a union of some
++// derivatives of y and a derivative of x followed by y. Repetition works
++// similarly with a finite set of possible remaining counts.
++func (m *machine) derive(q state, i int) state {
++	if q <= all {
++		return q
++	}
++	neg := q & 1
++	q ^= neg
++	if m.nodes[q>>1].next == nil {
++		m.nodes[q>>1].next = make([]state, len(m.alphabet))
++	}
++	n := m.nodes[q>>1]
++	if d := n.next[i]; d != 0 {
++		return (d - 1) ^ neg
++	}
++	var d state
++	if q != n.test {
++		switch test := m.derive(n.test, i); test {
++		case all:
++			d = m.derive(n.high, i)
++		case none:
++			d = m.derive(n.low, i)
++		default:
++			d = m.choose(test, m.derive(n.high, i), m.derive(n.low, i))
++		}
++	} else {
++		a := m.atoms[q]
++		switch a.op {
++		case opEpsilon:
++			d = none
++		case opClass:
++			if a.mask&m.alphabet[i] != 0 {
++				d = m.epsilon
++			}
++		case opConcat:
++			d = m.concat(m.derive(a.x, i), a.y)
++			if m.nullable(a.x) {
++				d = m.choose(d, all, m.derive(a.y, i))
++			}
++		case opRepeat:
++			// If x is nullable, consuming the letter in a later copy
++			// adds nothing: unused copies can match the empty string.
++			if dx := m.derive(a.x, i); dx != none {
++				tail := m.repeat(a.x, max(0, a.min-1), max(unbounded, a.max-1))
++				d = m.concat(dx, tail)
++			}
++		}
++	}
++	n.next[i] = d + 1
++	return d ^ neg
++}
++
++type parser struct {
++	*machine
++	s       string
++	reverse bool
++}
++
++func (p *parser) take(c byte) bool {
++	if len(p.s) == 0 || p.s[0] != c {
++		return false
++	}
++	p.s = p.s[1:]
++	return true
++}
++
++func (p *parser) expr() state {
++	q := p.inter()
++	for p.take('|') {
++		r := p.inter()
++		if x, y := p.atoms[q].mask, p.atoms[r].mask; x != 0 && y != 0 {
++			q = p.class(x | y)
++		} else {
++			q = p.choose(q, all, r)
++		}
++	}
++	return q
++}
++
++func (p *parser) inter() state {
++	q := p.sequence()
++	for p.take('&') {
++		r := p.sequence()
++		if x, y := p.atoms[q].mask, p.atoms[r].mask; x != 0 && y != 0 {
++			q = p.class(x & y)
++		} else {
++			q = p.choose(q, r, none)
++		}
++	}
++	return q
++}
++
++func (p *parser) power(q state) atom {
++	if a := p.atoms[q]; a.op == opRepeat {
++		return a
++	}
++	return atom{op: opRepeat, x: q, min: 1, max: 1}
++}
++
++func (p *parser) sequence() state {
++	var items []state
++	for len(p.s) > 0 && p.s[0] != ')' && p.s[0] != '|' && p.s[0] != '&' {
++		q := p.item()
++		if q == p.epsilon {
++			continue
++		}
++		// Adjacent powers of the same language add their count ranges.
++		if i := len(items) - 1; i >= 0 {
++			a, b := p.power(items[i]), p.power(q)
++			if a.x == b.x && max(a.min, a.max) <= math.MaxInt-max(b.min, b.max) {
++				hi := unbounded
++				if a.max != unbounded && b.max != unbounded {
++					hi = a.max + b.max
++				}
++				items[i] = p.repeat(a.x, a.min+b.min, hi)
++				continue
++			}
++		}
++		items = append(items, q)
++	}
++	// Reversal commutes with every operation except concatenation.
++	if p.reverse {
++		slices.Reverse(items)
++	}
++	q := p.epsilon
++	for i := len(items) - 1; i >= 0; i-- {
++		q = p.concat(items[i], q)
++	}
++	return q
++}
++
++func (p *parser) item() state {
++	if p.take('!') {
++		return p.item() ^ 1
++	}
++	var x state
++	switch {
++	case p.take('('):
++		x = p.expr()
++		p.take(')')
++	case p.take('.'):
++		x = p.class(letters)
++	case p.take('['):
++		neg := p.take('^')
++		var mask uint32
++		for !p.take(']') {
++			lo := p.letter()
++			hi := lo
++			if p.take('-') {
++				hi = p.letter()
++			}
++			mask |= (1 << (hi + 1)) - (1 << lo)
++		}
++		if neg {
++			mask ^= letters
++		}
++		x = p.class(mask)
++	default:
++		x = p.class(1 << p.letter())
++	}
++	switch {
++	case p.take('*'):
++		return p.repeat(x, 0, unbounded)
++	case p.take('+'):
++		return p.repeat(x, 1, unbounded)
++	case p.take('?'):
++		return p.repeat(x, 0, 1)
++	case p.take('{'):
++		lo := p.number()
++		hi := lo
++		if p.take(',') {
++			hi = unbounded
++			if p.s[0] != '}' {
++				hi = p.number()
++			}
++		}
++		p.take('}')
++		return p.repeat(x, lo, hi)
++	}
++	return x
++}
++
++func (p *parser) letter() byte {
++	c := p.s[0] - 'a'
++	p.s = p.s[1:]
++	return c
++}
++
++func (p *parser) number() int {
++	n := 0
++	for p.s[0] >= '0' && p.s[0] <= '9' {
++		n = n*10 + int(p.s[0]-'0')
++		p.s = p.s[1:]
++	}
++	return n
+ }
+diff --git a/regexdiff/regexdiff_test.go b/regexdiff/regexdiff_test.go
+new file mode 100644
+index 0000000..a3fb41b
+--- /dev/null
++++ b/regexdiff/regexdiff_test.go
+@@ -0,0 +1,40 @@
++package regexdiff_test
++
++import (
++	"strings"
++	"testing"
++
++	"bench/regexdiff"
++)
++
++func TestDistinguishRegressionCases(t *testing.T) {
++	for _, tc := range []struct {
++		a, b    string
++		witness string
++		differ  bool
++	}{
++		{"a*", "a+", "", true},
++		{"!a", ".*", "a", true},
++		{"(!a)*", "!a", "", false},
++		{"a|b&c", "(a|b)&c", "a", true},
++		{"[a-cx-z]", "[abcyz]", "x", true},
++		{"", "()", "", false},
++		{"a|&", "a?", "", false},
++		{"!a*b", "(!(a*))b", "", false},
++		{"!ab", "!(ab)", "", true},
++		{"[^a-z]", "a&b", "", false},
++		{"(a|){2,4}", "a{0,4}", "", false},
++		{"(a|){3,}", "a*", "", false},
++		{"(a{3,4}){1,2}", "a{3,8}", "aaaaa", true},
++		{"(a{0,100}){100}", "(a{0,100}){99}a{0,100}", "", false},
++		{"(a{19})+&(a{23})+", "a&b", strings.Repeat("a", 437), true},
++		{".*z.{100}b.*", "a&b", "z" + strings.Repeat("a", 100) + "b", true},
++		{".*baz.{90}z", ".*zab.{90}a", "baz" + strings.Repeat("a", 90) + "z", true},
++	} {
++		w, d := regexdiff.Distinguish(tc.a, tc.b)
++		if w != tc.witness || d != tc.differ {
++			t.Errorf("Distinguish(%q, %q) = (%q, %t), want (%q, %t)",
++				tc.a, tc.b, w, d, tc.witness, tc.differ)
++		}
++	}
++}

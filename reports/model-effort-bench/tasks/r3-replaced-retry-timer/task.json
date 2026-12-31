@@ -1,0 +1,20 @@
+{
+  "id": "r3-replaced-retry-timer",
+  "kind": "repo",
+  "difficulty": "medium",
+  "target": [
+    "internal/lifecycle/queue:TestAReplacedRetryTimerStopsInsteadOfWaitingOutItsDelay"
+  ],
+  "fix": "94e8acecde68eb8abd369a22e6b2c012459ffac9",
+  "parent": "daac537b9568dff2e2d639d372b1a6ec531e8ea3",
+  "subject": "fix(lifecycle): stop a queue retry timer as soon as a sooner one replaces it",
+  "fix_files": [
+    "godaemon/internal/lifecycle/queue/timers.go"
+  ],
+  "hidden": [
+    "godaemon/internal/lifecycle/queue/queue_test.go"
+  ],
+  "packages": [
+    "./internal/lifecycle/queue/"
+  ]
+}

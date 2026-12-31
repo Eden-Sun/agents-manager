@@ -1,0 +1,7 @@
+You are working in a copy of a Go repository; the daemon lives under godaemon/. Work directly in this directory: do not create branches or worktrees, do not commit, do not look outside this directory and do not use the network. Ignore the workflow parts of AGENTS.md (worktrees, issue claims, check scripts, commits, reports, daemon restarts); keep its code rules (no code comments).
+
+Fix the problem described below. Find the cause yourself. When you stop, the result is graded automatically: the module must build, go vet must be clean for the packages you touched, and tests you cannot see check the acceptance conditions. The existing tests of the packages you touch must still pass. Run go from godaemon/ (go build, go vet, go test are available).
+
+Symptom: the message queue arms one retry timer per bot. When a sooner retry replaces a timer that is already armed, the replaced timer is not stopped: its background task (`queue-retry`) and its clock timer keep waiting out the old delay (up to 300 seconds), only to find out they are stale.
+
+Acceptance: as soon as a bot's retry timer is replaced by a sooner one, the replaced timer's clock timer is stopped and its background task ends; only the new timer stays pending (one waiter on the clock, one unfinished `queue-retry` task for that bot). The replaced timer never fires. Everything else stays as it is: a later retry does not replace a sooner one, and firing and shutdown behave as before.

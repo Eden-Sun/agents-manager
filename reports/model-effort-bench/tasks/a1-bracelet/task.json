@@ -1,0 +1,13 @@
+{
+  "id": "a1-bracelet",
+  "kind": "algo",
+  "difficulty": "hard",
+  "target": [
+    "bracelet:TestHiddenSmallValuesMatchExhaustiveEnumeration",
+    "bracelet:TestHiddenLargeValues"
+  ],
+  "package": "bracelet",
+  "packages": [
+    "./bracelet/"
+  ]
+}

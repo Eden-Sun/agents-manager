@@ -1,0 +1,12 @@
+$ go build ./... rc=0
+go-shim: 在本機沙箱跑（build 名額 1/不限）
+
+
+$ go vet ./internal/projectrelocate/ rc=0
+go-shim: 在本機沙箱跑（build 名額 1/4）
+
+
+$ go test ./internal/projectrelocate/ rc=0 build_failed=False
+PASS
+ok  	github.com/Eden-Sun/agents-manager/godaemon/internal/projectrelocate	1.463s
+go-shim: 在本機沙箱跑（light 名額 1/6）

@@ -1,0 +1,20 @@
+{
+  "id": "r2-stream-non-object-data",
+  "kind": "repo",
+  "difficulty": "easy",
+  "target": [
+    "internal/services/ai/claudeapi:TestAStreamLineThatIsValidJSONButNotAnObjectIsSkippedAndBrokenJSONFails"
+  ],
+  "fix": "f3f1439952324e779df363456f11bcc0697dfb76",
+  "parent": "75c1e4810ce98fc939857b0d5866c672e4d10b72",
+  "subject": "fix(ai): 串流裡合法但不是物件的 data 行要略過，Rust 不當成失敗（#2564）",
+  "fix_files": [
+    "godaemon/internal/services/ai/claudeapi/stream.go"
+  ],
+  "hidden": [
+    "godaemon/internal/services/ai/claudeapi/stream_test.go"
+  ],
+  "packages": [
+    "./internal/services/ai/claudeapi/"
+  ]
+}

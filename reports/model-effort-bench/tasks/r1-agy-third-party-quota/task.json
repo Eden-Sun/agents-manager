@@ -1,0 +1,20 @@
+{
+  "id": "r1-agy-third-party-quota",
+  "kind": "repo",
+  "difficulty": "easy",
+  "target": [
+    "internal/lifecycle/classify:TestAnAgyThirdPartyQuotaBannerIsExhaustionNotARateLimitRetry"
+  ],
+  "fix": "526deb1b1567c74768d52a1865033f6bdca2d9e8",
+  "parent": "e9427c33c51a88721d5938f721b16d6d21a6f0a2",
+  "subject": "fix(daemon): treat agy third-party quota reached as quota exhaustion",
+  "fix_files": [
+    "godaemon/internal/lifecycle/classify/quota_text.go"
+  ],
+  "hidden": [
+    "godaemon/internal/lifecycle/classify/banner_test.go"
+  ],
+  "packages": [
+    "./internal/lifecycle/classify/"
+  ]
+}

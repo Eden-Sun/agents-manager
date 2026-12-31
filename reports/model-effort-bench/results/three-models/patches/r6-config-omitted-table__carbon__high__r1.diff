@@ -1,0 +1,199 @@
+diff --git a/godaemon/internal/config/owned_sections_test.go b/godaemon/internal/config/owned_sections_test.go
+index 4c4cc38..f41ecf6 100644
+--- a/godaemon/internal/config/owned_sections_test.go
++++ b/godaemon/internal/config/owned_sections_test.go
+@@ -230,3 +230,47 @@ func TestServerFollowsProjectsWithoutBlankLineLikeRust(t *testing.T) {
+ 		t.Fatalf("got  %q\nwant %q", text, want)
+ 	}
+ }
++
++func TestOmittedTablesHoldingUnknownKeysSurviveUnrelatedAndSectionEdits(t *testing.T) {
++	seeds := []string{
++		"[codex]\nSTOP_HOOK = true # keep\n",
++		"# judge note\n[judge]\nENABLED = true # keep\n",
++		"[agents] # agents hdr\nMODEL_MODE = 'x' # keep\n",
++		"[claude]\nEXCLUDE_DYNAMIC_SYSTEM_PROMPT = false # keep\n",
++		"[updates]\nAUTO = ['codex'] # keep\n",
++		"[release_triage]\nPUBLISH = true # keep\n",
++		"[codex]\nfuture_flag = 7 # keep\n",
++	}
++	for _, seed := range seeds {
++		path := scratch(t, seed)
++		text := update(t, path, setHerdr("kept-session"))
++		if !strings.HasPrefix(text, seed) {
++			t.Fatalf("seed %q lost prefix:\n%s", seed, text)
++		}
++		reopened, err := openStore(t, path).Get()
++		if err != nil || reopened.Server.HerdrSession != "kept-session" {
++			t.Fatalf("reopened=%+v err=%v", reopened.Server, err)
++		}
++	}
++
++	mixed := "[codex]\nSTOP_HOOK = true # keep\nstop_hook = true\n"
++	path := scratch(t, mixed)
++	text := update(t, path, func(c *config.Config) error {
++		c.Codex.InstantInterrupt = true
++		return nil
++	})
++	if !strings.HasPrefix(text, "[codex]\nSTOP_HOOK = true # keep\nstop_hook = true\ninstant_interrupt = true\n") {
++		t.Fatalf("update owned inside mixed table:\n%s", text)
++	}
++	text = update(t, path, func(c *config.Config) error {
++		c.Codex = config.CodexCfg{}
++		c.Server.HerdrSession = "after-reset"
++		return nil
++	})
++	if !strings.HasPrefix(text, "[codex]\nSTOP_HOOK = true # keep\n") || strings.Contains(text, "stop_hook") || strings.Contains(text, "instant_interrupt") {
++		t.Fatalf("reset owned inside mixed table:\n%s", text)
++	}
++	if reopened, err := openStore(t, path).Get(); err != nil || reopened.Server.HerdrSession != "after-reset" || reopened.Codex != (config.CodexCfg{}) {
++		t.Fatalf("reopened=%+v %+v err=%v", reopened.Server, reopened.Codex, err)
++	}
++}
+diff --git a/godaemon/internal/tomltext/merge.go b/godaemon/internal/tomltext/merge.go
+index 58a7521..6d7c1b7 100644
+--- a/godaemon/internal/tomltext/merge.go
++++ b/godaemon/internal/tomltext/merge.go
+@@ -47,7 +47,15 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
+ 			continue
+ 		}
+ 		if nd.find(ot.name) == nil && owned(ot.name) {
+-			edits = append(edits, edit{ot.prefixStart, od.elemEnd(ot), ""})
++			if tableRemoved(nd, ot, owned) {
++				edits = append(edits, edit{ot.prefixStart, od.elemEnd(ot), ""})
++				continue
++			}
++			for _, oe := range ot.entries {
++				if owned(joinPath(ot.name, oe.key)) {
++					edits = append(edits, edit{oe.prefixStart, oe.lineEnd, ""})
++				}
++			}
+ 		}
+ 	}
+ 	for _, name := range groupNames(od, nd) {
+@@ -71,6 +79,18 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
+ 	return apply(old, edits)
+ }
+ 
++func tableRemoved(nd *doc, ot *table, owned func(string) bool) bool {
++	if ot == nil || ot.root || ot.aot || ot.parent != nil || nd.find(ot.name) != nil || !owned(ot.name) {
++		return false
++	}
++	for _, oe := range ot.entries {
++		if !owned(joinPath(ot.name, oe.key)) {
++			return false
++		}
++	}
++	return true
++}
++
+ func groupNames(od, nd *doc) []string {
+ 	seen := map[string]bool{}
+ 	var names []string
+diff --git a/godaemon/internal/tomltext/merge_test.go b/godaemon/internal/tomltext/merge_test.go
+index 89bfd49..a0141eb 100644
+--- a/godaemon/internal/tomltext/merge_test.go
++++ b/godaemon/internal/tomltext/merge_test.go
+@@ -86,3 +86,56 @@ func TestNewTableAfterReorderedArrayLandsAfterTheRewrittenRun(t *testing.T) {
+ 		t.Fatalf("%v\n got %q\nwant %q", err, got, want)
+ 	}
+ }
++
++func TestOmittedOwnedTableWithUnownedKeysStaysAndAnchorsNewTables(t *testing.T) {
++	cases := []struct {
++		name    string
++		old     string
++		next    string
++		unknown []string
++		want    string
++	}{
++		{
++			name:    "unknown_only_kept_before_new_table",
++			old:     "# head\n[codex] # hdr\nSTOP_HOOK = true # keep\n",
++			next:    "\n[server]\nherdr_session = \"s\"\n",
++			unknown: []string{"codex.STOP_HOOK"},
++			want:    "# head\n[codex] # hdr\nSTOP_HOOK = true # keep\n\n[server]\nherdr_session = \"s\"\n",
++		},
++		{
++			name:    "owned_key_removed_unknown_kept",
++			old:     "[codex]\nSTOP_HOOK = true # keep\nstop_hook = true\n",
++			next:    "\n[server]\nherdr_session = \"s\"\n",
++			unknown: []string{"codex.STOP_HOOK"},
++			want:    "[codex]\nSTOP_HOOK = true # keep\n\n[server]\nherdr_session = \"s\"\n",
++		},
++		{
++			name:    "owned_key_before_unknown_removed",
++			old:     "# top\n[codex]\nstop_hook = true\nSTOP_HOOK = true # keep\n",
++			next:    "\n[server]\nherdr_session = \"s\"\n",
++			unknown: []string{"codex.STOP_HOOK"},
++			want:    "# top\n[codex]\nSTOP_HOOK = true # keep\n\n[server]\nherdr_session = \"s\"\n",
++		},
++		{
++			name:    "only_owned_keys_still_removed_whole",
++			old:     "# top\n[codex]\nstop_hook = true\n",
++			next:    "\n[server]\nherdr_session = \"s\"\n",
++			unknown: nil,
++			want:    "\n[server]\nherdr_session = \"s\"\n",
++		},
++		{
++			name:    "removed_parent_keeps_unowned_subtable_as_anchor",
++			old:     "[codex]\nstop_hook = true\n\n[codex.extra]\nfoo = 1 # keep\n",
++			next:    "\n[server]\nherdr_session = \"s\"\n",
++			unknown: []string{"codex.extra", "codex.extra.foo"},
++			want:    "\n[codex.extra]\nfoo = 1 # keep\n\n[server]\nherdr_session = \"s\"\n",
++		},
++	}
++	for _, c := range cases {
++		owned := func(path string) bool { return !slices.Contains(c.unknown, path) }
++		got, err := Merge(c.old, c.next, owned)
++		if err != nil || got != c.want {
++			t.Errorf("%s: err=%v\n got %q\nwant %q", c.name, err, got, c.want)
++		}
++	}
++}
+diff --git a/godaemon/internal/tomltext/place.go b/godaemon/internal/tomltext/place.go
+index 16a0a33..2c7f94c 100644
+--- a/godaemon/internal/tomltext/place.go
++++ b/godaemon/internal/tomltext/place.go
+@@ -96,7 +96,9 @@ func (p *placer) visit(o, w *pnode, path []string) {
+ 		}
+ 		return
+ 	case o != nil && o.tbl != nil:
+-		p.last = o.tbl
++		if !tableRemoved(p.nd, o.tbl, p.owned) {
++			p.last = o.tbl
++		}
+ 	case w != nil && w.tbl != nil && !w.aot && p.od.find(w.tbl.name) == nil && p.owned(name):
+ 		if o == nil || len(w.tbl.entries) > 0 {
+ 			p.out = append(p.out, placement{anchor: p.last, nt: w.tbl, head: o != nil})
+@@ -112,7 +114,7 @@ func (p *placer) visit(o, w *pnode, path []string) {
+ 				wk = w.idx[k.key]
+ 			}
+ 			kp := append(slices.Clip(path), k.key)
+-			if wk != nil || w == nil || !p.owned(strings.Join(kp, ".")) {
++			if wk != nil || path == nil || p.keeps(k, kp) {
+ 				p.visit(k, wk, kp)
+ 			}
+ 		}
+@@ -126,6 +128,21 @@ func (p *placer) visit(o, w *pnode, path []string) {
+ 	}
+ }
+ 
++func (p *placer) keeps(n *pnode, path []string) bool {
++	if n.aot {
++		return !p.owned(strings.Join(path, "."))
++	}
++	if n.tbl != nil && !tableRemoved(p.nd, n.tbl, p.owned) {
++		return true
++	}
++	for _, k := range n.kids {
++		if p.keeps(k, append(slices.Clip(path), k.key)) {
++			return true
++		}
++	}
++	return false
++}
++
+ func placeEdit(od, nd *doc, pl placement) edit {
+ 	at := od.tables[0].bodyEnd
+ 	if pl.anchor != nil {

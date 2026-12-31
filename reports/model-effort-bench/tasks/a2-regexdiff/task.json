@@ -1,0 +1,12 @@
+{
+  "id": "a2-regexdiff",
+  "kind": "algo",
+  "difficulty": "hard",
+  "target": [
+    "regexdiff:TestHiddenDistinguish"
+  ],
+  "package": "regexdiff",
+  "packages": [
+    "./regexdiff/"
+  ]
+}

@@ -1,0 +1,91 @@
+diff --git a/godaemon/internal/config/owned_sections_test.go b/godaemon/internal/config/owned_sections_test.go
+index 4c4cc38..37d9819 100644
+--- a/godaemon/internal/config/owned_sections_test.go
++++ b/godaemon/internal/config/owned_sections_test.go
+@@ -76,6 +76,37 @@ func TestUpdatesSectionRoundTripsAndRemovedWhenEmpty(t *testing.T) {
+ 	}
+ }
+ 
++func TestUnrelatedWriteKeepsUnknownKeysInOmittedSections(t *testing.T) {
++	for _, seed := range []string{
++		"[codex]\nSTOP_HOOK = true # keep\n",
++		"[judge]\nENABLED = true # keep\n",
++		"[agents]\nMODEL_MODE = 'x' # keep\n",
++		"# hand-written\n[updates] # keep\n# future settings\nfuture = 1\nother = 'x' # keep\n",
++	} {
++		path := scratch(t, seed)
++		text := update(t, path, setHerdr("next"))
++		if !strings.HasPrefix(text, seed) {
++			t.Errorf("lost original section %q in %q", seed, text)
++		}
++		got, err := openStore(t, path).Get()
++		if err != nil || got.Server.HerdrSession != "next" {
++			t.Errorf("reopened %q: session = %q, err = %v", text, got.Server.HerdrSession, err)
++		}
++	}
++}
++
++func TestEditAndResetSectionChangeOnlyOwnedKeys(t *testing.T) {
++	path := scratch(t, "[codex]\nstop_hook = true\nSTOP_HOOK = true # keep\ninstant_interrupt = true\n")
++	text := update(t, path, func(c *config.Config) error { c.Codex.StopHook = false; return nil })
++	if !strings.HasPrefix(text, "[codex]\nstop_hook = false\nSTOP_HOOK = true # keep\ninstant_interrupt = true\n") {
++		t.Fatal(text)
++	}
++	text = update(t, path, func(c *config.Config) error { c.Codex = config.CodexCfg{}; return nil })
++	if !strings.HasPrefix(text, "[codex]\nSTOP_HOOK = true # keep\n\n[server]\n") {
++		t.Fatal(text)
++	}
++}
++
+ func TestASectionResetToItsDefaultIsRemovedNotKeptAsAnUnknownKey(t *testing.T) {
+ 	path := scratch(t, "[codex]\ninstant_interrupt = true\n\n[[projects]]\npath = \"/tmp\"\nlabel = \"p\"\nid = \"01P\"\n")
+ 	text := update(t, path, func(c *config.Config) error { c.Codex = config.CodexCfg{}; return nil })
+diff --git a/godaemon/internal/tomltext/merge.go b/godaemon/internal/tomltext/merge.go
+index 58a7521..55d2c65 100644
+--- a/godaemon/internal/tomltext/merge.go
++++ b/godaemon/internal/tomltext/merge.go
+@@ -43,11 +43,15 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
+ 		}
+ 	}
+ 	for _, ot := range od.tables[1:] {
+-		if ot.parent != nil || ot.aot {
++		if ot.parent != nil || ot.aot || nd.find(ot.name) != nil || !owned(ot.name) {
+ 			continue
+ 		}
+-		if nd.find(ot.name) == nil && owned(ot.name) {
++		if !ot.hasUnownedEntries(owned) {
+ 			edits = append(edits, edit{ot.prefixStart, od.elemEnd(ot), ""})
++			continue
++		}
++		if err := mergeTable(od, nd, ot, &table{}, ot.name, owned, &edits); err != nil {
++			return "", err
+ 		}
+ 	}
+ 	for _, name := range groupNames(od, nd) {
+@@ -363,6 +367,12 @@ func mergeTable(od, nd *doc, ot, nt *table, path string, owned func(string) bool
+ 	return nil
+ }
+ 
++func (t *table) hasUnownedEntries(owned func(string) bool) bool {
++	return slices.ContainsFunc(t.entries, func(e entry) bool {
++		return !owned(joinPath(t.name, e.key))
++	})
++}
++
+ func insertEntry(ot *table, od, nd *doc, ne entry) edit {
+ 	line := nd.src[ne.lineStart:ne.lineEnd]
+ 	if !strings.HasSuffix(line, "\n") {
+diff --git a/godaemon/internal/tomltext/place.go b/godaemon/internal/tomltext/place.go
+index 16a0a33..fa4a697 100644
+--- a/godaemon/internal/tomltext/place.go
++++ b/godaemon/internal/tomltext/place.go
+@@ -112,7 +112,8 @@ func (p *placer) visit(o, w *pnode, path []string) {
+ 				wk = w.idx[k.key]
+ 			}
+ 			kp := append(slices.Clip(path), k.key)
+-			if wk != nil || w == nil || !p.owned(strings.Join(kp, ".")) {
++			if wk != nil || w == nil || !p.owned(strings.Join(kp, ".")) ||
++				k.tbl != nil && k.tbl.hasUnownedEntries(p.owned) {
+ 				p.visit(k, wk, kp)
+ 			}
+ 		}
