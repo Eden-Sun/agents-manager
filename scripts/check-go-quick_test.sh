@@ -162,6 +162,20 @@ for mode in quick changed; do
         fi
     done
 done
+cp "$tmp/fake/go" "$tmp/fake/go.quick"
+for guard_rc in 0 1; do
+    cp "$tmp/fake/go.quick" "$tmp/fake/go"
+    printf 'case "$*" in *-race*) ;; *"-run "*) sleep 1; echo guard-job-%s; exit %s ;; esac\n' "$guard_rc" "$guard_rc" >>"$tmp/fake/go"
+    git -C "$repo" checkout -q -- godaemon
+    printf '\n' >>"$repo/godaemon/internal/leaf/l.go"
+    quick_run changed
+    if [ "$((rc != 0))" = "$guard_rc" ] && grep -q "^guard-job-$guard_rc\$" "$tmp/g.out"; then
+        ok "check.sh changed: waits for the slower guard job (guard rc=$guard_rc)"
+    else
+        bad "check.sh changed slow guard job $guard_rc (rc=${rc}): $(cat "$tmp/g.out")"
+    fi
+done
+cp "$tmp/fake/go.quick" "$tmp/fake/go"
 cp "$repo/scripts/ci-go-guards.txt" "$tmp/guards.keep"
 for broken in 'internal/nowhere' 'cmd/agents-managerd-go/nowhere_test.go' '' absent; do
     case "$broken" in
@@ -267,6 +281,22 @@ pgit reset -q --hard "$base"
 echo internal/nowhere >>"$plan_repo/scripts/ci-go-guards.txt"
 out="$(ci_plan)"
 [ "$out" = "FALLBACK guard_missing (internal/nowhere)" ] && ok "ci plan: a missing guard falls back" || bad "ci plan missing guard: ${out}"
+
+pgit reset -q --hard "$base"
+add_guards() { bash "$plan_repo/scripts/check-go-ci-plan.sh" --add-guards </dev/null; }
+mkdir -p "$plan_repo/godaemon/internal/emptydir"
+for entry in internal/voicecall/voicecall_test.go cmd/agents-managerd-go/main.go go.mod internal/emptydir; do
+    cp "$ROOT/scripts/ci-go-guards.txt" "$plan_repo/scripts/ci-go-guards.txt"
+    echo "$entry" >>"$plan_repo/scripts/ci-go-guards.txt"
+    out="$(add_guards)"
+    [ "$out" = "FALLBACK guard_kind ($entry)" ] && ok "ci plan: ${entry} is refused" || bad "ci plan ${entry}: ${out}"
+done
+cp "$ROOT/scripts/ci-go-guards.txt" "$plan_repo/scripts/ci-go-guards.txt"
+mkdir -p "$tmp/badcat"
+printf '#!/bin/sh\n[ "$#" = 0 ] && exec %s\nprintf "internal/auth\\ninternal/db\\n"\nexit 1\n' "$(command -v cat)" >"$tmp/badcat/cat"
+chmod +x "$tmp/badcat/cat"
+out="$(PATH="$tmp/badcat:$PATH" bash "$plan_repo/scripts/check-go-ci-plan.sh" --add-guards <<<'')"
+[ "$out" = "FALLBACK no_guard_list" ] && ok "ci plan: a read that fails after two entries is refused" || bad "ci plan failing read: ${out}"
 
 run_plan() {
     rm -f "$tmp/calls.log"

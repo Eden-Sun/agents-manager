@@ -331,8 +331,9 @@ check_go() {
     local dir rc=0
     dir="$(mktemp -d "${TMPDIR:-/tmp}/am-go-guard.XXXXXX")"
     GO_CMD_LABEL="go (guards)" go_logged "$dir/cmd" go_quick_cmd 4 "$guard_cmd" 0 &
+    local guard_pid=$!
     if [ "${#targets[@]}" -gt 0 ]; then run_go_race_tests "${targets[@]}" || rc=1; fi
-    wait "$!"
+    wait "$guard_pid"
     cat "$dir/cmd.log"
     [ "$(cat "$dir/cmd.rc" 2>/dev/null)" = 0 ] || rc=1
     /bin/rm -rf "$dir"
