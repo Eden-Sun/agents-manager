@@ -94,6 +94,7 @@ type Timing struct {
 	Poll       time.Duration
 	Dial       time.Duration
 	Connect    time.Duration
+	Line       time.Duration
 	Hidden     time.Duration
 	Echo       time.Duration
 	Ready      time.Duration
@@ -115,7 +116,7 @@ type Timing struct {
 
 func DefaultTiming() Timing {
 	return Timing{
-		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Connect: 50 * time.Millisecond, Hidden: 1200 * time.Millisecond,
+		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Connect: 50 * time.Millisecond, Line: 3 * time.Second, Hidden: 1200 * time.Millisecond,
 		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Talk: 150 * time.Millisecond, Start: 20 * time.Second,
 		Rejoin: 10 * time.Second, Hold: 10 * time.Minute, Reconnect: time.Minute, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 		Redial: 2 * time.Second, Lasting: time.Minute, Retry: 5 * time.Second, RetryFor: 2 * time.Minute,
@@ -182,7 +183,6 @@ func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservat
 		c.limit = s.Timing.Limit
 	} else {
 		c.meeting, c.redialling, c.deaf, c.asked = meeting, true, true, ctx
-		c.gate.cancel()
 	}
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID

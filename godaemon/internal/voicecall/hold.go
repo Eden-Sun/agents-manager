@@ -76,7 +76,7 @@ func (c *Call) holdState(now time.Time) HoldState {
 }
 
 func (c *Call) startHoldLocked(now time.Time) {
-	c.cancelGreetingLocked()
+	c.stopLineLocked()
 	if c.held {
 		return
 	}
@@ -173,7 +173,7 @@ func (c *Call) reattach(now time.Time, confirm bool) (*Link, *Refusal) {
 	if c.confirmNeededLocked(now) && !confirm {
 		return nil, &Refusal{Reason: RefuseConfirm}
 	}
-	c.cancelGreetingLocked()
+	c.stopLineLocked()
 	l := c.attachLocked(now)
 	if l == nil {
 		return nil, &Refusal{Reason: RefuseGone}

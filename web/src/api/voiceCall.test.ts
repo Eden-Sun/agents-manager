@@ -836,3 +836,75 @@ test('daemon 的 hold 事件（held:true 含 held_at 與 deadline）不改變頁
     restoreWS()
   }
 })
+
+test('played_ms goes once on a heartbeat of the started call, and never on a resumed one', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  let front = true
+  const deps = {
+    mintTicket: async () => 'tk',
+    createSocket: (url: string) => {
+      const s = new FakeSocket(url)
+      sockets.push(s)
+      return s as unknown as WebSocket
+    },
+    now: () => 1_000,
+    foreground: () => front,
+    heartbeatMs: 60_000,
+  }
+  const cbs = { onState: () => {}, onNotice: () => {}, onEnded: () => {}, onDetached: () => {}, onAudio: () => {} }
+  const played = (i: number) => sockets[i]!.sent.filter((m) => typeof m === 'string' && m.includes('played_ms'))
+  try {
+    const conn = connectVoiceCall('b1', cbs, deps)
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[0]!.emitOpen()
+    front = false
+    conn.played!(2000)
+    front = true
+    conn.played!(2.5)
+    conn.played!(600_001)
+    conn.played!(2100)
+    conn.played!(2200)
+    assert.deepEqual(played(0), ['{"type":"heartbeat","played_ms":2100}'])
+    conn.close()
+    const resumed = connectVoiceCall('b1', cbs, deps, undefined, { callId: 'c1', confirm: false, muted: false })
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[1]!.emitOpen()
+    resumed.played!(2100)
+    assert.deepEqual(played(1), [])
+    resumed.close()
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('the player says when a buffer is heard, output delay included, and when it was dropped', async () => {
+  const { createCallPlayer, VOICE_CALL_START_BUFFER_SECS } = await import('../lib/voiceCallAudio')
+  const fake = (state: string, outputLatency?: number) => createCallPlayer({
+    state,
+    outputLatency,
+    currentTime: 0,
+    createBuffer: (_ch: number, len: number, sr: number) => ({ duration: len / sr, copyToChannel: () => {} }),
+    createBufferSource: () => ({ connect: () => {}, start: () => {}, stop: () => {} }),
+    destination: {},
+  } as unknown as AudioContext)
+  const frame = new ArrayBuffer(VOICE_CALL_FRAME_BYTES)
+  const lead = VOICE_CALL_START_BUFFER_SECS * 1000
+  assert.equal(Math.round((fake('running').play(frame) as { inMs: number }).inMs), lead)
+  assert.equal(Math.round((fake('running', 0.04).play(frame) as { inMs: number }).inMs), lead + 40)
+  assert.equal(fake('suspended').play(frame), undefined)
+  const player = fake('running')
+  const first = player.play(frame) as { dropped: () => boolean }
+  assert.equal(first.dropped(), false)
+  for (let i = 0; i < 30; i++) player.play(frame)
+  assert.equal(first.dropped(), true)
+  const ctx = { state: 'running', currentTime: 0, createBuffer: (_c: number, len: number, sr: number) => ({ duration: len / sr, copyToChannel: () => {} }), createBufferSource: () => ({ connect: () => {}, start: () => {}, stop: () => {} }), destination: {} }
+  const scheduled = createCallPlayer(ctx as unknown as AudioContext).play(frame) as { started: () => boolean }
+  assert.equal(scheduled.started(), false)
+  ctx.currentTime = VOICE_CALL_START_BUFFER_SECS
+  assert.equal(scheduled.started(), true)
+  ctx.state = 'suspended'
+  assert.equal(scheduled.started(), false)
+})
