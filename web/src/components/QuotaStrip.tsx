@@ -1204,6 +1204,7 @@ function PopPool({
   updatedAt,
   parentAgeText,
   exhausted = false,
+  dailySamples,
 }: {
   icon: string
   label: string
@@ -1214,6 +1215,7 @@ function PopPool({
   updatedAt?: string | null
   parentAgeText?: string
   exhausted?: boolean
+  dailySamples?: QuotaHistorySample[]
 }) {
   const t = useT()
   const qLike = { limit_hit: limitHit } as KindQuota
@@ -1257,8 +1259,13 @@ function PopPool({
         const scale = p.pct === 0 || hit ? null : windowScale(tag, w.resets_at, now, false)
         const shownTag = scaledWindowName(tag, scale?.unit ?? null)
         const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(tag, p.pct, left, scale.unit, t) : undefined
+        const rowSamples = tag === '7d' ? dailySamples : undefined
+        const dailySummary = rowSamples?.length
+          ? formatDailySummary(computeDailyMarks({ samples: rowSamples, currentLeftPct: hz || hit ? 0 : p.pct, resetsAt: effReset, now, factor: scale?.factor ?? 1 }).gaps)
+          : ''
+        const rowTitle = [scaleTitle, dailySummary].filter(Boolean).join(' · ') || undefined
         return (
-          <div key={tag} className="quota-pop-line quota-pool-win" title={scaleTitle} aria-label={scaleTitle}>
+          <div key={tag} className="quota-pop-line quota-pool-win" title={rowTitle} aria-label={rowTitle}>
             <span className="quota-win">
               <span className="quota-ico" aria-hidden="true">
                 {i === 0 ? icon : ''}
@@ -1268,7 +1275,15 @@ function PopPool({
               </span>
               <span className="quota-pool-tag">{shownTag}</span>
             </span>
-            <Bar pct={hz ? 0 : p.pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
+            <Bar
+              pct={hz ? 0 : p.pct}
+              hit={hit}
+              mark={scale?.mark ?? null}
+              factor={scale?.factor ?? 1}
+              dailySamples={rowSamples}
+              resetsAt={effReset}
+              now={now}
+            />
             <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
               <span className="quota-ico" aria-hidden="true">
                 ↻
@@ -1474,11 +1489,12 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
                 updatedAt={q?.updated_at}
                 parentAgeText={rowAgeText}
                 title={pairTitle(q?.five_hour, q?.seven_day, t)}
+                dailySamples={dailyHistory.sevenDay}
               />
             ) : (
               <>
                 <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
-                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
+                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} />
               </>
             )}
             {q?.argon_weekly ? (
@@ -1497,6 +1513,7 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
                 updatedAt={q?.updated_at}
                 parentAgeText={rowAgeText}
                 exhausted={cExhausted}
+                dailySamples={dailyHistory.claudeGptWeekly}
                 title={[
                   t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
                   poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, t),

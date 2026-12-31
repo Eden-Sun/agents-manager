@@ -7,6 +7,7 @@ import type { QuotaHistorySample } from '../lib/quotaDailyMarks'
 export interface QuotaDailyHistory {
   sevenDay: QuotaHistorySample[]
   fable: QuotaHistorySample[]
+  claudeGptWeekly: QuotaHistorySample[]
 }
 
 export interface QuotaHistoryRow {
@@ -21,7 +22,7 @@ export interface QuotaHistoryResponse {
   samples?: QuotaHistoryRow[]
 }
 
-const EMPTY: QuotaDailyHistory = { sevenDay: [], fable: [] }
+const EMPTY: QuotaDailyHistory = { sevenDay: [], fable: [], claudeGptWeekly: [] }
 const CACHE_TTL_MS = 60_000
 const cache = new Map<string, { at: number; data: QuotaDailyHistory }>()
 
@@ -30,6 +31,28 @@ function mockSamples(now: number, points: [number, number][]): QuotaHistorySampl
 }
 
 function mockHistoryFor(host: string, kind: BotKind, identity: string | null, now: number): QuotaDailyHistory {
+  if (host === 'local' && kind === 'agy') {
+    return {
+      sevenDay: mockSamples(now, [
+        [120, 97],
+        [96, 88],
+        [72, 75],
+        [48, 60],
+        [24, 41],
+        [1, 19],
+      ]),
+      fable: [],
+      claudeGptWeekly: mockSamples(now, [
+        [144, 98],
+        [120, 93],
+        [96, 85],
+        [72, 66],
+        [48, 49],
+        [24, 27],
+        [1, 9],
+      ]),
+    }
+  }
   if (host !== 'local' || kind !== 'claude') return EMPTY
   if (!identity || identity === 'cc0') {
     return {
@@ -50,6 +73,7 @@ function mockHistoryFor(host: string, kind: BotKind, identity: string | null, no
         [24, 18],
         [1, 0],
       ]),
+      claudeGptWeekly: [],
     }
   }
   if (identity === 'cc1') {
@@ -60,6 +84,7 @@ function mockHistoryFor(host: string, kind: BotKind, identity: string | null, no
         [1, 70],
       ]),
       fable: [],
+      claudeGptWeekly: [],
     }
   }
   if (identity === 'cc2') {
@@ -71,6 +96,7 @@ function mockHistoryFor(host: string, kind: BotKind, identity: string | null, no
         [1, 49],
       ]),
       fable: [],
+      claudeGptWeekly: [],
     }
   }
   return EMPTY
@@ -80,17 +106,20 @@ export function parseQuotaHistoryResponse(res: QuotaHistoryResponse | null | und
   const rows = Array.isArray(res?.samples) ? res.samples : []
   const sevenDay: QuotaHistorySample[] = []
   const fable: QuotaHistorySample[] = []
+  const claudeGptWeekly: QuotaHistorySample[] = []
   for (const row of rows) {
     if (row.key !== fullKey) continue
     const at = Date.parse(row.at)
     if (!Number.isFinite(at)) continue
     if (row.pool === 'main' || row.pool === 'seven_day') {
       if (Number.isFinite(row.week_used)) sevenDay.push({ at, leftPct: Math.min(100, Math.max(0, 100 - row.week_used)) })
+    } else if (row.pool === 'claude_gpt' || row.pool === 'claude_gpt_seven_day') {
+      if (Number.isFinite(row.week_used)) claudeGptWeekly.push({ at, leftPct: Math.min(100, Math.max(0, 100 - row.week_used)) })
     } else if (row.pool === 'fable') {
       if (Number.isFinite(row.five_used)) fable.push({ at, leftPct: Math.min(100, Math.max(0, 100 - row.five_used)) })
     }
   }
-  return { sevenDay, fable }
+  return { sevenDay, fable, claudeGptWeekly }
 }
 
 export function resetQuotaHistoryCache(): void {

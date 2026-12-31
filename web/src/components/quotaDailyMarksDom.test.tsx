@@ -1,10 +1,13 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { useRef } from 'react'
-import { mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
+import { sharedMock } from '../testing/sharedMock'
+import { resetStoreForTest, useStore } from '../store/store'
 import { computeDailyMarks, type QuotaHistorySample } from '../lib/quotaDailyMarks'
-import { parseQuotaHistoryResponse } from '../api/quotaHistory'
+import { parseQuotaHistoryResponse, resetQuotaHistoryCache } from '../api/quotaHistory'
 import { QuotaDailyMarks } from './QuotaDailyMarks'
+import { QuotaStrip } from './QuotaStrip'
 
 afterEach(unmountAll)
 before(setupDom)
@@ -173,4 +176,102 @@ test('parseQuotaHistoryResponse maps main/seven_day week_used and fable five_use
     parsed.fable.map((s) => s.leftPct),
     [18],
   )
+})
+
+test('parseQuotaHistoryResponse keeps claude_gpt weekly rows as claudeGptWeekly and drops other pools', () => {
+  const parsed = parseQuotaHistoryResponse(
+    {
+      samples: [
+        { key: 'agy:ag0', pool: 'main', five_used: 0, week_used: 18, at: '2026-12-28T12:00:00.000Z' },
+        { key: 'agy:ag0', pool: 'seven_day', five_used: 0, week_used: 25, at: '2026-12-28T13:00:00.000Z' },
+        { key: 'agy:ag0', pool: 'claude_gpt', five_used: 40, week_used: 92, at: '2026-12-27T12:00:00.000Z' },
+        { key: 'agy:ag0', pool: 'claude_gpt_seven_day', five_used: 0, week_used: 70, at: '2026-12-28T12:00:00.000Z' },
+        { key: 'agy:ag0', pool: 'claude_gpt_five_hour', five_used: 12, week_used: 0, at: '2026-12-28T12:00:00.000Z' },
+        { key: 'agy:ag0', pool: 'fable', five_used: 60, week_used: 0, at: '2026-12-28T12:00:00.000Z' },
+        { key: 'agy:ag1', pool: 'claude_gpt', five_used: 0, week_used: 5, at: '2026-12-28T12:00:00.000Z' },
+        { key: 'agy:ag0', pool: 'claude_gpt', five_used: 0, week_used: 50, at: 'not-a-date' },
+      ],
+    },
+    'agy:ag0',
+  )
+  assert.deepEqual(parsed.sevenDay.map((s) => s.leftPct), [82, 75])
+  assert.deepEqual(parsed.claudeGptWeekly.map((s) => s.leftPct), [8, 30])
+  assert.deepEqual(parsed.fable.map((s) => s.leftPct), [40])
+})
+
+test('agy popover draws daily marks on G 7d and C 7d only, with the daily deltas in the row title', { timeout: 30_000 }, async () => {
+  resetQuotaHistoryCache()
+  mockApi(sharedMock)
+  const serve = globalThis.fetch
+  const sampleRows = (pool: string, points: [number, number][]) =>
+    points.map(([hoursAgo, left]) => ({ key: '', pool, five_used: 0, week_used: 100 - left, at: new Date(Date.now() - hoursAgo * HOUR).toISOString() }))
+  const rows = [
+    ...sampleRows('seven_day', [[120, 97], [96, 88], [72, 75], [48, 60], [24, 41], [1, 19]]),
+    ...sampleRows('claude_gpt_seven_day', [[144, 98], [120, 93], [96, 85], [72, 66], [48, 49], [24, 27], [1, 9]]),
+  ]
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost')
+    if (!url.pathname.endsWith('/quota/history')) return serve(input, init)
+    const key = url.searchParams.get('identity') ?? ''
+    return new Response(JSON.stringify({ samples: rows.map((r) => ({ ...r, key })) }), { status: 200 })
+  }) as typeof fetch
+  await useStore.getState().refreshState()
+  await useStore.getState().loadQuota()
+  const win = (remaining: number, h: number) => ({
+    used_pct: 100 - remaining,
+    resets_at: new Date(Date.now() + h * HOUR).toISOString(),
+    low: remaining < 30,
+    critical: remaining < 5,
+    observed_at: null,
+  })
+  try {
+    await act(async () => {
+      useStore.setState((s) => ({ localTools: { ...s.localTools, agy: { ...s.localTools.agy, logged_in: true } } }))
+      useStore.setState((s) => ({
+        quota: {
+          ...s.quota,
+          agy: {
+            five_hour: win(100, 4),
+            seven_day: win(18, 44),
+            fable: null,
+            argon_weekly: win(60, 100),
+            claude_gpt_five_hour: win(100, 4),
+            claude_gpt_weekly: win(8, 12),
+            reset_credits: null,
+            limit_hit: null,
+            plan: null,
+            updated_at: new Date().toISOString(),
+            source: 'agy-usage',
+            account: null,
+            host: 'local',
+            stale: false,
+          },
+        },
+      }))
+    })
+    await mount(<QuotaStrip />)
+    await until(() => document.querySelector('.quota-hp.agy .quota-bars-open') !== null, 'agy 額度條')
+    await click(document.querySelector<HTMLElement>('.quota-hp.agy .quota-bars-open')!)
+    await until(() => document.querySelector('.quota-pop-row .quota-pool-win [data-daily-tick]') !== null, 'agy 7d daily marks')
+    const agyRow = [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
+    assert.ok(agyRow, 'agy popover row renders')
+    const [gGroup, cGroup] = [...agyRow.querySelectorAll<HTMLElement>('.quota-pool-group')]
+    assert.ok(gGroup && cGroup, 'G and C pool groups render')
+    const row = (group: HTMLElement, tag: string) => [...group.querySelectorAll<HTMLElement>('.quota-pool-win')].find((r) => r.querySelector('.quota-pool-tag')?.textContent === tag)!
+    const ticks = (el: Element) => el.querySelectorAll('[data-daily-tick]').length
+    const gSeven = row(gGroup!, '7d')
+    const cSeven = row(cGroup!, '7d')
+    assert.ok(ticks(gSeven) > 0, 'G 7d has daily ticks')
+    assert.ok(ticks(cSeven) > 0, 'C 7d has daily ticks')
+    assert.equal(ticks(row(gGroup!, '5h')), 0, 'G 5h has no daily ticks')
+    assert.equal(ticks(row(cGroup!, '5h')), 0, 'C 5h has no daily ticks')
+    assert.equal(ticks(agyRow), ticks(gSeven) + ticks(cSeven), 'no daily ticks on agy 5h, Argon or Fable')
+    assert.match(gSeven.title, /d1 \u2212\d+/, 'G 7d title lists the daily deltas')
+    assert.match(gSeven.getAttribute('aria-label') ?? '', /d1 \u2212\d+/, 'G 7d aria-label lists the daily deltas')
+    assert.match(cSeven.title, /d1 \u2212\d+/, 'C 7d title lists the daily deltas')
+    assert.doesNotMatch(row(gGroup!, '5h').title, /d\d \u2212/, 'G 5h title has no daily deltas')
+  } finally {
+    globalThis.fetch = serve
+    resetStoreForTest()
+  }
 })
