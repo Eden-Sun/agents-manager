@@ -31,6 +31,7 @@ func (c *Call) setRedialling(on bool, code string) {
 	defer c.mu.Unlock()
 	c.redialling = on
 	if on {
+		c.stopLineLocked()
 		c.intro, c.introDone = nil, nil
 	}
 	c.mic.clear()

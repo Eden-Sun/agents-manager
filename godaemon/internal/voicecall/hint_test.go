@@ -141,7 +141,13 @@ func (p *loudPhone) heard() (loud, lines int) {
 
 func hearing(t *testing.T, s *Service) (*Call, *Link, *loudPhone) {
 	t.Helper()
+	fed, lines := make(chan struct{}), s.Greeting
+	s.Greeting = func() [][]byte { <-fed; return lines() }
 	c, l := dial(t, s)
+	for range roomLeast {
+		c.Mic(l, userFrame(0, 20), time.Now())
+	}
+	close(fed)
 	phone := &loudPhone{}
 	go phone.listen(c)
 	eventually(t, "the line did not start", func() bool { _, lines := phone.heard(); return lines > 0 })
@@ -288,6 +294,9 @@ func TestAnAnswerToWordsJustBeforeTheHintIsNotDropped(t *testing.T) {
 		c := &Call{s: &Service{}}
 		start := time.Now()
 		c.gate.load(hintFrames(1)())
+		for range roomLeast {
+			c.gate.heard(userFrame(0, 20), start.Add(-before))
+		}
 		c.gate.heard(userFrame(1, userMaybePeak), start.Add(-before))
 		c.gate.start(start)
 		c.gate.mix(userFrame(2, 0), start)
@@ -309,17 +318,19 @@ func TestDroppingEndsAtTheFirstReasonAndNeverStartsAgain(t *testing.T) {
 		ms       int64
 	}{
 		"a short reply":           {from: 1000, to: 2000, why: dropSilence, ends: 2580, ms: 1000},
-		"a reply longer than 4 s": {from: 1000, to: 9000, why: dropLimit, ends: 4000, ms: 3000},
+		"a reply longer than 4 s": {from: 1000, to: 9000, why: dropLimit, ends: 7000, ms: 6000},
 		"no reply":                {from: 9000, to: 9000, why: dropLimit, ends: 4000},
 		"the user speaks":         {from: 1000, to: 9000, user: 2000, why: dropUser, ends: 2000, ms: 1000},
-		"silence cut by 4 s":      {from: 1000, to: 3600, why: dropLimit, ends: 4000, ms: 2600},
+		"it goes on past 4 s":     {from: 1000, to: 3600, why: dropSilence, ends: 4180, ms: 2600},
+		"started just inside 4 s": {from: 3980, to: 5000, why: dropSilence, ends: 5580, ms: 1020},
+		"started at 4 s":          {from: 4000, to: 5000, why: dropLimit, ends: 4000},
 	} {
 		var d replyDrop
-		d.arm(start)
+		d.arm(start, true)
 		ends := -1
 		for ms := 0; ms < 12000; ms += 20 {
 			if c.user != 0 && ms == c.user {
-				d.user(at(ms))
+				d.end(dropUser, at(ms))
 			}
 			took := d.take(ms >= c.from && ms < c.to, at(ms))
 			if !took && ends < 0 {
@@ -329,7 +340,7 @@ func TestDroppingEndsAtTheFirstReasonAndNeverStartsAgain(t *testing.T) {
 				t.Fatal(name, "dropped again at", ms)
 			}
 			if ends >= 0 {
-				d.arm(at(ms))
+				d.arm(at(ms), true)
 			}
 		}
 		if got, why := d.report(at(12000)); why != c.why || got != c.ms || ends != c.ends {
@@ -337,14 +348,14 @@ func TestDroppingEndsAtTheFirstReasonAndNeverStartsAgain(t *testing.T) {
 		}
 	}
 	var late replyDrop
-	late.arm(start)
+	late.arm(start, true)
 	late.take(true, at(100))
 	if late.take(true, at(700)) {
 		t.Error("a sound after a gap in the frames was dropped")
 	}
 	late = replyDrop{}
-	late.arm(start)
-	late.user(at(4100))
+	late.arm(start, true)
+	late.end(dropUser, at(4100))
 	if _, why := late.report(at(4100)); why != dropLimit {
 		t.Error("speech after the limit", why)
 	}
@@ -355,7 +366,7 @@ func TestDroppingEndsAtTheFirstReasonAndNeverStartsAgain(t *testing.T) {
 
 func TestDroppedFramesBecomeSilenceOnceTheLineIsOver(t *testing.T) {
 	c := &Call{s: &Service{}, speaker: newRing()}
-	c.drop.arm(time.Now())
+	c.drop.arm(time.Now(), true)
 	c.botSound(botFrame(1, 9000))
 	f, ok := c.speaker.pop()
 	if !ok || framePeak(f) != 0 || c.timing.botHeard {

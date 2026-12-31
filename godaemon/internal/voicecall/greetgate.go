@@ -38,9 +38,15 @@ type greetGate struct {
 	loud      [2]time.Time
 	before    time.Time
 	after     time.Time
+	room      roomLevel
 }
 
-func (g *greetGate) load(frames [][]byte) { g.frames = frames }
+func (g *greetGate) load(frames [][]byte) {
+	g.frames = frames
+	if len(frames) == 0 {
+		g.cancel()
+	}
+}
 
 func (g *greetGate) cancel() {
 	switch g.phase {
@@ -52,12 +58,17 @@ func (g *greetGate) cancel() {
 	}
 }
 
-func (g *greetGate) heard(frame []byte, now time.Time) {
-	peak := framePeak(frame)
-	if peak < userMaybePeak {
-		return
+func (g *greetGate) heard(frame []byte, now time.Time) (speech bool) {
+	if g.phase == greetCancelled {
+		return false
 	}
-	g.duckUntil = now.Add(duckHold)
+	peak := framePeak(frame)
+	g.room.add(peak)
+	if peak >= userMaybePeak {
+		g.duckUntil = now.Add(duckHold)
+	} else if !g.room.raised() {
+		return false
+	}
 	switch g.phase {
 	case greetEligible:
 		g.before = now
@@ -70,13 +81,14 @@ func (g *greetGate) heard(frame []byte, now time.Time) {
 	case greetCancelled:
 	}
 	if peak < userVoicePeak {
-		return
+		return true
 	}
 	third := !g.loud[0].IsZero() && now.Sub(g.loud[0]) <= userVoiceWithin
 	g.loud[0], g.loud[1] = g.loud[1], now
 	if third {
 		g.cancel()
 	}
+	return true
 }
 
 func (g *greetGate) start(now time.Time) {
@@ -85,6 +97,9 @@ func (g *greetGate) start(now time.Time) {
 	}
 	if g.phase == greetEligible && len(g.frames) > 0 {
 		g.phase = greetPlaying
+		if g.room.learn() {
+			g.before = now
+		}
 	}
 }
 

@@ -14,7 +14,7 @@ const (
 	GreetSent    = "sent"
 	GreetSkipped = "skipped"
 
-	greetLogWait = 8 * time.Second
+	greetLogWait = 11 * time.Second
 
 	botSoundPeak = 200
 
@@ -71,11 +71,16 @@ func (c *Call) syncGreetingLocked() {
 func (c *Call) stopLineLocked() {
 	c.line.over = true
 	c.gate.cancel()
+	c.drop.end(dropStopped, time.Now())
+	c.later = heldSound{}
 	c.syncGreetingLocked()
 }
 
 func (c *Call) prepareGreeting() {
 	if c.meeting != nil || c.s.Greeting == nil {
+		c.mu.Lock()
+		c.gate.cancel()
+		c.mu.Unlock()
 		return
 	}
 	frames := c.s.Greeting()
@@ -132,11 +137,20 @@ func (c *Call) playLine(ctx context.Context, link *Link) {
 	recorded := false
 	for {
 		c.mu.Lock()
+		gone := c.link != link || c.held || c.hungUp.Load() || ctx.Err() != nil
 		if c.line.over {
+			more := c.playHeldLocked(gone)
 			c.mu.Unlock()
-			return
+			if !more {
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-t.C:
+			}
+			continue
 		}
-		if c.link != link || c.held || c.hungUp.Load() || ctx.Err() != nil {
+		if gone {
 			c.stopLineLocked()
 			c.mu.Unlock()
 			return
@@ -152,12 +166,11 @@ func (c *Call) playLine(ctx context.Context, link *Link) {
 			c.trace.mark(stepLineEnd)
 		}
 		c.syncGreetingLocked()
-		sent := c.line.label() == GreetSent
-		c.mu.Unlock()
-		if l, ok := c.s.Talk.(Liner); ok && sent && !recorded {
+		if l, ok := c.s.Talk.(Liner); ok && c.line.label() == GreetSent && !recorded {
 			recorded = true
-			l.Lined(c.ID, introline.Opening, from)
+			c.notes.add(func() { l.Lined(c.ID, introline.Opening, from) })
 		}
+		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
 		case <-t.C:
@@ -188,6 +201,7 @@ func (c *Call) writeMic(dev Device, frame []byte) error {
 
 func (c *Call) cueWritten(proven bool) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	now := time.Now()
 	if proven && c.gate.proven == 0 {
 		c.timing.first = now
@@ -195,11 +209,10 @@ func (c *Call) cueWritten(proven bool) {
 	complete := c.gate.wrote(proven)
 	from := c.timing.first
 	if complete && !c.gate.spokenBefore(from) {
-		c.drop.arm(now)
+		c.drop.arm(now, c.gate.room.clear)
 	}
-	c.mu.Unlock()
 	if t, ok := c.s.Talk.(Cuer); ok && complete {
-		t.Cued(c.ID, from, now.Add(frameTime), c.userNearCue)
+		c.notes.add(func() { t.Cued(c.ID, from, now.Add(frameTime), c.userNearCue) })
 	}
 }
 
@@ -213,9 +226,8 @@ func (c *Call) userNearCue() time.Time {
 }
 
 func (c *Call) userVoiceLocked(frame []byte, now time.Time) {
-	c.gate.heard(frame, now)
-	if framePeak(frame) >= userMaybePeak {
-		c.drop.user(now)
+	if c.gate.heard(frame, now) {
+		c.drop.end(dropUser, now)
 	}
 }
 
@@ -230,8 +242,9 @@ func (c *Call) botSound(frame []byte) {
 		c.mu.Unlock()
 		return
 	}
+	held := c.holdBackLocked(frame, audible)
 	if !audible {
-		if !c.linePlayingLocked() {
+		if !held && !c.linePlayingLocked() {
 			c.speaker.push(frame)
 		}
 		c.mu.Unlock()
@@ -239,7 +252,9 @@ func (c *Call) botSound(frame []byte) {
 	}
 	if !c.timing.botHeard {
 		c.timing.botHeard = true
-		c.stopLineLocked()
+		if !held {
+			c.stopLineLocked()
+		}
 	}
 	first := !c.timing.botLogged && !c.timing.listenedAt.IsZero()
 	if first {
@@ -247,7 +262,9 @@ func (c *Call) botSound(frame []byte) {
 		c.trace.mark(stepBotSound)
 		c.timing.logDue = c.line.next > 0
 	}
-	c.speaker.push(frame)
+	if !held {
+		c.speaker.push(frame)
+	}
 	c.mu.Unlock()
 }
 
@@ -255,7 +272,7 @@ func (c *Call) linePlayingLocked() bool { return c.line.next > 0 && !c.line.over
 
 func (c *Call) logLate() {
 	c.mu.Lock()
-	due := c.timing.logDue
+	due := c.timing.logDue && !c.linePlayingLocked()
 	c.mu.Unlock()
 	if due {
 		c.logConnect()

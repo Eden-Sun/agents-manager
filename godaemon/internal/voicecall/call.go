@@ -105,6 +105,8 @@ type Call struct {
 	line        openingLine
 	gate        greetGate
 	drop        replyDrop
+	later       heldSound
+	notes       noteQueue
 	hungUp      atomic.Bool
 	played      bool
 	timing      greetTiming
@@ -281,6 +283,7 @@ func (c *Call) finish(end ending) {
 		c.link = nil
 	}
 	c.mu.Unlock()
+	c.notes.flush()
 	if c.s.Talk != nil {
 		c.s.Talk.Ended(c.ID, time.Now())
 	}
