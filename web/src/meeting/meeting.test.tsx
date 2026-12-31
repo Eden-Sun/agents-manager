@@ -155,7 +155,7 @@ test('join sheet role picker defaults to a, switches to b, remembers choice on d
   localStorage.clear()
   seedBot('b1', 'Lead', READY_PHONE)
   const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
-  const updates: { id: string; auto: boolean; role: string }[] = []
+  const updates: { id: string; auto?: boolean; role?: string }[] = []
   setUpcomingApiForTest({
     get: async () => ({
       meetings: [{ id: 'm1', title: 'Standup', start: at(-5), end: at(40), guest: true, auto: false, role: 'a' }],
@@ -917,7 +917,7 @@ test('the join sheet prepares a browser when a running meeting is selected, give
       meetings: [{ id: 'run', title: 'Running Sync', start: at(-5), end: at(40), guest: true, auto: ticked, role: 'a' }],
     }),
     update: async (_botId, _id, body) => {
-      ticked = body.auto
+      ticked = Boolean(body.auto)
     },
   })
   await mount(<MeetingOverlay />)
@@ -1281,14 +1281,14 @@ test('join sheet lists upcoming meetings, chooses with role including guest=fals
     { id: 'later', title: 'Later Review', start: at(180), end: at(225), guest: true, auto: false, role: 'a' },
     { id: 'ticked', title: 'Ticked Design', start: at(240), end: at(285), guest: true, auto: true, role: 'b' },
   ]
-  const updates: { id: string; auto: boolean; role: string }[] = []
+  const updates: { id: string; auto?: boolean; role?: string }[] = []
   const prepares: boolean[] = []
   setMeetingApiForTest(makeFakeApi({ prepare: async (_id, open) => { prepares.push(open) } }))
   setUpcomingApiForTest({
     get: async () => ({ meetings: list ? list.map((x) => ({ ...x })) : null }),
     update: async (_bot, id, body) => {
       updates.push({ id, ...body })
-      if (list) list = list.map((x) => (x.id === id ? { ...x, auto: body.auto, role: body.role } : x))
+      if (list) list = list.map((x) => (x.id === id ? { ...x, auto: Boolean(body.auto), role: body.role ?? x.role } : x))
     },
   })
 
@@ -1486,7 +1486,7 @@ test('only the lead sees current upcoming meetings and can approve one without g
   await mount(<UpcomingMeetings botId="lead" />)
   await settle()
   const card = document.querySelector('.upcoming-meetings')!
-  assert.equal(card.querySelectorAll('label').length, 3)
+  assert.equal(card.querySelectorAll('label:not(.upcoming-skip)').length, 3)
   assert.ok(card.textContent?.includes('另有 1 場會議'))
   assert.ok(card.textContent?.includes('訪客連結還沒開'))
   assert.ok(card.textContent?.includes('90 秒'))
@@ -1494,6 +1494,54 @@ test('only the lead sees current upcoming meetings and can approve one without g
   await settle()
   assert.ok(requests.some(r => r.method === 'PUT' && r.path.endsWith('/bots/lead/meeting/upcoming/1')))
   assert.equal(card.querySelector('input')!.checked, true)
+})
+
+test('a ticked meeting shows when it joins, and a skipped one is one quiet line that the footer counts and can undo', async () => {
+  pinNow('2026-12-25T04:00:00Z')
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  seedBot('lead', 'Lead', READY_PHONE)
+  useStore.setState({ userTimeZone: 'UTC' })
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
+  const item = (id: string, start: number, more: Partial<UpcomingItem> = {}): UpcomingItem => ({
+    id, title: `Item ${id}`, start: at(start), end: at(start + 30), guest: true, auto: false, role: 'a', join_at: at(start - 5), ...more,
+  })
+  let list = [
+    item('ticked', 10, { auto: true }),
+    item('old', 15, { auto: true, join_at: undefined }),
+    item('skip', 20, { skipped: true, guest: false, failure: 'meeting_turn_timeout', auto_bot_id: 'other' }),
+    item('live', 25),
+    item('later', 180, { auto: true, skipped: false }),
+  ]
+  const sent: unknown[] = []
+  setUpcomingApiForTest({
+    get: async () => ({ meetings: list }),
+    update: async (_bot, id, body) => {
+      sent.push({ id, ...body })
+      list = list.map((m) => (m.id === id ? { ...m, ...body } : m))
+      return { meetings: list }
+    },
+  })
+  await mount(<UpcomingMeetings botId="lead" />)
+  await settle()
+  const card = document.querySelector('.upcoming-meetings')!
+  const footer = () => card.querySelector('.upcoming-later-toggle')!.textContent
+  const skipBox = (id: string) => card.querySelector<HTMLInputElement>(`[data-k="upcoming-skip-${id}"]`)
+  assert.ok(card.textContent?.includes('04:05 自動加入'))
+  assert.equal([...card.querySelectorAll('.upcoming-choice span')].filter((n) => n.textContent === '自動加入').length, 2)
+  assert.deepEqual([...card.querySelectorAll('.upcoming-title')].map((n) => n.textContent), ['Item ticked', 'Item old', 'Item live'])
+  assert.equal(footer(), '今天還有 1 場會議 · 1 場自動加入 · 已略過 1')
+
+  await click(card.querySelector<HTMLButtonElement>('[data-k="upcoming-later-toggle"]')!)
+  await settle()
+  const row = card.querySelector('.upcoming-row.is-skipped')!
+  assert.equal(row.textContent, '04:20Item skip不用參加')
+  assert.equal(row.querySelector('select'), null)
+  assert.equal(skipBox('skip')!.checked, true)
+  await click(skipBox('skip')!)
+  await settle()
+  assert.deepEqual(sent, [{ id: 'skip', skipped: false }])
+  assert.equal(card.querySelector('.upcoming-row.is-skipped'), null)
+  assert.equal(footer(), '今天還有 1 場會議 · 1 場自動加入')
 })
 
 test('meeting join button stays enabled when a voice call is active on another host, and blocks on the same host', async () => {

@@ -167,6 +167,7 @@ func TestUpcomingPrincipals(t *testing.T) {
 		{"GET", "user", "bot", "/upcoming", "", 200},
 		{"PUT", "bot", "bot", "/upcoming/m", `{"auto":true}`, 403},
 		{"PUT", "bot", "bot", "/upcoming/m", `{"auto":true,"role":"b"}`, 403},
+		{"PUT", "bot", "bot", "/upcoming/m", `{"skipped":true}`, 403},
 		{"PUT", "bot", "bot", "/upcoming", `{"meetings":[{"link":"x"}]}`, 400},
 		{"POST", "bot", "bot", "", "{}", 403},
 		{"POST", "bot", "bot", "", `{"upcoming_id":"m","start_called":true}`, 403},

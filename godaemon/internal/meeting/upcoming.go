@@ -40,6 +40,15 @@ type tick struct {
 	Notified bool      `json:"notified"`
 
 	GuestWarned bool `json:"guest_warned,omitempty"`
+	Skipped     bool `json:"skipped,omitempty"`
+}
+
+func (t tick) idle() bool {
+	return !t.Auto && !t.Notified && !t.Joined && !t.Skipped && t.Role == ""
+}
+
+func skipped(ticks map[string]tick, id string) bool {
+	return slices.ContainsFunc(tickBots(ticks, id), func(b string) bool { return ticks[b+"/"+id].Skipped })
 }
 
 func (t tick) roleID() string {
@@ -155,7 +164,7 @@ func (a *agenda) anyJoined(id string) bool { return joinedIn(a.ticks, id) }
 func (a *agenda) due(bot, id string, now time.Time, lead time.Duration) bool {
 	v := a.find(id, now)
 	t := a.ticks[bot+"/"+id]
-	return v != nil && !a.anyJoined(id) && *v.Guest && t.Auto && !t.Joined && !now.Before(v.Start.Add(-lead))
+	return v != nil && !a.anyJoined(id) && !skipped(a.ticks, id) && *v.Guest && t.Auto && !t.Joined && !now.Before(v.Start.Add(-lead))
 }
 
 func guestWarned(ticks map[string]tick, id string) bool {
@@ -235,6 +244,9 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 			t := next[k]
 			t.Start, t.End = v.Start, v.End
 			next[k] = t
+		}
+		if skipped(next, v.ID) {
+			continue
 		}
 		k := bot + suffix
 		t := next[k]
@@ -333,12 +345,13 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		return s.replaceUpcoming(r.Context(), bot, b.Meetings)
 	}
 	var body struct {
-		Auto   *bool   `json:"auto"`
-		Role   *string `json:"role"`
-		Silent *bool   `json:"silent"`
+		Auto    *bool   `json:"auto"`
+		Role    *string `json:"role"`
+		Silent  *bool   `json:"silent"`
+		Skipped *bool   `json:"skipped"`
 	}
 	isPut := r.Method == http.MethodPut
-	if isPut && (!decode(w, r, &body) || (body.Auto == nil && body.Role == nil && body.Silent == nil)) {
+	if isPut && (!decode(w, r, &body) || (body.Auto == nil && body.Role == nil && body.Silent == nil && body.Skipped == nil)) {
 		return nil, ErrInvalid
 	}
 	if body.Role != nil && *body.Role != "a" && *body.Role != "b" {
@@ -353,6 +366,7 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		}
 	}
 	s.mu.Unlock()
+	lead := s.leadTime()
 	uploaderOK := uploader != "" && s.isLead(r.Context(), uploader)
 	allowed := map[string]bool{}
 	for b := range candidates {
@@ -373,6 +387,11 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		id := r.PathValue("meeting")
 		v := a.find(id, now)
 		if v == nil || a.anyJoined(id) {
+			return nil, ErrState
+		}
+		skip := body.Skipped != nil && *body.Skipped
+		approves := body.Auto != nil && *body.Auto || body.Silent != nil && *body.Silent
+		if approves && (skip || skipped(a.ticks, id)) {
 			return nil, ErrState
 		}
 		k := bot + "/" + id
@@ -407,7 +426,7 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 					continue
 				}
 				ot.Auto = false
-				if !ot.Notified && ot.Role == "" {
+				if ot.idle() {
 					delete(next, otherKey)
 				} else {
 					next[otherKey] = ot
@@ -418,7 +437,35 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 				}
 			}
 		}
-		if !t.Auto && !t.Notified && t.Role == "" {
+		var restored []string
+		if body.Skipped != nil {
+			for _, b := range tickBots(next, id) {
+				if b == bot {
+					continue
+				}
+				otherKey := b + "/" + id
+				ot := next[otherKey]
+				ot.Skipped = false
+				if skip {
+					ot.Auto, ot.Silent = false, false
+				}
+				if ot.idle() {
+					delete(next, otherKey)
+				} else {
+					next[otherKey] = ot
+				}
+				if skip {
+					cleared = append(cleared, b)
+				} else {
+					restored = append(restored, b)
+				}
+			}
+			t.Skipped = skip
+			if skip {
+				t.Auto, t.Silent = false, false
+			}
+		}
+		if t.idle() {
 			delete(next, k)
 		} else {
 			next[k] = t
@@ -438,6 +485,9 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 			if cur := s.current; cur != nil && cur.view.BotID == bot && cur.upcoming == id && !cur.view.Ready {
 				s.leave(cur, "cancelled", nil)
 			}
+		}
+		for _, b := range restored {
+			s.changedUpcoming(b)
 		}
 		s.changedUpcoming(bot)
 	}
@@ -462,12 +512,14 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		}
 		items = append(items, struct {
 			appointment
-			Auto      bool   `json:"auto"`
-			Role      string `json:"role"`
-			Silent    bool   `json:"silent,omitempty"`
-			AutoBotID string `json:"auto_bot_id,omitempty"`
-			Failure   string `json:"failure,omitempty"`
-		}{v, t.Auto, t.roleID(), t.Silent, autoBot, a.failures[k]})
+			Auto      bool      `json:"auto"`
+			Role      string    `json:"role"`
+			Silent    bool      `json:"silent,omitempty"`
+			AutoBotID string    `json:"auto_bot_id,omitempty"`
+			Failure   string    `json:"failure,omitempty"`
+			Skipped   bool      `json:"skipped"`
+			JoinAt    time.Time `json:"join_at"`
+		}{v, t.Auto, t.roleID(), t.Silent, autoBot, a.failures[k], skipped(a.ticks, v.ID), v.Start.Add(-lead).Truncate(time.Second)})
 	}
 	out := map[string]any{"meetings": items, "valid_until": a.until}
 	if replacedBot != "" {

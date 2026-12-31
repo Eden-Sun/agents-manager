@@ -45,6 +45,8 @@ const dict: Dict = {
   'Bot 在 90 秒後仍忙碌，無法接通語音。': 'The bot was still working after 90 seconds. Audio could not connect.',
   '尚未核准或未到加入時間。': 'Not approved or not yet due.',
   '自動加入': 'Auto-join',
+  '不用參加': 'Not attending',
+  '已略過 {n}': '{n} skipped',
   '{time} 自動加入': 'Auto-join at {time}',
   '訪客連結還沒開，請先到會議裡打開': 'Enable the guest link in the meeting first.',
   '另有 {n} 場會議': '{n} more meetings',

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { pollGateOpen, usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { MOCK_MODE, rawTransport } from '../api'
-import { sameZonedDay, useUserTimeZone } from '../lib/userTime'
+import { fmtTime, sameZonedDay, useUserTimeZone } from '../lib/userTime'
 import type { MeetingRoleId } from './types'
 
 export interface UpcomingItem {
@@ -15,6 +15,8 @@ export interface UpcomingItem {
   auto_bot_id?: string
   failure?: string
   silent?: boolean
+  skipped?: boolean
+  join_at?: string
 }
 
 export interface UpcomingSchedule {
@@ -23,9 +25,16 @@ export interface UpcomingSchedule {
   replaced_bot_id?: string
 }
 
+export interface UpcomingChange {
+  auto?: boolean
+  role?: MeetingRoleId
+  silent?: boolean
+  skipped?: boolean
+}
+
 export interface UpcomingApi {
   get: (botId: string) => Promise<UpcomingSchedule>
-  update: (botId: string, itemId: string, body: { auto: boolean; role: MeetingRoleId; silent?: boolean }) => Promise<UpcomingSchedule | void>
+  update: (botId: string, itemId: string, body: UpcomingChange) => Promise<UpcomingSchedule | void>
 }
 
 function makeDemo(): UpcomingSchedule {
@@ -34,6 +43,7 @@ function makeDemo(): UpcomingSchedule {
     meetings: [
       { id: '0', title: 'Q4 Cross-Team Architecture & Release Readiness Review', start: at(-5), end: at(40), guest: true, auto: false, role: 'a' },
       { id: '1', title: 'Planning', start: at(20), end: at(65), guest: false, auto: false, role: 'a' },
+      { id: '3', title: 'Weekly Retro', start: at(25), end: at(55), guest: true, auto: false, role: 'a' },
       { id: '2', title: 'Design Sync', start: at(180), end: at(225), guest: true, auto: true, role: 'b' },
     ],
   }
@@ -42,6 +52,7 @@ function makeDemo(): UpcomingSchedule {
 let mockSchedule: UpcomingSchedule | null = null
 let mockTicks = new Map<string, { auto: boolean; role: MeetingRoleId; silent?: boolean }>()
 let mockOwners = new Map<string, string>()
+let mockSkipped = new Set<string>()
 
 function seedMockOwners(): void {
   mockOwners = new Map([['2', '*']])
@@ -58,7 +69,9 @@ function getMockSchedule(botId: string): UpcomingSchedule {
       const auto = tick ? tick.auto : owner === '*' || owner === botId
       const autoBotId =
         !auto && owner && owner !== '*' && owner !== botId && mockTicks.get(`${owner}/${m.id}`)?.auto ? owner : undefined
-      return { ...m, auto, role: tick?.role ?? m.role, auto_bot_id: autoBotId, failure: undefined, silent: tick?.silent }
+      const joinAt = new Date(Date.parse(m.start) - 5 * 60000).toISOString()
+      const skipped = mockSkipped.has(m.id)
+      return { ...m, auto, role: tick?.role ?? m.role, auto_bot_id: autoBotId, failure: undefined, silent: tick?.silent, skipped, join_at: joinAt }
     }),
   }
 }
@@ -70,6 +83,17 @@ const mockUpcomingApi: UpcomingApi = {
   async update(botId, itemId, body) {
     getMockSchedule(botId)
     let replacedBotId: string | undefined
+    if (body.skipped !== undefined) {
+      if (body.skipped) {
+        mockSkipped.add(itemId)
+        mockOwners.delete(itemId)
+        for (const [key, tick] of mockTicks) {
+          if (key.endsWith(`/${itemId}`)) mockTicks.set(key, { ...tick, auto: false, silent: false })
+        }
+      } else mockSkipped.delete(itemId)
+      return getMockSchedule(botId)
+    }
+    if (body.auto && mockSkipped.has(itemId)) throw new Error('meeting_state')
     if (body.auto) {
       const prev = mockOwners.get(itemId)
       if (prev && prev !== '*' && prev !== botId && mockTicks.get(`${prev}/${itemId}`)?.auto) {
@@ -81,7 +105,7 @@ const mockUpcomingApi: UpcomingApi = {
     } else if (mockOwners.get(itemId) === botId) {
       mockOwners.delete(itemId)
     }
-    mockTicks.set(`${botId}/${itemId}`, { auto: body.auto, role: body.role, ...(body.silent ? { silent: true } : {}) })
+    mockTicks.set(`${botId}/${itemId}`, { auto: body.auto ?? false, role: body.role ?? 'a', ...(body.silent ? { silent: true } : {}) })
     const schedule = getMockSchedule(botId)
     return replacedBotId ? { ...schedule, replaced_bot_id: replacedBotId } : schedule
   },
@@ -106,6 +130,11 @@ export function resetMockUpcomingForTest(): void {
   mockSchedule = null
   mockTicks = new Map()
   mockOwners = new Map()
+  mockSkipped = new Set()
+}
+
+export function joinTime(item: Pick<UpcomingItem, 'join_at'>): string {
+  return item.join_at ? fmtTime(new Date(item.join_at), { hour: '2-digit', minute: '2-digit', hour12: false }) : ''
 }
 
 export function isMeetingForToday(item: Pick<UpcomingItem, 'start' | 'end'>, now: number, zone: string): boolean {
@@ -158,12 +187,12 @@ export function useUpcomingMeetings(botId: string) {
     }
   }, [botId])
 
-  const update = async (item: UpcomingItem, nextAuto: boolean, nextRole: MeetingRoleId, silent = false): Promise<{ ok: boolean; replacedBotId?: string }> => {
+  const save = async (item: UpcomingItem, body: UpcomingChange): Promise<{ ok: boolean; replacedBotId?: string }> => {
     setSaving(item.id)
     setError(false)
     setReplacedBotId(undefined)
     try {
-      const res = await activeUpcomingApi.update(botId, item.id, { auto: nextAuto, role: nextRole, ...(silent ? { silent: true } : {}) })
+      const res = await activeUpcomingApi.update(botId, item.id, body)
       let replaced: string | undefined
       if (res && Array.isArray(res.meetings)) {
         setSchedule(res)
@@ -171,24 +200,31 @@ export function useUpcomingMeetings(botId: string) {
       } else {
         setSchedule((prev) =>
           prev.meetings
-            ? { ...prev, meetings: prev.meetings.map((m) => (m.id === item.id ? { ...m, auto: nextAuto, role: nextRole, failure: undefined } : m)) }
+            ? { ...prev, meetings: prev.meetings.map((m) => (m.id === item.id
+              ? { ...m, auto: body.skipped ? false : body.auto ?? m.auto, role: body.role ?? m.role, skipped: body.skipped ?? m.skipped, failure: undefined }
+              : m)) }
             : prev,
         )
-        replaced = res?.replaced_bot_id ?? (nextAuto ? item.auto_bot_id : undefined)
+        replaced = res?.replaced_bot_id ?? (body.auto ? item.auto_bot_id : undefined)
       }
       if (replaced) setReplacedBotId(replaced)
       window.dispatchEvent(new CustomEvent('meeting-upcoming', { detail: botId }))
       return { ok: true, replacedBotId: replaced }
     } catch {
       setError(true)
+      void refreshRef.current()
       return { ok: false }
     } finally {
       setSaving('')
     }
   }
 
+  const update = (item: UpcomingItem, nextAuto: boolean, nextRole: MeetingRoleId, silent = false) =>
+    save(item, { auto: nextAuto, role: nextRole, ...(silent ? { silent: true } : {}) })
+  const skip = (item: UpcomingItem, skipped: boolean) => save(item, { skipped })
+
   const expired = Boolean(schedule?.valid_until && Date.parse(schedule.valid_until) <= now)
   const items = expired || !Array.isArray(schedule?.meetings) ? null : schedule.meetings.filter((m) => isMeetingForToday(m, now, zone))
 
-  return { items, loaded, now, saving, error, update, replacedBotId }
+  return { items, loaded, now, saving, error, update, skip, replacedBotId }
 }
