@@ -76,6 +76,7 @@ type session struct {
 	unsaved  bool
 	gone     bool
 	intros   []span
+	cues     []span
 	repeats  []span
 	speakers *SpeakerTimeline
 
@@ -119,6 +120,7 @@ func (r *Recorder) Ended(callID string, at time.Time) {
 	s.mu.Lock()
 	end := stamp(at)
 	s.rec.EndedAt, s.until, s.unsaved = &end, at, true
+	s.markCuesLocked()
 	if s.speakers != nil {
 		s.speakers.CloseAll(at)
 		s.rec.markSpeakers(s.speakers)
@@ -154,6 +156,19 @@ func (r *Recorder) Repeated(callID string, from, to time.Time) {
 	s.unsaved = s.rec.markRepeats(s.repeats) || s.unsaved
 }
 
+func (r *Recorder) Cued(callID string, from, to time.Time, userAt func() time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cues = append(s.cues, span{from: from, to: to, userAt: userAt})
+	s.markCuesLocked()
+}
+
 func (r *Recorder) Lined(callID, text string, at time.Time) {
 	r.mu.Lock()
 	s := r.calls[callID]
@@ -163,7 +178,7 @@ func (r *Recorder) Lined(callID, text string, at time.Time) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.unsaved = s.rec.add([]Line{{ID: s.id + "#line", At: stamp(at), Who: WhoAGM, Text: text}}, time.Time{}, 0) || s.unsaved
+	s.unsaved = s.rec.add([]Line{{ID: s.id + openingID, At: stamp(at), Who: WhoAGM, Text: text}}, time.Time{}, 0) || s.unsaved
 }
 
 func (r *Recorder) Delivered(callID string, key uint64, text string, at time.Time, state, reason string) {
@@ -309,10 +324,12 @@ func (s *session) follow(ctx context.Context) {
 			}
 			if idle >= idleReads || !s.r.Now().Before(giveUp) {
 				s.r.release(s)
+				s.markCues()
 				s.settle(ctx)
 				return
 			}
 		}
+		s.markCues()
 		if !s.save(ctx) {
 			return
 		}
@@ -341,6 +358,16 @@ func (r *Recorder) release(s *session) {
 			delete(held, s.rec.CallID)
 		}
 	}
+}
+
+func (s *session) markCues() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.markCuesLocked()
+}
+
+func (s *session) markCuesLocked() {
+	s.unsaved = s.rec.markCues(s.cues, s.r.Now(), !s.until.IsZero()) || s.unsaved
 }
 
 func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {

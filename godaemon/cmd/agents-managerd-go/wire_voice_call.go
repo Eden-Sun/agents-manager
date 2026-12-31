@@ -40,6 +40,7 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Pool {
 	talk := c.callTalk()
 	svc.Talk = talk
 	svc.Greeting = func() [][]byte { return c.meetings.greeting() }
+	svc.Hint = func() [][]byte { return c.meetings.hint() }
 	c.calls = svc
 	c.meetings = c.newMeetings(dataDir, macs, mac)
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {

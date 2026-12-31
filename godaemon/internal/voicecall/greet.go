@@ -2,7 +2,6 @@ package voicecall
 
 import (
 	"context"
-	"encoding/binary"
 	"log/slog"
 	"slices"
 	"time"
@@ -25,6 +24,14 @@ const (
 
 type Liner interface {
 	Lined(callID, text string, at time.Time)
+}
+
+type Cuer interface {
+	Cued(callID string, from, to time.Time, userAt func() time.Time)
+}
+
+type micProver interface {
+	WriteMicProven(frame []byte) (bool, error)
 }
 
 type openingLine struct {
@@ -50,6 +57,7 @@ type greetTiming struct {
 	listenedAt time.Time
 	botHeard   bool
 	botLogged  bool
+	first      time.Time
 	logDue     bool
 	logTimer   *time.Timer
 }
@@ -62,6 +70,7 @@ func (c *Call) syncGreetingLocked() {
 
 func (c *Call) stopLineLocked() {
 	c.line.over = true
+	c.gate.cancel()
 	c.syncGreetingLocked()
 }
 
@@ -70,9 +79,14 @@ func (c *Call) prepareGreeting() {
 		return
 	}
 	frames := c.s.Greeting()
+	var hint [][]byte
+	if c.s.Hint != nil {
+		hint = c.s.Hint()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.line.frames = frames
+	c.gate.load(hint)
 	c.changeLocked(func(v *View) { v.GreetingMS = (time.Duration(len(frames)) * frameTime).Milliseconds() })
 	c.syncGreetingLocked()
 }
@@ -89,6 +103,7 @@ func (c *Call) greet(ctx context.Context) {
 	wait := can && !start && time.Since(c.timing.listenedAt) < c.s.Timing.Line
 	if start {
 		c.line.started = true
+		c.gate.start(time.Now())
 	} else if !wait {
 		c.stopLineLocked()
 	}
@@ -150,9 +165,71 @@ func (c *Call) playLine(ctx context.Context, link *Link) {
 	}
 }
 
+func (c *Call) writeMic(dev Device, frame []byte) error {
+	c.mu.Lock()
+	mixed, cued := c.gate.mix(frame, time.Now())
+	c.mu.Unlock()
+	if !cued {
+		return dev.WriteMic(mixed)
+	}
+	proven := false
+	var err error
+	if p, ok := dev.(micProver); ok {
+		proven, err = p.WriteMicProven(mixed)
+	} else {
+		err = dev.WriteMic(mixed)
+	}
+	if err != nil {
+		return err
+	}
+	c.cueWritten(proven)
+	return nil
+}
+
+func (c *Call) cueWritten(proven bool) {
+	c.mu.Lock()
+	now := time.Now()
+	if proven && c.gate.proven == 0 {
+		c.timing.first = now
+	}
+	complete := c.gate.wrote(proven)
+	from := c.timing.first
+	if complete && !c.gate.spokenBefore(from) {
+		c.drop.arm(now)
+	}
+	c.mu.Unlock()
+	if t, ok := c.s.Talk.(Cuer); ok && complete {
+		t.Cued(c.ID, from, now.Add(frameTime), c.userNearCue)
+	}
+}
+
+func (c *Call) userNearCue() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gate.spokenBefore(c.timing.first) {
+		return c.gate.before
+	}
+	return c.gate.after
+}
+
+func (c *Call) userVoiceLocked(frame []byte, now time.Time) {
+	c.gate.heard(frame, now)
+	if framePeak(frame) >= userMaybePeak {
+		c.drop.user(now)
+	}
+}
+
 func (c *Call) botSound(frame []byte) {
 	audible := framePeak(frame) >= botSoundPeak
 	c.mu.Lock()
+	if c.drop.take(audible, time.Now()) {
+		if !c.linePlayingLocked() {
+			clear(frame)
+			c.speaker.push(frame)
+		}
+		c.mu.Unlock()
+		return
+	}
 	if !audible {
 		if !c.linePlayingLocked() {
 			c.speaker.push(frame)
@@ -193,16 +270,13 @@ func (c *Call) logConnect() {
 		c.timing.logTimer.Stop()
 		c.timing.logTimer = nil
 	}
+	var hint []any
+	if n := len(c.gate.frames); n > 0 {
+		ms, why := c.drop.report(time.Now())
+		hint = []any{"hint_frames", n, "hint_proven", c.gate.proven, "reply_dropped_ms", ms, "reply_drop_end", why}
+	}
 	c.mu.Unlock()
 	if result != "" {
-		slog.Info("voice call connect", slices.Concat([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs())...)
+		slog.Info("voice call connect", slices.Concat([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs(), hint)...)
 	}
-}
-
-func framePeak(frame []byte) (peak int) {
-	for i := 0; i+1 < len(frame); i += 2 {
-		v := int(int16(binary.LittleEndian.Uint16(frame[i:])))
-		peak = max(peak, v, -v)
-	}
-	return peak
 }

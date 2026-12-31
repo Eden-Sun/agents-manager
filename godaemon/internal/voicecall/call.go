@@ -103,6 +103,8 @@ type Call struct {
 	repeatUntil time.Time
 	repeatFrom  time.Time
 	line        openingLine
+	gate        greetGate
+	drop        replyDrop
 	hungUp      atomic.Bool
 	played      bool
 	timing      greetTiming
@@ -180,6 +182,7 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 		return false
 	}
 	if !c.phoneMuted && !c.redialling && !c.deaf {
+		c.userVoiceLocked(frame, now)
 		c.mic.push(frame)
 	}
 	return true
@@ -201,6 +204,7 @@ func (c *Call) Mute(ctx context.Context, l *Link, on bool) {
 	release := !on && c.screenMuted
 	if on {
 		c.mic.clear()
+		c.gate.cancel()
 	}
 	c.changeLocked(func(v *View) {})
 	c.mu.Unlock()
@@ -477,7 +481,7 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 		if !ok {
 			frame = silence
 		}
-		if err := dev.WriteMic(frame); err != nil {
+		if err := c.writeMic(dev, frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
 		}
@@ -718,6 +722,9 @@ func (c *Call) show(call screenCall) {
 		c.screenMuted = call.muted
 		if call.state == StateSpeaking {
 			c.trace.mark(stepSpeaking)
+		}
+		if call.muted || call.state == StateSpeaking {
+			c.gate.cancel()
 		}
 	} else {
 		call.state = StateUnknown

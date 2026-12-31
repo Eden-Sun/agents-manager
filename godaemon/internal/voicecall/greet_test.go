@@ -136,6 +136,12 @@ func (l *logBuffer) Write(p []byte) (int, error) {
 	return l.b.Write(p)
 }
 
+func (l *logBuffer) text() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 func (l *logBuffer) line(call string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -268,7 +274,8 @@ func TestNoLineWithoutSoundInAMeetingOrOutsideListening(t *testing.T) {
 	}
 	t.Run("meeting", func(t *testing.T) {
 		b := newBots()
-		s, _, talk := opening(b, 6)
+		s, a, talk := opening(b, 6)
+		s.Hint = hintFrames(4)
 		slot, ok := s.ReserveMeeting()
 		if !ok {
 			t.Fatal("no slot")
@@ -283,8 +290,8 @@ func TestNoLineWithoutSoundInAMeetingOrOutsideListening(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 		c.End(EndHangup, "")
 		<-c.done
-		if len(phone.played()) != 0 || len(talk.got()) != 0 {
-			t.Fatal(phone.played())
+		if len(phone.played()) != 0 || len(talk.got()) != 0 || hints(a.dev) != 0 || c.drop.why != "" {
+			t.Fatal(phone.played(), hints(a.dev), c.drop.why)
 		}
 	})
 }

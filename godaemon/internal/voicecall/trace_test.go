@@ -86,7 +86,7 @@ func TestPlayedIsLoggedOnceFromTheCallsOwnLink(t *testing.T) {
 	c.Played(link, 600_001)
 	c.Played(link, 3100)
 	c.Played(link, 3200)
-	got := logged.b.String()
+	got := logged.text()
 	if strings.Count(got, "voice call played") != 1 || !strings.Contains(got, "call=c-played played_ms=3100 after_tap_to_sound_ms=200") {
 		t.Fatal(got)
 	}
@@ -99,7 +99,7 @@ func TestPlayedWithoutThePhonesFiguresHasNoDifference(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(old) })
 	link := &Link{}
 	(&Call{ID: "c-bare", link: link}).Played(link, 0)
-	if got := logged.b.String(); !strings.Contains(got, "played_ms=0") || strings.Contains(got, "after_tap") {
+	if got := logged.text(); !strings.Contains(got, "played_ms=0") || strings.Contains(got, "after_tap") {
 		t.Fatal(got)
 	}
 }

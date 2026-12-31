@@ -8,7 +8,7 @@ import (
 
 func TestTheMakersOfOneFolderDoNotPruneEachOther(t *testing.T) {
 	dir := t.TempDir()
-	makers := []*Maker{{Dir: dir}, {Dir: dir, Prefix: "cue-"}, {Dir: dir, Prefix: "again-"}}
+	makers := []*Maker{{Dir: dir}, {Dir: dir, Prefix: "cue-"}, {Dir: dir, Prefix: "line-"}, {Dir: dir, Prefix: "again-"}}
 	var paths []string
 	for _, m := range makers {
 		p := m.path("fake")
