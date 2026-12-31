@@ -261,35 +261,31 @@
 }
 
 .vc-minimize-row {
-  flex: none;
-  display: flex;
-  justify-content: center;
+  display: contents;
 }
 
 .vc-minimize-btn {
-  position: relative;
-  flex: none;
-  height: 36px;
-  padding: 0 16px;
-  gap: 5px;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--bg-sunken);
   color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
 
-.vc-minimize-btn::after {
-  content: '';
-  position: absolute;
-  inset: -4px -8px;
-  border-radius: 999px;
+.vc-minimize-btn > span {
+  display: none;
 }
 
 .vc-minimize-btn:hover {
@@ -299,6 +295,10 @@
 .vc-minimize-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.vc-sheet:has(.vc-minimize-btn) > .vc-head {
+  padding-inline: 48px;
 }
 
 .vc-hero {
@@ -634,6 +634,44 @@
     border-radius: 0;
     border: 0;
     padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (width <= 640px) {
+  .vc-minimize-row {
+    flex: none;
+    display: flex;
+    justify-content: center;
+  }
+
+  .vc-minimize-btn {
+    position: relative;
+    top: auto;
+    right: auto;
+    width: auto;
+    min-width: 0;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 16px;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .vc-minimize-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px -8px;
+    border-radius: 999px;
+  }
+
+  .vc-minimize-btn > span {
+    display: inline;
+  }
+
+  .vc-sheet:has(.vc-minimize-btn) > .vc-head {
+    padding-inline: 0;
   }
 }
 

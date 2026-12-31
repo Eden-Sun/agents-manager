@@ -1018,6 +1018,34 @@ test('大頁面對話框吃滿 talk zone（CSS）：call-lines 在通話頁不�
   assert.match(warnRule, /justify-content:\s*flex-start/, '30 分鐘通知文字在圖示旁，不靠右')
 })
 
+test('縮小鈕：手機（≤640px）置中膠囊在底部，桌機與寬螢幕維持右上角圓鈕（CSS）', () => {
+  const css = readFileSync(new URL('./voiceCall.css', import.meta.url), 'utf8')
+  const ruleAt = (selector: string, from = 0) => {
+    const i = css.indexOf(selector, from)
+    assert.ok(i >= 0, `${selector} 規則在`)
+    return css.slice(i, css.indexOf('}', i))
+  }
+  const rowRule = ruleAt('.vc-minimize-row {')
+  assert.match(rowRule, /display:\s*contents/, '桌機縮小列不佔排版高度')
+  const btnRule = ruleAt('.vc-minimize-btn {')
+  assert.match(btnRule, /position:\s*absolute/, '桌機縮小鈕絕對定位在右上角')
+  assert.match(btnRule, /top:\s*10px/)
+  assert.match(btnRule, /right:\s*10px/)
+  assert.match(btnRule, /width:\s*44px/)
+  assert.match(btnRule, /height:\s*44px/)
+  assert.match(css, /\.vc-minimize-btn > span \{\s*display:\s*none/, '桌機只顯示圖示')
+  assert.match(css, /\.vc-sheet:has\(\.vc-minimize-btn\) > \.vc-head \{\s*padding-inline:\s*48px/, '桌機標題列為右上角鈕留空')
+  const phoneIdx = css.indexOf('@media (width <= 640px) {\n  .vc-minimize-row {')
+  assert.ok(phoneIdx >= 0, '手機斷點內有縮小列規則')
+  const phone = css.slice(phoneIdx, css.indexOf('\n}\n', phoneIdx))
+  assert.match(phone, /\.vc-minimize-row \{\s*flex:\s*none;\s*display:\s*flex;\s*justify-content:\s*center/, '手機縮小列置中')
+  assert.match(phone, /\.vc-minimize-btn \{[^}]*position:\s*relative/, '手機縮小鈕回到流程內')
+  assert.match(phone, /\.vc-minimize-btn \{[^}]*height:\s*36px/, '手機膠囊高 36px')
+  assert.match(phone, /\.vc-minimize-btn::after \{/, '手機膠囊擴大觸控範圍')
+  assert.match(phone, /\.vc-minimize-btn > span \{\s*display:\s*inline/, '手機顯示「縮小」文字')
+  assert.match(phone, /\.vc-sheet:has\(\.vc-minimize-btn\) > \.vc-head \{\s*padding-inline:\s*0/, '手機標題列不留右上角空間')
+})
+
 test('slide hang-up closes at once and the release click cannot press a button underneath, while the next press can', async () => {
   let clicks = 0
   useStore.setState({
