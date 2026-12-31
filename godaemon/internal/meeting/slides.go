@@ -460,7 +460,8 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 		s.slideLog(r, "finish", slideErrResult(err), nil, false, false)
 		return 0, err
 	}
-	sharing, serr := s.slidesSharing(ctx, r.view.ID)
+	sharing, phase, _, serr := s.slideStateInfo(ctx, r.view.ID)
+	sharing = sharing || phase == "starting" || phase == "sharing" || phase == "unknown"
 	if serr != nil {
 		r.slides.restore(prevShown, prevCurrent)
 		serr = slidesJoinerErr(serr)
@@ -589,11 +590,6 @@ func (s *Service) slideStateInfo(ctx context.Context, meetingID string) (bool, s
 	phase, _ := m["phase"].(string)
 	ended, _ := m["ended"].(string)
 	return sharing, phase, ended, nil
-}
-
-func (s *Service) slidesSharing(ctx context.Context, meetingID string) (bool, error) {
-	sharing, _, _, err := s.slideStateInfo(ctx, meetingID)
-	return sharing, err
 }
 
 func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingID string, deck ...int) (any, error) {
