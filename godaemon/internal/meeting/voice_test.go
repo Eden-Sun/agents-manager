@@ -43,7 +43,7 @@ func (s *scene) sound(mark byte, d time.Duration) {
 }
 
 func (s *scene) quiet(d time.Duration) { s.sound(0, d) }
-func (s *scene) user(text string)      { s.v.user(text, s.now) }
+func (s *scene) user(text string)      { s.v.user(text, "", nil, s.now) }
 func (s *scene) claude(text string) {
 	s.v.claude(Caption{Who: "claude", Text: text}, s.now)
 	s.take()

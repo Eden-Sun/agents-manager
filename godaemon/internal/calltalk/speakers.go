@@ -1,6 +1,9 @@
 package calltalk
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const (
 	speakerWindow   = 30 * time.Second
@@ -71,6 +74,16 @@ func (t *SpeakerTimeline) CloseAll(at time.Time) {
 func (t *SpeakerTimeline) Reset(at time.Time) { t.CloseAll(at) }
 
 func (t *SpeakerTimeline) Len() int { return len(t.spans) }
+
+func (t *SpeakerTimeline) Names() []string {
+	var names []string
+	for _, s := range t.spans {
+		if !slices.Contains(names, s.Name) {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}
 
 func SpeakerWindow(at, prevAt time.Time) (from, to time.Time) {
 	to = at

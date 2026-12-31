@@ -154,6 +154,12 @@ type voice struct {
 	followUntil  time.Time
 	followCap    time.Time
 	admitted     time.Time
+	spent        time.Time
+	spentCap     time.Time
+	talked       bool
+	stale        bool
+	caller       string
+	asker        string
 	gen          int
 	filled       bool
 	passUntil    time.Time
@@ -244,6 +250,8 @@ func (v *voice) unqueue(p piece) {
 
 func (v *voice) clearFollowUp() {
 	v.followUntil, v.followCap, v.admitted = time.Time{}, time.Time{}, time.Time{}
+	v.spent, v.spentCap, v.caller, v.asker = time.Time{}, time.Time{}, "", ""
+	v.talked, v.stale = false, false
 	v.gen++
 }
 
@@ -335,6 +343,7 @@ func (v *voice) begin(now time.Time) {
 		}
 		return
 	}
+	v.stale = v.talked
 	rest := v.state == playing && v.turn == v.turnAt && pause < restLongest && !(v.why == whyRepeat && pause >= restPause)
 	v.passing = false
 	v.flush()
@@ -380,7 +389,7 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 		if now.Sub(v.lastLoud) >= pause {
 			v.begin(now)
 		}
-		v.lastLoud = now
+		v.lastLoud, v.talked = now, false
 		v.loud++
 		if v.current == nil {
 			v.current = &take{onset: now, gen: v.gen}
@@ -623,7 +632,7 @@ func (v *voice) note(now time.Time) {
 	}
 }
 
-func (v *voice) user(text string, now time.Time) {
+func (v *voice) user(text, who string, known []string, now time.Time) {
 	if v.state == playing && v.why == whyCalled && now.Sub(v.onset) < lateCaption {
 		return
 	}
@@ -637,17 +646,7 @@ func (v *voice) user(text string, now time.Time) {
 	called := v.name.in(text)
 	v.named = v.mode != SpeakOff && (v.named || called)
 	if v.mode == SpeakCalled {
-		switch {
-		case called:
-			v.followCap, v.admitted = time.Time{}, time.Time{}
-		case v.presentation == "" && v.followOpen(now) && !isBareAck(text):
-			if v.followCap.IsZero() {
-				v.followCap = now.Add(followUpCap)
-			}
-			if now.Before(v.followCap) {
-				v.admitted, v.followUntil = now.Add(followUpWindow), time.Time{}
-			}
-		}
+		v.follow(text, who, known, called, now)
 	}
 	if v.state != holding {
 		return
@@ -665,6 +664,11 @@ func (v *voice) user(text string, now time.Time) {
 		return
 	}
 	if now.Before(v.admitted) {
+		if v.stale {
+			v.state, v.turnAt = dropping, v.turn
+			v.truncate()
+			return
+		}
 		v.play(whyFollowUpWindow)
 		return
 	}
