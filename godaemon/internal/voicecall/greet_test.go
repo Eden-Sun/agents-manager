@@ -221,6 +221,32 @@ func (s *slowTalk) Lined(string, string, time.Time) { time.Sleep(time.Second); s
 
 func (s *slowTalk) Ended(string, time.Time) { s.took <- "end" }
 
+func TestListeningFirstSeenByAPollAfterTheLimitPlaysNoLine(t *testing.T) {
+	out := logged(t)
+	b := newBots()
+	b.onEnter = func(b *fakeBots) { b.line = "✔ Call · thinking" }
+	s, _, talk := opening(b, 6)
+	s.NewID = func() string { return t.Name() }
+	s.Timing.Poll, s.Timing.Line = 600*time.Millisecond, 300*time.Millisecond
+	c, _, phone := ringing(t, s)
+	eventually(t, "not connected", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return !c.timing.listenedAt.IsZero()
+	})
+	b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+	eventually(t, "not skipped", func() bool { return greeting(c) != GreetPending })
+	time.Sleep(100 * time.Millisecond)
+	if greeting(c) != GreetSkipped || len(phone.played()) != 0 || len(talk.got()) != 0 {
+		t.Fatal(greeting(c), phone.played(), talk.got())
+	}
+	c.End(EndHangup, "")
+	<-c.done
+	if n := strings.Count(out.text(), "voice call connect"); n != 1 {
+		t.Fatal("connect lines", n, out.text())
+	}
+}
+
 func TestEveryUserFrameReachesTheBotInOrderWhileTheLinePlaysAndTheRecorderIsSlow(t *testing.T) {
 	b := newBots()
 	s, a, _ := opening(b, 40)
@@ -310,7 +336,10 @@ func TestNoLineWithoutSoundInAMeetingOrOutsideListening(t *testing.T) {
 	for name, setup := range map[string]func(b *fakeBots, s *Service){
 		"no file":      func(_ *fakeBots, s *Service) { s.Greeting = lineFrames(0) },
 		"switched off": func(_ *fakeBots, s *Service) { s.Greeting = func() [][]byte { return nil } },
-		"thinking":     func(b *fakeBots, _ *Service) { b.onEnter = func(b *fakeBots) { b.line = "✔ Call · thinking" } },
+		"thinking": func(b *fakeBots, s *Service) {
+			s.Timing.Line = 50 * time.Millisecond
+			b.onEnter = func(b *fakeBots) { b.line = "✔ Call · thinking" }
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBots()

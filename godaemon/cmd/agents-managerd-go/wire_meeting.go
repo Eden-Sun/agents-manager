@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -45,14 +46,18 @@ type meetings struct {
 	closed bool
 }
 
+var oldCueSound = regexp.MustCompile(`^cue-[0-9a-f]{16}\.pcm$`)
+
 func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *meetings {
 	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
 	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
 	m.line = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "line-", Min: voicecall.SampleRate / 2, Tight: true}
 	m.again = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "again-", Min: voicecall.SampleRate / 2}
-	old, _ := filepath.Glob(filepath.Join(m.dir, "cue-*"))
-	for _, f := range old {
-		_ = os.Remove(f)
+	found, _ := os.ReadDir(m.dir)
+	for _, f := range found {
+		if f.Type().IsRegular() && oldCueSound.MatchString(f.Name()) {
+			_ = os.Remove(filepath.Join(m.dir, f.Name()))
+		}
 	}
 	return m
 }

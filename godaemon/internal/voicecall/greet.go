@@ -84,9 +84,9 @@ func (c *Call) greet(ctx context.Context) {
 		return
 	}
 	link := c.link
-	can := len(c.line.frames) > 0 && !c.line.over && link != nil && !c.held && c.awayAt.IsZero() && !c.timing.botHeard
+	can := len(c.line.frames) > 0 && !c.line.over && link != nil && !c.held && c.awayAt.IsZero() && !c.timing.botHeard && time.Since(c.timing.listenedAt) < c.s.Timing.Line
 	start := can && c.view.State == StateListening
-	wait := can && !start && time.Since(c.timing.listenedAt) < c.s.Timing.Line
+	wait := can && !start
 	if start {
 		c.line.started = true
 	} else if !wait {
