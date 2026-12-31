@@ -234,7 +234,7 @@
   overflow: hidden;
 }
 
-.vc-sheet > :is(.vc-head, .vc-controls) {
+.vc-sheet > :is(.vc-head, .vc-minimize-row, .vc-controls) {
   flex: none;
 }
 
@@ -260,24 +260,36 @@
   background: var(--bg-panel);
 }
 
+.vc-minimize-row {
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+
 .vc-minimize-btn {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
+  position: relative;
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  gap: 5px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--bg-sunken);
   color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+}
+
+.vc-minimize-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px -8px;
+  border-radius: 999px;
 }
 
 .vc-minimize-btn:hover {
@@ -360,10 +372,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-}
-
-.vc-sheet:has(.vc-minimize-btn) > .vc-head {
-  padding-inline: 48px;
 }
 
 .vc-head .vc-status-line {
@@ -626,11 +634,6 @@
     border-radius: 0;
     border: 0;
     padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
-  }
-
-  .vc-minimize-btn {
-    top: max(12px, env(safe-area-inset-top));
-    right: 12px;
   }
 }
 

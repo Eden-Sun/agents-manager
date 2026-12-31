@@ -196,7 +196,7 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   assert.match(notice?.text ?? '', /Call · connecting/)
 })
 
-test('通話按鈕順序：大頁面底部掛斷／靜音兩顆、縮小在右上角、單一狀態顯示，縮小列掛斷在靜音左邊', async () => {
+test('通話按鈕順序：大頁面底部掛斷／靜音兩顆、縮小置中在兩顆上方、單一狀態顯示，縮小列掛斷在靜音左邊', async () => {
   useStore.setState({
     bots: [bot('b1', 'voice-bot', READY_PHONE)],
     selectedBotId: 'b1',
@@ -242,7 +242,7 @@ test('通話按鈕順序：大頁面底部掛斷／靜音兩顆、縮小在右�
     assert.equal(barMute.title, muted ? '取消靜音' : '靜音')
     const sheet = root.querySelector('.vc-sheet')!
     const sheetRows = [...sheet.children].map((el) => el.className.split(' ')[0])
-    assert.deepEqual(sheetRows, ['vc-minimize-btn', 'vc-talk-zone', 'vc-notices', 'vc-controls'], '右上縮小、置中主區、通知、底部兩鈕')
+    assert.deepEqual(sheetRows, ['vc-talk-zone', 'vc-notices', 'vc-minimize-row', 'vc-controls'], '主區、通知、置中縮小、底部兩鈕')
     assert.equal(root.querySelector('.vc-orb-small'), null, '不再重複顯示第二個小 orb')
     assert.equal(root.querySelectorAll('.vc-sheet .vc-orb').length, 1, '全頁只保留一個大狀態圓')
     const hero = root.querySelector('.vc-hero')!
@@ -253,12 +253,19 @@ test('通話按鈕順序：大頁面底部掛斷／靜音兩顆、縮小在右�
     assert.equal(controls.children.length, 2, '大頁面底部只留滑動掛斷與靜音兩顆')
     assert.equal(controls.children[0]?.className.includes('hangup'), true)
     assert.equal(controls.children[1]?.className.includes('mute'), true)
-    const minBtn = root.querySelector<HTMLButtonElement>('.vc-minimize-btn')!
-    assert.ok(minBtn, '右上角有縮小按鈕')
+    const minRow = sheet.querySelector<HTMLElement>('.vc-minimize-row')!
+    assert.ok(minRow, '縮小列存在')
+    assert.equal(minRow.children.length, 1, '縮小列只放一顆按鈕')
+    assert.equal(minRow.nextElementSibling?.className.split(' ')[0], 'vc-controls', '縮小列緊接在底部兩鈕上方')
+    const minBtn = minRow.querySelector<HTMLButtonElement>('.vc-minimize-btn')!
+    assert.ok(minBtn, '縮小列內有縮小按鈕')
     assert.equal(minBtn.getAttribute('aria-label'), '縮小')
+    assert.equal(minBtn.textContent.trim(), '縮小', '縮小按鈕顯示「縮小」文字')
+    assert.equal(controls.querySelectorAll('.vc-minimize-btn').length, 0, '縮小鈕不在底部兩鈕內')
+    assert.equal(controls.querySelectorAll('button').length, 2, '底部只有掛斷與靜音兩顆')
     await click(minBtn)
     await settle()
-    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '右上縮小收起大頁面')
+    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '縮小收起大頁面')
     assert.ok(root.querySelector('.vc-bar'), '收起後通話列還在')
   }
 })
