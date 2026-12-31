@@ -270,3 +270,44 @@ func TestSlidesUnknownScreenSurvivesALostShare(t *testing.T) {
 		}
 	}
 }
+
+func TestSlidesEdgeTurnAnswersLikeAnyOtherTurn(t *testing.T) {
+	for _, c := range []struct {
+		name, reason string
+		break_       func(*fake)
+	}{
+		{"sharing", "", func(*fake) {}},
+		{"starting", "", func(f *fake) { f.slideSharing, f.slidePhase = false, "starting" }},
+		{"unknown", "", func(f *fake) { f.slidePhase = "unknown" }},
+		{"stopped", "not_sharing", func(f *fake) { f.slideSharing, f.slidePhase = false, "idle" }},
+		{"lost", "not_sharing", func(f *fake) { f.slideSharing, f.slidePhase = false, "lost" }},
+		{"state unreadable", "unconfirmed", func(f *fake) { f.slideStateErr = errors.New("SECRET") }},
+	} {
+		for cmd, page := range map[string]int{"previous": 1, "next": 3} {
+			t.Run(c.name+" "+cmd, func(t *testing.T) {
+				s, f, r := sharedDeck(t)
+				r.slides.current = page
+				out := captureSlideLogs(t)
+				c.break_(f)
+				got, err := s.Slides(t.Context(), cmd, "", "")
+				result := "edge"
+				if c.reason == "" {
+					if err != nil || got != true {
+						t.Fatalf("answer: %v %v", got, err)
+					}
+				} else {
+					result = c.reason
+					if m, _ := got.(map[string]any); err != nil || m["ok"] != false || m["reason"] != c.reason {
+						t.Fatalf("answer: %v %v", got, err)
+					}
+				}
+				if now := r.slides.currentNow(); now != page || !slices.Equal(f.slideCmds, []string{"state"}) {
+					t.Fatalf("page %d joiner calls %v", now, f.slideCmds)
+				}
+				if log := out.String(); !strings.Contains(log, "action="+cmd+" result="+result) || strings.Contains(log, "SECRET") {
+					t.Fatal(log)
+				}
+			})
+		}
+	}
+}
