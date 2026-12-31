@@ -52,6 +52,7 @@ function Card({ botId }: { botId: string }) {
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(wrap)
+    observer.observe(slot)
     return () => observer.disconnect()
   }, [popOpen, slot, items?.length])
   const floatRef = useMemo(() => ({ current: slot ?? null }), [slot])
