@@ -40,6 +40,15 @@ type State = struct {
 	Closings      uint64
 }
 
+type SlideMark = struct {
+	Page  int     `json:"page"`
+	Index int     `json:"index"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	W     float64 `json:"w"`
+	H     float64 `json:"h"`
+}
+
 type SpeakerEvent = struct {
 	Kind string
 	Name string
@@ -517,14 +526,18 @@ func (s *session) Slides(ctx context.Context, cmd string, label string) (any, er
 	return out, nil
 }
 
-func (s *session) ShowSlide(ctx context.Context, page int, jpeg []byte) (bool, error) {
+func (s *session) ShowSlide(ctx context.Context, page int, jpeg []byte, mark ...*SlideMark) (bool, error) {
 	s.mu.Lock()
 	reason := s.reason
 	s.mu.Unlock()
 	if reason != "" {
 		return false, ErrEnded
 	}
-	payload, err := json.Marshal(map[string]any{"n": page, "b64": base64.StdEncoding.EncodeToString(jpeg)})
+	body := map[string]any{"n": page, "b64": base64.StdEncoding.EncodeToString(jpeg)}
+	if len(mark) > 0 && mark[0] != nil {
+		body["mark"] = mark[0]
+	}
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return false, err
 	}

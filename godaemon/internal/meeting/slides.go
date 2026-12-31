@@ -35,6 +35,8 @@ type slidePages struct {
 	pendingBytes   int
 	shown          [][]byte
 	current        int
+	mark           *SlideMark
+	markGen        uint64
 	sharingSince   time.Time
 	framesSent     int64
 	turns          int
@@ -224,6 +226,7 @@ func (p *slidePages) clear() {
 	p.pendingBytes = 0
 	p.shown = nil
 	p.current = 0
+	p.dropMarkLocked()
 }
 
 func (p *slidePages) resetToFirst() {
@@ -488,6 +491,11 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 			return 0, ErrInvalid
 		}
 	}
+	stale := r.slides.markOn(prevCurrent) != nil
+	r.slides.dropMark()
+	if stale && !sharing {
+		_ = s.clearScriptMark(ctx, r.view.ID)
+	}
 	r.slides.markShown()
 	if sharing {
 		r.slides.setScreenUnknown(false)
@@ -572,7 +580,7 @@ func (s *Service) writeTurnFrame(ctx context.Context, r *session, budget time.Du
 
 func (s *Service) restoreSlide(ctx context.Context, r *session, page int, jpeg []byte) bool {
 	_, _ = s.cfg.Joiner.Slides(ctx, r.view.ID, "invalidate", "")
-	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, page, jpeg)
+	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, page, jpeg, r.slides.markOn(page))
 	if err != nil || !loaded {
 		return false
 	}
@@ -599,6 +607,9 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		defer unlock()
 	case "stop":
 		unlock := s.lockSlides(true)
+		defer unlock()
+	case "clear_mark":
+		unlock := s.lockSlides(false)
 		defer unlock()
 	}
 	r, err := s.slidesSession(cmd == "state")
@@ -657,6 +668,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		pages.mu.Lock()
 		pages.turns++
 		pages.screenUnknown = false
+		pages.dropMarkLocked()
 		pages.mu.Unlock()
 		s.slideLog(r, cmd, "ok", nil, false, false, "", turn.attrs(len(jpeg), true))
 		if turn.frames <= 0 {
@@ -685,6 +697,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			if result == "ok" && !already {
 				pages.attempts++
 				pages.currentAttempt = pages.attempts
+				pages.dropMarkLocked()
 			}
 		}
 		press := func() (any, error) {
@@ -722,6 +735,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			return map[string]any{"ok": false, "reason": "load_failed"}, nil
 		}
 		pages.setScreenUnknown(false)
+		pages.dropMark()
 		out, serr := press()
 		serr = slidesJoinerErr(serr)
 		result, candidates, already := slideShareResult(out, serr)
@@ -737,9 +751,24 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		}
 		if stopped, _ := out.(bool); stopped && serr == nil {
 			pages.setScreenUnknown(false)
+			pages.dropMark()
 		}
 		s.slideLog(r, "stop", result, nil, false, false)
 		return out, serr
+	case "clear_mark":
+		if err := s.clearScriptMark(ctx, r.view.ID); err == ErrChanged {
+			return nil, ErrChanged
+		} else if err != nil {
+			s.slideLog(r, cmd, err.Error(), nil, false, false, "", []any{"index", 0})
+			return map[string]any{"ok": false, "reason": err.Error()}, nil
+		}
+		index := 0
+		if mark := pages.markOn(pages.currentNow()); mark != nil {
+			index = mark.Index
+		}
+		pages.dropMark()
+		s.slideLog(r, cmd, "ok", nil, false, false, "", []any{"index", index})
+		return true, nil
 	case "no_share":
 		s.slideLog(r, "no_share", "ok", nil, false, false)
 		return true, nil
@@ -759,6 +788,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		count, current := pages.counts()
 		m["pages"] = count
 		m["page"] = current
+		m["mark"] = pages.markOn(current)
 		if pages.screenIsUnknown() {
 			m["screen_unknown"] = true
 		}
@@ -906,6 +936,7 @@ func (s *Service) closeSlideShare(r *session, reason string, conns int64, ctrl s
 	}
 	p.mu.Lock()
 	p.closed = p.closed || reason == "meeting_ended"
+	p.dropMarkLocked()
 	if reason != "detached" && reason != "replaced" {
 		p.screenUnknown = false
 	}

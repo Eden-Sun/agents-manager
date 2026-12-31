@@ -59,7 +59,7 @@ func (j *Joiner) Slides(ctx context.Context, meetingID, cmd string, label string
 	return s.Slides(ctx, cmd, label)
 }
 
-func (j *Joiner) ShowSlide(ctx context.Context, meetingID string, page int, jpeg []byte) (bool, error) {
+func (j *Joiner) ShowSlide(ctx context.Context, meetingID string, page int, jpeg []byte, mark ...*SlideMark) (bool, error) {
 	if !j.cfg.Slides {
 		return false, ErrEnded
 	}
@@ -72,7 +72,7 @@ func (j *Joiner) ShowSlide(ctx context.Context, meetingID string, page int, jpeg
 	if id != meetingID {
 		return false, failure(CodeMeetingChanged, "")
 	}
-	return s.ShowSlide(ctx, page, jpeg)
+	return s.ShowSlide(ctx, page, jpeg, mark...)
 }
 
 func (j *Joiner) Participants() <-chan State {
