@@ -252,8 +252,20 @@ go_static_parallel() {
     return 1
 }
 
+go_add_guards() {
+    local out
+    out="$(bash "$ROOT/scripts/check-go-ci-plan.sh" --add-guards)" || out=""
+    case "$out" in
+        "" | FALLBACK\ *)
+            echo "go: 守門清單 scripts/ci-go-guards.txt 用不了（${out:-沒有輸出}）：拒絕放行" >&2
+            return 1
+            ;;
+    esac
+    printf '%s\n' "$out"
+}
+
 check_go() {
-    local mode="${1:-strict}" files="${2:-}" t d
+    local mode="${1:-strict}" files="${2:-}" guards="${3:-}" guard_cmd="" t d
     local -a targets tools=(go gofmt staticcheck exhaustive)
     for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
         [ -d "$d" ] && PATH="$d:$PATH"
@@ -295,7 +307,11 @@ check_go() {
     if [ -n "$files" ]; then
         pkgs="$(printf '%s\n' "$files" | bash "$ROOT/scripts/check-go-affected.sh")"
     fi
-    if [ -z "$pkgs" ]; then
+    if [ -n "$guards" ] && [ "$pkgs" != "./..." ]; then
+        pkgs="$({ printf '%s\n' "$pkgs"; sed -n 's/^RACE //p' <<<"$guards"; } | sed '/^$/d' | LC_ALL=C sort -u)"
+        grep -q '/cmd/agents-managerd-go$' <<<"$pkgs" || guard_cmd="$(sed -n 's/^CMD_RUN //p' <<<"$guards")"
+    fi
+    if [ -z "$pkgs" ] && [ -z "$guard_cmd" ]; then
         echo "go: 改動沒有影響任何 Go 套件，略過 go test"
         return 0
     fi
@@ -308,7 +324,19 @@ check_go() {
         echo "go: 缺 scripts/race-shards.sh（race 分片函式），拒絕以未分片的方式跑 go test" >&2
         return 2
     fi
-    run_go_race_tests "${targets[@]}"
+    if [ -z "$guard_cmd" ]; then
+        run_go_race_tests "${targets[@]}"
+        return
+    fi
+    local dir rc=0
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/am-go-guard.XXXXXX")"
+    GO_CMD_LABEL="go (guards)" go_logged "$dir/cmd" go_quick_cmd 4 "$guard_cmd" 0 &
+    if [ "${#targets[@]}" -gt 0 ]; then run_go_race_tests "${targets[@]}" || rc=1; fi
+    wait "$!"
+    cat "$dir/cmd.log"
+    [ "$(cat "$dir/cmd.rc" 2>/dev/null)" = 0 ] || rc=1
+    /bin/rm -rf "$dir"
+    return "$rc"
 }
 
 check_go_quick() {
@@ -375,7 +403,7 @@ go_quick_race() {
 go_quick_cmd() {
     local n="$1"
     if [ -n "$2" ]; then
-        step "go (quick): go test -count=1 -p=${n} -parallel=${n} ./cmd/agents-managerd-go/（無 -race，符合的測試）"
+        step "${GO_CMD_LABEL:-go (quick)}: go test -count=1 -p=${n} -parallel=${n} ./cmd/agents-managerd-go/（無 -race，符合的測試）"
         go_test_retrying gorun env GOMAXPROCS="$n" go test -count=1 -timeout 20m -p="$n" -parallel="$n" -run "^(${2})$" ./cmd/agents-managerd-go/
     elif [ "$3" = 1 ]; then
         step "go (quick): go test -count=1 -p=${n} -parallel=${n} ./cmd/agents-managerd-go/（無 -race）"
@@ -468,6 +496,7 @@ check_quick() {
                 return
                 ;;
         esac
+        go_plan="$(go_add_guards <<<"$go_plan")" || return 1
     fi
     echo "quick（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
     if declare -F check_queue_acquire_quick >/dev/null 2>&1; then
@@ -504,6 +533,10 @@ check_changed() {
         unset CHECK_MAX_LOAD
         return 0
     fi
+    local guards=""
+    if grep -qx -e go -e full <<<"$parts"; then
+        guards="$(go_add_guards </dev/null)" || return 1
+    fi
     echo "changed（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
     if declare -F check_queue_acquire_heavy >/dev/null 2>&1; then
         check_queue_acquire_heavy || return $?
@@ -514,7 +547,7 @@ check_changed() {
         return
     fi
     if grep -qx ob <<<"$parts"; then check_ob; fi
-    if grep -qx go <<<"$parts"; then check_go strict "$files"; fi
+    if grep -qx go <<<"$parts"; then check_go strict "$files" "$guards"; fi
     if grep -qx ops <<<"$parts"; then check_ops "$files"; fi
     if grep -qx web <<<"$parts"; then check_web; fi
 }
