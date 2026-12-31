@@ -614,6 +614,7 @@ const noticeDeadlines = new Map<number, number>()
 const noticeRemaining = new Map<number, number>()
 const NOTICE_FADE_MS = 200
 const NOTICE_RESUME_MIN_MS = 1500
+const NOTICE_TTL_MS = 6000
 const NOTICE_MAX = 4
 let noticesHeld = false
 
@@ -962,10 +963,11 @@ export const useStore = create<StoreState>((set, get) => {
     noticeSeq += 1
     const id = noticeSeq
     set((s) => ({ notices: [...s.notices, { id, kind, text, action, topCenter }] }))
-    for (const old of get().notices.slice(0, -NOTICE_MAX)) get().dismiss(old.id)
-    const ms = action ? 15000 : kind === 'error' ? 8000 : 4000
-    if (noticesHeld) noticeRemaining.set(id, ms)
-    else scheduleNoticeExpiry(id, ms)
+    const extra = get().notices.length - NOTICE_MAX
+    if (extra > 0) for (const old of get().notices.filter((n) => n.kind !== 'error').slice(0, extra)) get().dismiss(old.id)
+    if (kind === 'error') return id
+    if (noticesHeld) noticeRemaining.set(id, NOTICE_TTL_MS)
+    else scheduleNoticeExpiry(id, NOTICE_TTL_MS)
     return id
   },
 

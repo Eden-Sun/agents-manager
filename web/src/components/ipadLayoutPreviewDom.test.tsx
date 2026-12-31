@@ -129,7 +129,7 @@ test('iPad 預覽放大：寬度上限 0.75、高度上限 72% 並替 shelf 保�
   assert.match(colCss, /:has\(\.mobile-preview\[data-device\^='ipad'\]\) \.app \{\s*grid-template-columns: [^;]*clamp\(360px, 38vw, 640px\) auto;/)
 })
 
-test('平板與手機斷點將 toast 移到上方，不遮住底部輸入框與送出鈕', () => {
+test('平板與桌機 toast 在左下角 sidebar 底部，不遮住 header 與輸入框', () => {
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
-  assert.match(css, /@media \(width <= 1366px\)\s*\{\s*\.notices\s*\{[^}]*top:\s*calc\(env\(safe-area-inset-top\)\s*\+\s*64px\)[^}]*bottom:\s*auto/)
+  assert.match(css, /(?:^|\n)\.notices\s*\{[^}]*bottom:\s*60px;[^}]*left:\s*12px/)
 })

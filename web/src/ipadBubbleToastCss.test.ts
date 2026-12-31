@@ -20,8 +20,8 @@ test('氣泡內 pre 與表格限制在氣泡寬度內並可水平捲動', () => 
   assert.match(css, /\.bubble\.md p,\s*\.bubble\.md li,\s*\.bubble\.md a\s*\{\s*overflow-wrap:\s*anywhere/)
 })
 
-test('平板 toast 放在 header、chip 列與 git 列下方；modal 開啟時讓到左下角', () => {
-  assert.match(css, /@media \(641px <= width <= 1366px\)\s*\{\s*\.notices\s*\{\s*top:\s*calc\(env\(safe-area-inset-top\)\s*\+\s*136px\)/)
+test('平板與桌機 toast 都在左下角，不再放回右上角；modal 開啟時仍讓到左下角', () => {
+  assert.doesNotMatch(css, /@media \(641px <= width <= 1366px\)\s*\{\s*\.notices/)
   assert.match(css, /@media \(width >= 641px\)\s*\{\s*body:has\(\.modal-backdrop, \.confirm-backdrop\) \.notices\s*\{[^}]*top:\s*auto[^}]*right:\s*auto[^}]*bottom:[^}]*left:/)
   assert.match(css, /\.notice\.leaving\s*\{[^}]*animation:\s*notice-out/)
 })

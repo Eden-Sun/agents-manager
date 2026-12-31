@@ -2196,30 +2196,15 @@ button.pane-toggle:hover:not(:disabled) {
 
 .notices {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 64px);
-  right: 16px;
+  bottom: 60px;
+  left: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   z-index: 1100;
-  max-width: min(420px, calc(100vw - 32px));
+  max-width: min(248px, calc(100vw - 24px));
   overflow-wrap: anywhere;
   pointer-events: none;
-}
-
-@media (width <= 1366px) {
-  .notices {
-    top: calc(env(safe-area-inset-top) + 64px);
-    bottom: auto;
-    right: max(12px, env(safe-area-inset-right));
-    max-width: min(380px, calc(100vw - 24px));
-  }
-}
-
-@media (641px <= width <= 1366px) {
-  .notices {
-    top: calc(env(safe-area-inset-top) + 136px);
-  }
 }
 
 @media (width >= 641px) {

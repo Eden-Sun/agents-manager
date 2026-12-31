@@ -53,8 +53,8 @@ test('部署通知使用頂部置中樣式，普通通知不受影響', async ()
 })
 
 test('#1920 重設測試 store 會清除通知的自動消失 timer', () => {
-  useStore.getState().notify('error', '測試通知')
-  assert.ok(pendingDomTimers().some((timer) => timer.timeout === 8000), '錯誤通知使用 8 秒 timer')
+  useStore.getState().notify('info', '測試通知')
+  assert.ok(pendingDomTimers().some((timer) => timer.timeout === 6000), '一般通知使用 6 秒 timer')
   resetStoreForTest()
   assert.equal(pendingDomTimers().length, 0, '重設 store 不應把通知 timer 留給下一個測試檔')
 })
@@ -108,7 +108,7 @@ test('自動消失前先加上 leaving 淡出，再從 DOM 移除', async () => 
       useStore.getState().notify('info', '淡出訊息')
     })
     await act(async () => {
-      await timers.clock.advance(4000)
+      await timers.clock.advance(6000)
     })
     assert.equal(document.querySelector('.notice')?.classList.contains('leaving'), true)
     await act(async () => {
@@ -158,7 +158,7 @@ test('淡出中被暫停會取消淡出並保留通知', async () => {
       useStore.getState().notify('info', '救回來')
     })
     await act(async () => {
-      await timers.clock.advance(4000)
+      await timers.clock.advance(6000)
     })
     await act(async () => {
       useStore.getState().holdNotices()
