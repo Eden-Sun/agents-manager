@@ -130,7 +130,7 @@ func getMeetingSettings(ctx context.Context, q request) (any, error) {
 	} else if !live {
 		project = ""
 	}
-	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "output_gain_db": cfg.Meeting.OutputGainDB, "roles": cfg.Meeting.Roles, "lead_minutes": cfg.Meeting.LeadMinutes}}, nil
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "output_gain_db": cfg.Meeting.OutputGainDB, "roles": cfg.Meeting.Roles, "lead_minutes": cfg.Meeting.LeadMinutes, "auto_join_new": cfg.Meeting.AutoJoinNew}}, nil
 }
 
 func liveProject(ctx context.Context, rt *Runtime, id string) (bool, error) {
@@ -160,6 +160,7 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 			OutputGainDB *int                     `json:"output_gain_db"`
 			Roles        *[]config.MeetingRoleCfg `json:"roles"`
 			Lead         *int                     `json:"lead_minutes"`
+			AutoJoinNew  *bool                    `json:"auto_join_new"`
 		} `json:"meeting"`
 	}
 	if err := axumjson.Body(q.Request, &input); err != nil {
@@ -169,7 +170,9 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	var gainDB *int
 	var roles *[]config.MeetingRoleCfg
 	var lead *int
+	var autoJoinNew *bool
 	if input.Meeting != nil {
+		autoJoinNew = input.Meeting.AutoJoinNew
 		name, project, gainDB, roles, lead = input.Meeting.Name, input.Meeting.Project, input.Meeting.OutputGainDB, input.Meeting.Roles, input.Meeting.Lead
 	}
 	if name != nil {
@@ -182,7 +185,7 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	if lead != nil && !config.ValidMeetingLeadMinutes(*lead) {
 		return nil, badValue(map[string]any{"error": "bad_meeting_lead_minutes", "message": "提前加入的分鐘數要在 1 到 15 之間"})
 	}
-	if (name == nil && project == nil && gainDB == nil && roles == nil && lead == nil) || (name != nil && !config.ValidMeetingName(*name)) {
+	if (name == nil && project == nil && gainDB == nil && roles == nil && lead == nil && autoJoinNew == nil) || (name != nil && !config.ValidMeetingName(*name)) {
 		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
 	}
 	var nextRoles []config.MeetingRoleCfg
@@ -241,6 +244,9 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 		}
 		if lead != nil {
 			cfg.Meeting.LeadMinutes = *lead
+		}
+		if autoJoinNew != nil {
+			cfg.Meeting.AutoJoinNew = *autoJoinNew
 		}
 		if nextRoles != nil {
 			oldA := cur[0].Name

@@ -111,7 +111,7 @@ func TestUpcomingApproval(t *testing.T) {
 		synctest.Wait()
 		syncList(300, false)
 		advance(time.Hour)
-		if len(s.agenda.ticks) != 0 {
+		if _, ok := s.agenda.ticks["bot/m"]; ok {
 			t.Fatal("expired approval")
 		}
 	})
@@ -167,6 +167,7 @@ func TestUpcomingPrincipals(t *testing.T) {
 		{"GET", "user", "bot", "/upcoming", "", 200},
 		{"PUT", "bot", "bot", "/upcoming/m", `{"auto":true}`, 403},
 		{"PUT", "bot", "bot", "/upcoming/m", `{"auto":true,"role":"b"}`, 403},
+		{"PUT", "bot", "bot", "/upcoming/m", `{"skipped":true}`, 403},
 		{"PUT", "bot", "bot", "/upcoming", `{"meetings":[{"link":"x"}]}`, 400},
 		{"POST", "bot", "bot", "", "{}", 403},
 		{"POST", "bot", "bot", "", `{"upcoming_id":"m","start_called":true}`, 403},
@@ -286,8 +287,13 @@ func setupEntryRoles(t *testing.T, lead string, entries, eligible []string) *Ser
 
 func tickUpcoming(t *testing.T, s *Service, bot, body string) (any, error) {
 	t.Helper()
+	return putMeeting(t, s, bot, "m", body)
+}
+
+func putMeeting(t *testing.T, s *Service, bot, id, body string) (any, error) {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
-	req.SetPathValue("meeting", "m")
+	req.SetPathValue("meeting", id)
 	return s.upcoming(req, httptest.NewRecorder(), bot)
 }
 

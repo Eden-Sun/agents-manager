@@ -901,6 +901,15 @@
 }
 .upcoming-choice { display: flex; align-items: center; gap: 5px; min-height: 40px; white-space: nowrap; cursor: pointer; flex: none; }
 .upcoming-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.upcoming-row.is-skipped { grid-template-columns: auto minmax(0, 1fr) auto; }
+.upcoming-row.is-skipped .upcoming-title { color: var(--text-dim); }
+.upcoming-skip,
+.mtg-pick-skip { color: var(--text-dim); }
+.upcoming-later-toggle.is-static { cursor: default; }
+.mtg-pick-row.is-skipped { flex-direction: row; align-items: center; }
+.mtg-pick-row.is-skipped .mtg-pick-main { flex: 1; opacity: 1; }
+.mtg-pick-row.is-skipped .mtg-pick-title { color: var(--text-dim); }
+.mtg-pick-skip { align-self: flex-end; font-size: 12px; }
 .upcoming-later.has-soon { border-top: 1px solid var(--border); }
 .upcoming-later-toggle {
   display: flex;
@@ -1033,3 +1042,6 @@
   min-height: 44px;
   margin-top: 4px;
 }
+
+.meeting-auto-new { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.meeting-auto-new input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }

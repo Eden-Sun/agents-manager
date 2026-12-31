@@ -6,7 +6,7 @@ import { meetingCodeMessage } from './copy'
 import { isMeetingEntryBot, useMeetingEntry } from './entry'
 import { openMeetingSheet, useMeetingStore } from './store'
 import { isMeetingLive, type MeetingRoleId } from './types'
-import { useUpcomingMeetings, type UpcomingItem } from './useUpcomingMeetings'
+import { joinTime, useUpcomingMeetings, type UpcomingItem } from './useUpcomingMeetings'
 import './meeting.css'
 
 export function UpcomingMeetings({ botId }: { botId: string }) {
@@ -23,21 +23,44 @@ function Card({ botId }: { botId: string }) {
   useUserTimeZone()
   const roles = useMeetingEntry(s => s.roles)
   const meeting = useMeetingStore(s => s.meeting)
-  const { items, now, saving, error, update, replacedBotId } = useUpcomingMeetings(botId)
+  const { items, now, saving, error, update, skip, replacedBotId } = useUpcomingMeetings(botId)
   const bots = useStore(s => s.bots)
   const botName = (id: string) => bots.find(b => b.id === id)?.name ?? id
   const [laterOpen, setLaterOpen] = useState(false)
   if (!items?.length) return null
   const liveOwn = Boolean(meeting && meeting.bot_id === botId && isMeetingLive(meeting.state))
-  const soon = items.filter(m => Date.parse(m.start) <= now + 1800000)
-  const later = items.filter(m => Date.parse(m.start) > now + 1800000)
+  const isSoon = (m: UpcomingItem) => Date.parse(m.start) <= now + 1800000
+  const liveSoon = items.filter(m => !m.skipped && isSoon(m))
+  const nearLive = liveSoon.slice(0, 3)
+  const nearSkipped = items.filter(m => m.skipped && isSoon(m)).slice(0, 3 - nearLive.length)
+  const near = items.filter(m => nearLive.includes(m) || nearSkipped.includes(m))
+  const rest = items.filter(m => !near.includes(m) && (m.skipped || !isSoon(m)))
+  const later = items.filter(m => !m.skipped && !isSoon(m))
   const laterAuto = later.filter(m => m.auto).length
+  const skippedCount = items.filter(m => m.skipped).length
+  const footer = [
+    later.length > 0 && (laterAuto > 0
+      ? t('今天還有 {n} 場會議 · {auto} 場自動加入', { n: later.length, auto: laterAuto })
+      : t('今天還有 {n} 場會議', { n: later.length })),
+    skippedCount > 0 && t('已略過 {n}', { n: skippedCount }),
+  ].filter(Boolean).join(' · ')
   const renderRow = (item: UpcomingItem) => {
     const time = fmtTime(new Date(item.start), { hour: '2-digit', minute: '2-digit', hour12: false })
     const roleId: MeetingRoleId = item.role === 'b' ? 'b' : 'a'
     const roleName = (roles.find(r => r.id === roleId) ?? roles[0]).name
     const guestBlocked = item.auto && !item.guest
     const reason = item.failure && !(guestBlocked && item.failure === 'guest_disabled') && meetingCodeMessage(item.failure, t, roleName, true)
+    const skipBox = <label className="upcoming-choice upcoming-skip">
+      <input type="checkbox" data-k={`upcoming-skip-${item.id}`} checked={Boolean(item.skipped)} disabled={!!saving} onChange={() => void skip(item, !item.skipped)} />
+      <span>{t('不用參加')}</span>
+    </label>
+    if (item.skipped) {
+      return <div key={item.id} className="upcoming-row is-skipped">
+        <time dateTime={item.start}>{time}</time>
+        <span className="upcoming-title" title={item.title}>{item.title}</span>
+        {skipBox}
+      </div>
+    }
     return <div key={item.id} className="upcoming-row">
       <time dateTime={item.start}>{time}</time>
       <span className="upcoming-title" title={item.title}>{item.title}</span>
@@ -55,8 +78,9 @@ function Card({ botId }: { botId: string }) {
         </span>
         <label className="upcoming-choice">
           <input type="checkbox" checked={item.auto} disabled={!!saving} onChange={() => void update(item, !item.auto, roleId)} />
-          <span>{item.auto ? t('{time} 自動加入', { time }) : t('自動加入')}</span>
+          <span>{item.auto && item.join_at ? t('{time} 自動加入', { time: joinTime(item) }) : t('自動加入')}</span>
         </label>
+        {skipBox}
       </div>
       {guestBlocked && (
         <small className="upcoming-guest-warn" data-k={`upcoming-guest-warn-${item.id}`} role="alert">
@@ -73,22 +97,22 @@ function Card({ botId }: { botId: string }) {
     </div>
   }
   return <div className="upcoming-meetings">
-    {soon.slice(0, 3).map(renderRow)}
-    {soon.length > 3 && <span>{t('另有 {n} 場會議', { n: soon.length - 3 })}</span>}
-    {later.length > 0 && (
-      <div className={soon.length > 0 ? 'upcoming-later has-soon' : 'upcoming-later'}>
-        <button
-          type="button"
-          className="upcoming-later-toggle"
-          data-k="upcoming-later-toggle"
-          aria-expanded={laterOpen}
-          onClick={() => setLaterOpen(v => !v)}
-        >
-          {laterAuto > 0
-            ? t('今天還有 {n} 場會議 · {auto} 場自動加入', { n: later.length, auto: laterAuto })
-            : t('今天還有 {n} 場會議', { n: later.length })}
-        </button>
-        {laterOpen && <div className="upcoming-later-list" data-k="upcoming-later-list">{later.map(renderRow)}</div>}
+    {near.map(renderRow)}
+    {liveSoon.length > 3 && <span>{t('另有 {n} 場會議', { n: liveSoon.length - 3 })}</span>}
+    {footer && (
+      <div className={near.length > 0 ? 'upcoming-later has-soon' : 'upcoming-later'}>
+        {rest.length > 0 ? (
+          <button
+            type="button"
+            className="upcoming-later-toggle"
+            data-k="upcoming-later-toggle"
+            aria-expanded={laterOpen}
+            onClick={() => setLaterOpen(v => !v)}
+          >
+            {footer}
+          </button>
+        ) : <div className="upcoming-later-toggle is-static" data-k="upcoming-later-summary">{footer}</div>}
+        {laterOpen && rest.length > 0 && <div className="upcoming-later-list" data-k="upcoming-later-list">{rest.map(renderRow)}</div>}
       </div>
     )}
     {liveOwn && (

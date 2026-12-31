@@ -9,6 +9,7 @@ export interface MeetingSettingsValue {
   roles: [MeetingRole, MeetingRole]
   output_gain_db?: number
   lead_minutes: number
+  auto_join_new?: boolean
 }
 
 export type MeetingSettingsChange = {
@@ -17,6 +18,7 @@ export type MeetingSettingsChange = {
   roles?: [MeetingRole, MeetingRole]
   output_gain_db?: number
   lead_minutes?: number
+  auto_join_new?: boolean
 }
 
 export interface MeetingSettingsApi {
@@ -54,7 +56,7 @@ function parseSettings(raw: unknown): MeetingSettingsValue {
   const name = roles[0].name || DEFAULT_MEETING_NAME
   const gain = inner?.output_gain_db
   const lead = typeof inner?.lead_minutes === 'number' ? inner.lead_minutes : DEFAULT_LEAD_MINUTES
-  return { name, project: typeof inner?.project === 'string' ? inner.project : '', roles, output_gain_db: gain === 3 || gain === 6 ? gain : 0, lead_minutes: lead }
+  return { name, project: typeof inner?.project === 'string' ? inner.project : '', roles, output_gain_db: gain === 3 || gain === 6 ? gain : 0, lead_minutes: lead, auto_join_new: inner?.auto_join_new === true }
 }
 
 let mockSettings: MeetingSettingsValue | undefined
@@ -75,6 +77,7 @@ const mockClient: MeetingSettingsApi = {
       roles,
       output_gain_db: change.output_gain_db !== undefined ? change.output_gain_db : (cur.output_gain_db ?? 0),
       lead_minutes: change.lead_minutes ?? cur.lead_minutes,
+      auto_join_new: change.auto_join_new ?? cur.auto_join_new ?? false,
     }
     return { ok: true, settings: cloneSettings(mockSettings) }
   },

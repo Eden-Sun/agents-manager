@@ -51,6 +51,14 @@ func TestTheMeetingSettingsCanBeSaved(t *testing.T) {
 	if got := saved(); got.Project != "p-1" || got.Name != "小克" || got.Roles[0].Name != "小克" || got.Roles[0].Style != "輕聲細語" || got.NameSounds != nil {
 		t.Errorf("%+v", got)
 	}
+	set(func(m *config.MeetingCfg) { m.AutoJoinNew = true })
+	if got := saved(); !got.AutoJoinNew {
+		t.Errorf("%+v", got)
+	}
+	set(func(m *config.MeetingCfg) { m.AutoJoinNew = false })
+	if got := saved(); got.AutoJoinNew {
+		t.Errorf("%+v", got)
+	}
 	set(func(m *config.MeetingCfg) { m.LeadMinutes = 10 })
 	if got := saved(); got.LeadMinutes != 10 {
 		t.Errorf("%+v", got)

@@ -6,7 +6,7 @@ import { useMeetingEntry } from './entry'
 import { minimizeMeetingSheet, prepareMeetingBrowser } from './store'
 import type { MeetingRoleId } from './types'
 import { meetingCodeMessage } from './copy'
-import { useUpcomingMeetings } from './useUpcomingMeetings'
+import { joinTime, useUpcomingMeetings } from './useUpcomingMeetings'
 
 const ROLE_STORAGE_KEY = 'agm.meeting.role'
 
@@ -22,7 +22,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const t = useT()
   useUserTimeZone()
   const roles = useMeetingEntry((s) => s.roles)
-  const { items, loaded, now, saving, error: upcomingError, update, replacedBotId } = useUpcomingMeetings(botId)
+  const { items, loaded, now, saving, error: upcomingError, update, skip, replacedBotId } = useUpcomingMeetings(botId)
   const bots = useStore((s) => s.bots)
   const otherBotName = (id: string) => bots.find((b) => b.id === id)?.name ?? id
 
@@ -34,9 +34,8 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const activeRole = roles.find((r) => r.id === roleId) ?? roles[0]
   const name = activeRole.name
 
-  const selectedItem = items ? items.find((m) => m.id === selectedId && !m.auto) ?? null : null
+  const selectedItem = items ? items.find((m) => m.id === selectedId && !m.auto && !m.skipped) ?? null : null
   const selectedIsRunning = selectedItem ? Date.parse(selectedItem.start) <= now : false
-  const selectedTime = selectedItem ? fmtTime(new Date(selectedItem.start), { hour: '2-digit', minute: '2-digit', hour12: false }) : ''
   const needBrowser = Boolean(selectedItem?.guest && selectedIsRunning)
 
   const pickRole = (id: MeetingRoleId) => {
@@ -71,7 +70,9 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       ? silent
         ? t('靜音加入')
         : t('加入並聆聽，點名才發言')
-      : t('{time} 自動加入', { time: selectedTime })
+      : selectedItem.join_at
+        ? t('{time} 自動加入', { time: joinTime(selectedItem) })
+        : t('自動加入')
     : t('加入')
 
   const joinDisabled = selectedItem ? Boolean(saving) : true
@@ -136,14 +137,14 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                 const isRunning = Date.parse(item.start) <= now
                 const itemRoleId: MeetingRoleId = item.role === 'b' ? 'b' : 'a'
                 const itemRoleName = (roles.find((r) => r.id === itemRoleId) ?? roles[0]).name
-                const selectable = !item.auto
+                const selectable = !item.auto && !item.skipped
                 const isSelected = selectedItem?.id === item.id
                 const guestBlocked = item.auto && !item.guest
                 const reason = item.failure && !(guestBlocked && item.failure === 'guest_disabled') && meetingCodeMessage(item.failure, t, itemRoleName, true)
                 return (
                   <div
                     key={item.id}
-                    className={`mtg-pick-row${isSelected ? ' selected' : ''}`}
+                    className={`mtg-pick-row${isSelected ? ' selected' : ''}${item.skipped ? ' is-skipped' : ''}`}
                     data-k={`meeting-pick-row-${item.id}`}
                   >
                     <button
@@ -156,37 +157,45 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                       <time dateTime={item.start}>{time}</time>
                       <span className="mtg-pick-title" title={item.title}>{item.title}</span>
                     </button>
-                    {item.auto ? (
-                      <div className="mtg-pick-status" data-k={`meeting-pick-status-${item.id}`}>
-                        {!isRunning ? (
-                          <span>{t('{time} 自動加入', { time })}</span>
-                        ) : item.guest ? (
-                          <span>{t('等它加入，最多約 1 分鐘')}</span>
+                    <label className="upcoming-choice mtg-pick-skip">
+                      <input type="checkbox" data-k={`meeting-pick-skip-${item.id}`} checked={Boolean(item.skipped)} disabled={!!saving} onChange={() => void skip(item, !item.skipped)} />
+                      <span>{t('不用參加')}</span>
+                    </label>
+                    {item.skipped ? null : (
+                      <>
+                        {item.auto ? (
+                          <div className="mtg-pick-status" data-k={`meeting-pick-status-${item.id}`}>
+                            {!isRunning ? (
+                              <span>{item.join_at ? t('{time} 自動加入', { time: joinTime(item) }) : t('自動加入')}</span>
+                            ) : item.guest ? (
+                              <span>{t('等它加入，最多約 1 分鐘')}</span>
+                            ) : null}
+                            <span className="mtg-pick-role-tag">{itemRoleName}</span>
+                            <button
+                              type="button"
+                              className="btn mtg-pick-cancel"
+                              data-k={`meeting-pick-cancel-${item.id}`}
+                              disabled={!!saving}
+                              onClick={() => void update(item, false, itemRoleId)}
+                            >
+                              {t('取消')}
+                            </button>
+                          </div>
                         ) : null}
-                        <span className="mtg-pick-role-tag">{itemRoleName}</span>
-                        <button
-                          type="button"
-                          className="btn mtg-pick-cancel"
-                          data-k={`meeting-pick-cancel-${item.id}`}
-                          disabled={!!saving}
-                          onClick={() => void update(item, false, itemRoleId)}
-                        >
-                          {t('取消')}
-                        </button>
-                      </div>
-                    ) : null}
-                    {!item.auto && item.auto_bot_id ? (
-                      <small className="mtg-pick-warn upcoming-conflict" data-k={`meeting-pick-conflict-${item.id}`}>
-                        {t('目前由 {name} 自動加入，勾選會改由此 Bot', { name: otherBotName(item.auto_bot_id) })}
-                      </small>
-                    ) : null}
-                    {guestBlocked ? (
-                      <small className="mtg-pick-warn upcoming-guest-warn" data-k={`meeting-pick-guest-warn-${item.id}`} role="alert">
-                        {t('訪客無法加入，請開放訪客或手動處理')}
-                      </small>
-                    ) : null}
-                    {!item.auto && !item.guest ? <small className="mtg-pick-warn">{t('訪客連結還沒開，請先到會議裡打開')}</small> : null}
-                    {reason ? <small className="mtg-pick-warn">{reason}</small> : null}
+                        {!item.auto && item.auto_bot_id ? (
+                          <small className="mtg-pick-warn upcoming-conflict" data-k={`meeting-pick-conflict-${item.id}`}>
+                            {t('目前由 {name} 自動加入，勾選會改由此 Bot', { name: otherBotName(item.auto_bot_id) })}
+                          </small>
+                        ) : null}
+                        {guestBlocked ? (
+                          <small className="mtg-pick-warn upcoming-guest-warn" data-k={`meeting-pick-guest-warn-${item.id}`} role="alert">
+                            {t('訪客無法加入，請開放訪客或手動處理')}
+                          </small>
+                        ) : null}
+                        {!item.auto && !item.guest ? <small className="mtg-pick-warn">{t('訪客連結還沒開，請先到會議裡打開')}</small> : null}
+                        {reason ? <small className="mtg-pick-warn">{reason}</small> : null}
+                      </>
+                    )}
                   </div>
                 )
               })}
