@@ -851,9 +851,8 @@ func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) 
 			p.share, p.shareAttempts[share] = share, attempt
 		}
 	case "stop_info", "stop_final", "toast":
-		if share != p.share {
-			attempt, current = p.shareAttempts[share], false
-		}
+		attempt = p.shareAttempts[share]
+		current = share == p.share && attempt == p.currentAttempt
 	}
 	if slideRateLimitedCodes[ev.Code] {
 		cutoff := now.Add(-time.Minute)

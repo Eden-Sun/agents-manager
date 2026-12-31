@@ -131,3 +131,33 @@ func TestSlidesLateStopReadingStaysWithItsGrant(t *testing.T) {
 		t.Fatalf("late reading must not count for the next share:\n%s", log)
 	}
 }
+
+func TestSlidesStopReadingBeforeTheNextGrantStaysWithItsAttempt(t *testing.T) {
+	s, f, r := diagSession(t)
+	out := captureSlideLogs(t)
+	f.slideOnShare = func() {
+		if r.slides.currentAttempt == 0 {
+			s.handleSlidesEvent(r, `{"code":"asked","result":"granted","share":1}`)
+		}
+	}
+	press := func() {
+		f.slideSharing, f.slidePhase = false, "idle"
+		if _, err := s.Slides(t.Context(), "share", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	press()
+	s.handleSlidesEvent(r, `{"code":"attached","connections":1}`)
+	press()
+	s.handleSlidesEvent(r, `{"code":"stop_info","share":1}`)
+	s.handleSlidesEvent(r, `{"code":"stop_final","result":"ok","frames":9,"bytes":90,"share":1}`)
+	s.handleSlidesEvent(r, `{"code":"toast","kind":"alert","count":1,"share":1}`)
+	s.handleSlidesEvent(r, `{"code":"toast","kind":"alert","count":1,"share":7}`)
+	s.handleSlidesEvent(r, `{"code":"stopped_by_page","connections":1}`)
+	log := out.String()
+	for _, want := range []string{"attempt=1 event=stop_info", "attempt=1 event=stop_final result=ok frames=9", "attempt=1 event=toast", "attempt=0 event=toast", "frames_sent=-1 "} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("log must contain %q:\n%s", want, log)
+		}
+	}
+}
