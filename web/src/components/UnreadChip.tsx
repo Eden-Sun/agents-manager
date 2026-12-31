@@ -683,7 +683,7 @@ function useScrollCurrentIntoView(barRef: RefObject<HTMLDivElement | null>, key:
     if (!bar) return
     const chip = bar.querySelector<HTMLElement>('.unread-chip[aria-current="true"]')
     if (!chip) return
-    const pad = 16
+    const pad = 24
     const left = chip.offsetLeft - bar.scrollLeft
     if (left >= pad && left + chip.offsetWidth <= bar.clientWidth - pad) return
     bar.scrollLeft = Math.max(0, chip.offsetLeft - (bar.clientWidth - chip.offsetWidth) / 2)
