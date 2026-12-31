@@ -20,7 +20,7 @@ export interface MeetingApiClient {
   outboxFiles: (botId: string) => Promise<{ name: string; size: number }[]>
   outboxFileBlob: (botId: string, name: string) => Promise<Blob>
   stagedSlides: () => Promise<StagedSlides | null>
-  stagedSlidesFile: () => Promise<Blob>
+  stagedSlidesFile: (id: string) => Promise<Blob>
   deleteStagedSlides: () => Promise<void>
   repeat: (seen: Pick<Meeting, 'id'>, seq: number) => Promise<Meeting | null>
 }
@@ -93,8 +93,8 @@ const httpMeetingClient: MeetingApiClient = {
     const staged = res && typeof res === 'object' ? (res as { staged?: unknown }).staged : null
     return staged && typeof staged === 'object' ? (staged as StagedSlides) : null
   },
-  async stagedSlidesFile() {
-    const url = await rawTransport.blobUrl('/meeting/staged-slides/file')
+  async stagedSlidesFile(id) {
+    const url = await rawTransport.blobUrl(`/meeting/staged-slides/file?id=${encodeURIComponent(id)}`)
     try {
       return await (await fetch(url)).blob()
     } finally {

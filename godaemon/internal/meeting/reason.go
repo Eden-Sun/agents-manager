@@ -13,6 +13,7 @@ var messages = map[string]string{
 	"slides_none":             "沒有備好的簡報 / No deck is staged",
 	"slides_disabled":         "簡報分享沒有開啟 / Slide sharing is turned off",
 	"slides_other_project":    "這份簡報屬於另一個專案 / The deck belongs to another project",
+	"staged_slides_changed":   "簡報已更新，請確認檔名後再按「開始分享」 / The deck was updated, check the file name and share again",
 	"repeat_speak_off":        "發言是關的，沒有請它重說 / Speaking is off, nothing was asked",
 	"repeat_waiting":          "已經在等它重說 / A repeat is already waiting",
 	"repeat_not_latest":       "只能重說最新的一句 / Only the latest answer can be repeated",

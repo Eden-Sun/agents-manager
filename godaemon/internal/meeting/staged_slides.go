@@ -42,6 +42,7 @@ var (
 	errSlideNone     = errors.New("slides_none")
 	errSlideProject  = errors.New("slides_other_project")
 	errSlideDisabled = errors.New("slides_disabled")
+	errSlideChanged  = errors.New("staged_slides_changed")
 )
 
 type StagedSlides struct {
@@ -272,7 +273,7 @@ func (s *Service) stagedSlides() *StagedSlides {
 	return s.deckLocked(deckKey(project))
 }
 
-func (s *Service) openSlides(ctx context.Context) (*StagedSlides, *os.File, error) {
+func (s *Service) openSlides(ctx context.Context, id string) (*StagedSlides, *os.File, error) {
 	if !s.cfg.Slides {
 		return nil, nil, errSlideDisabled
 	}
@@ -287,6 +288,9 @@ func (s *Service) openSlides(ctx context.Context) (*StagedSlides, *os.File, erro
 	v := s.deckLocked(deckKey(project))
 	if v == nil || project == "" {
 		return nil, nil, errSlideNone
+	}
+	if id != v.ID {
+		return nil, nil, errSlideChanged
 	}
 	f, err := os.Open(s.slidePath(deckKey(project), v.ID))
 	if err != nil {

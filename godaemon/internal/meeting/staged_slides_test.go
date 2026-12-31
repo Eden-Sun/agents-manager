@@ -209,10 +209,24 @@ func TestADeckIsNeverServedForAnotherProjectAndGoesWithItsMeeting(t *testing.T) 
 		t.Fatal(w.Code)
 	}
 	deck := classicPDF(2, "")
-	if _, err := r.stage("bot", deck); err != nil {
-		t.Fatal(err)
+	old, err := r.stage("bot", classicPDF(1, ""))
+	if err != nil || old.ID == "" {
+		t.Fatal(old, err)
 	}
-	w := get("GET", slidesRoute+"/file")
+	staged, err := r.stage("bot", deck)
+	if err != nil || staged.ID == old.ID {
+		t.Fatal(staged, err)
+	}
+	if w := get("GET", slidesRoute); !strings.Contains(w.Body.String(), `"id":"`+staged.ID+`"`) {
+		t.Fatal(w.Body.String())
+	}
+	file := slidesRoute + "/file?id=" + staged.ID
+	for _, stale := range []string{slidesRoute + "/file", slidesRoute + "/file?id=", slidesRoute + "/file?id=" + old.ID} {
+		if w := get("GET", stale); w.Code != 409 || !strings.Contains(w.Body.String(), `"error":"staged_slides_changed"`) || bytes.Contains(w.Body.Bytes(), deck) {
+			t.Fatal(stale, w.Code, w.Body.String())
+		}
+	}
+	w := get("GET", file)
 	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), deck) || w.Header().Get("Content-Type") != "application/pdf" || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal(w.Code, w.Header())
 	}
@@ -229,7 +243,7 @@ func TestADeckIsNeverServedForAnotherProjectAndGoesWithItsMeeting(t *testing.T) 
 	if _, err := r.s.Start(context.Background(), "elsewhere", testLink, "pw1"); err != nil {
 		t.Fatal(err)
 	}
-	if w := get("GET", slidesRoute+"/file"); w.Code != 409 {
+	if w := get("GET", file); w.Code != 409 || !strings.Contains(w.Body.String(), "slides_other_project") {
 		t.Fatal("served into another project's meeting", w.Code)
 	}
 	eventually := func(state func() bool) {
@@ -253,7 +267,7 @@ func TestADeckIsNeverServedForAnotherProjectAndGoesWithItsMeeting(t *testing.T) 
 	if _, err := r.s.Start(context.Background(), "bot", testLink, "pw1"); err != nil {
 		t.Fatal(err)
 	}
-	if w := get("GET", slidesRoute+"/file"); w.Code != 200 {
+	if w := get("GET", file); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	leave()
@@ -275,7 +289,7 @@ func TestEachProjectHasItsOwnDeck(t *testing.T) {
 	if r.s.stagedSlides() != nil || r.s.removeSlides() {
 		t.Fatal("the other project's deck is visible")
 	}
-	if _, _, err := r.s.openSlides(context.Background()); err != errSlideNone {
+	if _, _, err := r.s.openSlides(context.Background(), ours.ID); err != errSlideNone {
 		t.Fatal(err)
 	}
 	theirs, err := r.stage("elsewhere", classicPDF(3, ""))

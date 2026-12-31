@@ -15,7 +15,7 @@ const (
 )
 
 var slideStatus = map[error]int{
-	ErrNotEntry: 403, errSlideDisabled: 403, errSlideLarge: 413, errSlideOther: 409, errSlideProject: 409, errSlideNone: 404,
+	ErrNotEntry: 403, errSlideDisabled: 403, errSlideLarge: 413, errSlideOther: 409, errSlideProject: 409, errSlideNone: 404, errSlideChanged: 409,
 	errSlideType: 400, errSlideDecode: 400, errSlidePassword: 400, errSlidePDF: 400, errSlidePages: 400,
 }
 
@@ -64,7 +64,7 @@ func (s *Service) serveSlides(w http.ResponseWriter, r *http.Request, bot string
 	case "GET " + slidesRoute:
 		respond(w, 200, map[string]*StagedSlides{"staged": s.stagedSlides()})
 	case "GET " + slidesRoute + "/file":
-		v, f, err := s.openSlides(r.Context())
+		v, f, err := s.openSlides(r.Context(), r.URL.Query().Get("id"))
 		if err != nil {
 			refuseSlides(w, err)
 			return true

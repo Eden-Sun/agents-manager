@@ -5433,6 +5433,8 @@ At the end both gates close, then the call is hung up and the page left at the s
   - Lost (`phase` `lost`, or `ended` `stopped_by_page`, `detached`, `replaced` or `ended_other`; not after the user's own stop): the reason and page, primary 「恢復分享」, small 「更換」 to pick another deck.
 - The meeting page's own buttons are never listed and there is no choice list (2026-12-30): the panel presses the one pinned share control, waits in Starting while a `wait` answer or a starting phase runs, and ends Starting after 10 s without a screen request with the no-start text. A failed download, conversion or upload opens the picker again. The deck is read when the controls appear, when the meeting changes and when the picker opens.
 - The file is never served when the deck's project is not the chosen one, or while a meeting of another project is running.
+- Every stage or replacement gives the deck a new `id`, and a download must name the one shown. A missing or old `id` is `staged_slides_changed`: the panel reads the deck again, says 「簡報已更新，請確認檔名後再按「開始分享」」, keeps the picker closed and does not share.
+- The staged card says 「會議結束後自動移除，彩排後需請 Bot 重新準備」. The picker opened by 「更換」 says 「選好檔案後會直接開始分享」.
 - It is deleted after 24 hours (at the next read, stage or daemon start), when the user removes it, and when a meeting of its project that got into the room ends. A failed join keeps it.
 
 ## 17. claude 的 `--effort`

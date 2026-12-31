@@ -42,6 +42,7 @@ const ERROR_CODES = new Set([
   'disabled',
   'gone',
   'other_project',
+  'staged_slides_changed',
 ])
 
 function errorCode(e: unknown): string {
@@ -278,8 +279,9 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       ready = !cancel.cancelled
     } catch (e) {
       if (!cancel.cancelled) {
-        setFailed(errorCode(e))
-        setPanelOpen(true)
+        const code = errorCode(e)
+        setFailed(code)
+        setPanelOpen(code !== 'staged_slides_changed')
       }
     } finally {
       setDownloading(false)
@@ -310,10 +312,14 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     if (stagedLoaded) return startShare()
     return oneTap(async () => {
       try {
-        const blob = await api().stagedSlidesFile()
+        const blob = await api().stagedSlidesFile(deck.id)
         const file = new File([blob], deck.filename, { type: deck.content_type || blob.type || 'application/octet-stream' })
         return [{ file, name: deck.filename, stagedId: deck.id }]
       } catch (e) {
+        if ((e as { body?: { error?: unknown } })?.body?.error === 'staged_slides_changed') {
+          await loadStaged()
+          throw Object.assign(new Error('changed'), { code: 'staged_slides_changed' })
+        }
         void loadStaged()
         const status = (e as { status?: unknown })?.status
         if (status === 404) throw Object.assign(new Error('gone'), { code: 'gone' })
@@ -395,6 +401,8 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
                                   ? t('檔案已過期或不存在')
                                   : code === 'other_project'
                                     ? t('這份投影片屬於另一個專案')
+                                    : code === 'staged_slides_changed'
+                                      ? t('簡報已更新，請確認檔名後再按「開始分享」')
                                   : t('操作失敗')
 
   const lostText =
@@ -442,6 +450,11 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
               {stagedDeck ? `${stagedDeck.bot_name} · ` : ''}
               {t('{pages} 頁', { pages: deckPages })}
             </span>
+            {stagedDeck ? (
+              <span className="mtg-slide-state" data-k="meeting-staged-removal-note">
+                {t('會議結束後自動移除，彩排後需請 Bot 重新準備')}
+              </span>
+            ) : null}
           </div>
           <div className="mtg-deck-actions">
             <button
@@ -532,6 +545,11 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       </div>
       {panelOpen && (view === 'empty' || view === 'prepared' || view === 'lost') ? (
         <div className="mtg-slides-panel">
+          {view !== 'empty' ? (
+            <div className="mtg-slide-state" data-k="meeting-slides-replace-note">
+              {t('選好檔案後會直接開始分享')}
+            </div>
+          ) : null}
           <label className="btn mtg-speak-opt mtg-slides-file">
             {t('從這台裝置選檔')}
             <input

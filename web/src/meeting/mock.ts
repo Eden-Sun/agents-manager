@@ -247,8 +247,9 @@ export const mockMeetingClient: MeetingApiClient = {
   async stagedSlides() {
     return staged
   },
-  async stagedSlidesFile() {
+  async stagedSlidesFile(id) {
     if (!staged) throw new ApiError(404, { error: 'slides_none' }, '404')
+    if (id !== staged.id) throw new ApiError(409, { error: 'staged_slides_changed' }, '409')
     return new Blob([mockPdfBytes()], { type: 'application/pdf' })
   },
   async deleteStagedSlides() {

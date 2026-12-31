@@ -3,6 +3,7 @@ package meetingapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"image"
 	"image/png"
 	"net/http"
@@ -42,6 +43,7 @@ func TestStagedSlideRoutesWhoMayDoWhat(t *testing.T) {
 	h := routes.Handler(http.NotFoundHandler())
 	var picture bytes.Buffer
 	_ = png.Encode(&picture, image.NewGray(image.Rect(0, 0, 2, 2)))
+	var last []byte
 	call := func(method, path, bot string, body []byte) int {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))
 		req.Header.Set("Content-Type", "image/png")
@@ -53,11 +55,18 @@ func TestStagedSlideRoutesWhoMayDoWhat(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
+		last = w.Body.Bytes()
 		return w.Code
 	}
 	const list, file = "/api/meeting/staged-slides", "/api/meeting/staged-slides/file"
 	put := func(bot, as string, body []byte) int {
 		return call("PUT", "/api/bots/"+bot+"/meeting/slides", as, body)
+	}
+	download := func() int {
+		call("GET", list, "", nil)
+		var v struct{ Staged struct{ ID string } }
+		_ = json.Unmarshal(last, &v)
+		return call("GET", file+"?id="+v.Staged.ID, "", nil)
 	}
 	for _, c := range []struct {
 		what      string
@@ -74,12 +83,15 @@ func TestStagedSlideRoutesWhoMayDoWhat(t *testing.T) {
 		{"bot downloads", call("GET", file, "lead", nil), 403},
 		{"bot removes", call("DELETE", list, "lead", nil), 403},
 		{"user reads", call("GET", list, "", nil), 200},
-		{"user downloads", call("GET", file, "", nil), 200},
+		{"user downloads without an id", call("GET", file, "", nil), 409},
 		{"user removes", call("DELETE", list, "", nil), 200},
 		{"specialist", put("expert", "expert", picture.Bytes()), 200},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %d, want %d", c.what, c.got, c.want)
 		}
+	}
+	if got := download(); got != 200 {
+		t.Error("user downloads the shown deck", got)
 	}
 }

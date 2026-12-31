@@ -2362,6 +2362,59 @@ for (const [code, message] of [[404, '檔案已過期或不存在'], [409, '這�
   })
 }
 
+test('the download names the shown deck', async () => {
+  const asked: string[] = []
+  const { calls, press } = await slidesRig({
+    api: {
+      stagedSlidesFile: async (id) => {
+        asked.push(id)
+        return new Blob(['x'])
+      },
+    },
+  })
+  await press('meeting-staged-share')
+  assert.deepEqual(asked, ['d1'])
+  assert.ok(calls.includes('share'))
+})
+
+test('a replaced deck refreshes the card and is not shared', async () => {
+  let current = DECK
+  const { calls, q, press, status } = await slidesRig({
+    api: {
+      stagedSlides: async () => current,
+      stagedSlidesFile: async () => {
+        current = { ...DECK, id: 'd2', filename: '新版簡報.pdf' }
+        throw new ApiError(409, { error: 'staged_slides_changed' }, '409')
+      },
+    },
+  })
+  await press('meeting-staged-share')
+  assert.deepEqual(calls, [])
+  assert.equal(status(), '簡報已更新，請確認檔名後再按「開始分享」')
+  assert.ok(q('meeting-staged')!.textContent!.includes('新版簡報.pdf'))
+  assert.equal(q('meeting-slide-file'), null)
+  assert.equal(q('meeting-staged-share')!.disabled, false)
+})
+
+test('the prepared card says the deck goes with the meeting and its picker says choosing shares', async () => {
+  const { q, press } = await slidesRig()
+  assert.ok(q('meeting-staged')!.textContent!.includes('會議結束後自動移除，彩排後需請 Bot 重新準備'))
+  await press('meeting-slides-change')
+  assert.equal(q('meeting-slides-replace-note')!.textContent, '選好檔案後會直接開始分享')
+})
+
+test('a lost share picker says choosing shares', async () => {
+  const { q, press } = await slidesRig({ state: { pages: 3, page: 2, phase: 'lost', ended: 'detached' } })
+  await press('meeting-slides-change')
+  assert.equal(q('meeting-slides-replace-note')!.textContent, '選好檔案後會直接開始分享')
+})
+
+test('the first picker has no replacement note', async () => {
+  const { q, press } = await slidesRig({ api: { stagedSlides: async () => null } })
+  await press('meeting-slides-open')
+  assert.equal(q('meeting-slides-replace-note'), null)
+})
+
 test('the mock prepared deck is a real three page PDF shown as 1/3 then 2/3', async () => {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   resetMockMeeting()
