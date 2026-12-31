@@ -111,7 +111,7 @@ func TestUpcomingApproval(t *testing.T) {
 		synctest.Wait()
 		syncList(300, false)
 		advance(time.Hour)
-		if len(s.agenda.ticks) != 1 {
+		if _, ok := s.agenda.ticks["bot/m"]; ok {
 			t.Fatal("expired approval")
 		}
 	})

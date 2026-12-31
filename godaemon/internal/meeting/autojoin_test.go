@@ -97,8 +97,10 @@ func TestNewMeetingsAreTickedOnlyWhenTheSwitchIsOn(t *testing.T) {
 			t.Fatal("turning off unticked")
 		}
 		advance(4 * time.Hour)
-		if len(s.agenda.ticks) != 1 {
-			t.Fatal("not pruned", s.agenda.ticks)
+		for k := range s.agenda.ticks {
+			if !strings.HasPrefix(k, "/") {
+				t.Fatal("not pruned", s.agenda.ticks)
+			}
 		}
 	})
 }
@@ -118,4 +120,75 @@ func TestTheFirstListEverSeenIsNotTicked(t *testing.T) {
 			t.Fatal("a meeting listed before anything was remembered was ticked")
 		}
 	})
+}
+
+func TestATurnedDownMeetingStaysRememberedPastItsEnd(t *testing.T) {
+	for name, turnDown := range map[string][]string{
+		"unticked": {`{"auto":false}`},
+		"skipped":  {`{"skipped":true}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, _ := setup(t)
+				s.cfg.AutoJoinNew = func() bool { return true }
+				guest := true
+				sync := func(list ...appointment) {
+					t.Helper()
+					if _, err := s.replaceUpcoming(t.Context(), "bot", append([]appointment{}, list...)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				restart := func() {
+					t.Helper()
+					if err := s.Shutdown(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					cfg := s.cfg
+					restarted, err := New(t.Context(), cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					s = restarted
+				}
+				remembered := func(key string) (tick, bool) {
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					v, ok := s.agenda.ticks[key]
+					return v, ok
+				}
+				v := appointment{ID: "m", Title: "test", Start: time.Now().Add(time.Hour), End: time.Now().Add(2 * time.Hour), Guest: &guest}
+				sync()
+				sync(v)
+				if got, _ := remembered("bot/m"); !got.Auto {
+					t.Fatal("not ticked when new")
+				}
+				for _, body := range turnDown {
+					if _, err := putMeeting(t, s, "bot", "m", body); err != nil {
+						t.Fatal(err)
+					}
+				}
+				sync()
+				advance(3 * time.Hour)
+				restart()
+				ended := v
+				ended.Start, ended.End = time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour)
+				sync(ended)
+				v.Start, v.End = time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)
+				sync(v)
+				if got, ok := remembered("bot/m"); got.Auto || got.Skipped {
+					t.Fatal(got, ok)
+				}
+				advance(2*time.Hour + seenKeep - time.Minute)
+				restart()
+				if _, ok := remembered("/m"); !ok {
+					t.Fatal("forgotten early")
+				}
+				advance(2 * time.Minute)
+				restart()
+				if _, ok := remembered("/m"); ok {
+					t.Fatal("kept too long")
+				}
+			})
+		})
+	}
 }

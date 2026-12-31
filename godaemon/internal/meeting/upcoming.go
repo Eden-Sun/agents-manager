@@ -23,6 +23,8 @@ const baselineKey = "/"
 
 const seenRoom = 896
 
+const seenKeep = 30 * 24 * time.Hour
+
 var eventID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.:@+-]{0,191}$`)
 var errNotDue = errors.New("meeting_not_due")
 
@@ -49,6 +51,10 @@ type tick struct {
 
 func (t tick) idle() bool {
 	return !t.Auto && !t.Notified && !t.Joined && !t.Skipped && t.Role == ""
+}
+
+func seenMark(start, end time.Time) tick {
+	return tick{Start: start, End: end.Add(seenKeep)}
 }
 
 func skipped(ticks map[string]tick, id string) bool {
@@ -239,8 +245,11 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 	for _, v := range list {
 		suffix := "/" + v.ID
 		if !now.Before(v.End) {
+			if _, ok := next[suffix]; ok {
+				next[suffix] = seenMark(v.Start, v.End)
+			}
 			for k := range next {
-				if strings.HasSuffix(k, suffix) {
+				if k != suffix && strings.HasSuffix(k, suffix) {
 					delete(next, k)
 				}
 			}
@@ -249,7 +258,7 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 		_, seen := next[suffix]
 		fresh := !seen && len(tickBots(next, v.ID)) == 0
 		if seen || len(next) < seenRoom {
-			next[suffix] = tick{Start: v.Start, End: v.End}
+			next[suffix] = seenMark(v.Start, v.End)
 			if autoNew && baselined && fresh && v.Start.After(now) {
 				next[bot+suffix] = tick{Start: v.Start, End: v.End, Auto: true}
 			}
@@ -413,7 +422,7 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		next := maps.Clone(a.ticks)
 		t := next[k]
 		t.Start, t.End = v.Start, v.End
-		next["/"+id] = tick{Start: v.Start, End: v.End}
+		next["/"+id] = seenMark(v.Start, v.End)
 		if body.Auto != nil {
 			t.Auto = *body.Auto
 			if body.Silent == nil {
