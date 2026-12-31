@@ -43,6 +43,7 @@ import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { VoiceCallButton } from './VoiceCallButton'
 import { UpcomingMeetings } from '../meeting/UpcomingMeetings'
+import { MeetingFloatSlot } from '../meeting/floatSlot'
 import { PhoneComposerCard } from './PhoneComposerCard'
 import { BigButtonSlot } from './BigButtonSlot'
 import { FIELD_MIN_COLD, usePhoneComposer } from '../hooks/usePhoneComposer'
@@ -836,6 +837,7 @@ function MessageList({ botId }: { botId: string }) {
       <LastAskPeek key={botId} msg={lastAsk} turnId={turnId} onJump={() => jumpTo(lastAsk.id)} />
     ) : null}
     <JumpToBottom show={!tail.atBottom && list.length > 0} onClick={tail.toBottom} />
+    <MeetingFloatSlot botId={botId} />
     </div>
   )
 }
