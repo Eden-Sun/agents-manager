@@ -3,6 +3,7 @@ import { useT } from '../lib/i18n'
 import { getMeetingApi } from './api'
 import type { Meeting, StagedSlides } from './types'
 import type { SlidesCancel } from './slides'
+import { setSlideTab, slideTab, useMeetingStore } from './store'
 
 interface SlideState {
   sharing: boolean
@@ -85,9 +86,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const totalPolls = useRef(0)
   const pressedAt = useRef(0)
   const workRef = useRef<Work | null>(null)
-  const deckRef = useRef(0)
-  const [notMine, setNotMine] = useState(false)
-  const notMineRef = useRef(false)
+  const notMine = useMeetingStore((s) => s.slideTabs?.[meeting.id]?.notMine === true)
   const [unsent, setUnsent] = useState(false)
   const meetingRef = useRef(meeting.id)
   meetingRef.current = meeting.id
@@ -115,13 +114,9 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
 
   const api = () => getMeetingApi()
 
-  const markMine = (mine: boolean) => {
-    notMineRef.current = !mine
-    setNotMine(!mine)
-  }
-  const dropDeck = () => {
-    deckRef.current = 0
-    markMine(false)
+  const dropDeck = (meetingId: string) => {
+    setSlideTab(meetingId, { deck: 0, notMine: true })
+    if (meetingId !== meetingRef.current) return
     setPending(false)
     setFailed(null)
     setUnsent(false)
@@ -132,12 +127,14 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   }
 
   const slides = async (command: string, label?: string) => {
-    if (notMineRef.current && (command === 'share' || command === 'next' || command === 'previous')) return null
-    const seen = { meetingId: meetingRef.current, deck: deckRef.current }
+    const meetingId = meetingRef.current
+    const tab = slideTab(meetingId)
+    if (tab.notMine && (command === 'share' || command === 'next' || command === 'previous')) return null
+    const seen = { meetingId, deck: tab.deck }
     try {
       return await api().slides(command, label, seen)
     } catch (e) {
-      if (staleTab(e) && deckRef.current === seen.deck) dropDeck()
+      if (staleTab(e) && slideTab(seen.meetingId).deck === seen.deck) dropDeck(seen.meetingId)
       throw e
     }
   }
@@ -202,8 +199,8 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     void loadStaged()
     return () => {
       cancelRef.current.cancelled = true
-      deckRef.current = 0
       setPending(false)
+      setUnsent(false)
       setBlobs([])
       setLocalPages(0)
       setLocalName(null)
@@ -289,7 +286,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   }
 
   const startShare = async (label?: string) => {
-    if (workRef.current || notMineRef.current) return
+    if (workRef.current || slideTab(meetingRef.current).notMine) return
     await press(label)
   }
 
@@ -324,8 +321,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         await api().slidesPagesPut(i + 1, converted[i], seen)
       }
       const count = await api().slidesPagesFinish(seen)
-      deckRef.current = seen.deck
-      markMine(true)
+      setSlideTab(meetingId, { deck: seen.deck, notMine: false })
       const [first] = decks
       setBlobs(converted)
       setLocalPages(count)
@@ -335,7 +331,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       setState((s) => (s ? { ...s, pages: count, page: 1, ended: null, phase: null } : s))
       ready = !cancel.cancelled
     } catch (e) {
-      if (staleTab(e)) dropDeck()
+      if (staleTab(e)) dropDeck(meeting.id)
       else if (!cancel.cancelled) {
         const code = errorCode(e)
         setFailed(code)

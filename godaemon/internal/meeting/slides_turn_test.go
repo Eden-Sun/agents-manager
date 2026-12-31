@@ -223,3 +223,29 @@ func TestSlidesTwoQuickTurns(t *testing.T) {
 		t.Fatalf("turns: %v %v page %d", a, b, r.slides.currentNow())
 	}
 }
+
+func TestSlidesUnknownScreenIsClearedOnlyWhenTheShareEnded(t *testing.T) {
+	for name, end := range map[string]func(*Service, *session){
+		"confirmed stop": func(s *Service, _ *session) { _, _ = s.Slides(t.Context(), "stop", "", "") },
+		"page stopped":   func(s *Service, r *session) { s.handleSlidesEvent(r, `{"code":"stopped_by_page","connections":1}`) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, r := sharedDeck(t)
+			f.slideShowFail, f.slideStopFails = true, true
+			if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Slides(t.Context(), "stop", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if !r.slides.screenIsUnknown() {
+				t.Fatal("a failed stop cleared the unknown screen")
+			}
+			f.slideStopFails = false
+			end(s, r)
+			if r.slides.screenIsUnknown() {
+				t.Fatal("still unknown after the share ended")
+			}
+		})
+	}
+}

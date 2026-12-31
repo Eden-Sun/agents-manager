@@ -93,6 +93,7 @@ type fake struct {
 	slideEnded       string
 	slideShowFail    bool
 	slideStateErr    error
+	slideStopFails   bool
 	slideWriteFails  int
 	slideFailPage    int
 	alone            time.Time
@@ -168,6 +169,9 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 			m["ended"] = f.slideEnded
 		}
 		return m, nil
+	}
+	if cmd == "stop" && f.slideStopFails {
+		return false, nil
 	}
 	if cmd == "written" {
 		if f.slideWriteFails > 0 {

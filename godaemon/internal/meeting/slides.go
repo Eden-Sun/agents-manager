@@ -717,12 +717,14 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		s.slideLog(r, "share", result, &candidates, already, labelled, label)
 		return out, serr
 	case "stop":
-		pages.setScreenUnknown(false)
 		out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, cmd, label)
 		serr = slidesJoinerErr(serr)
 		result := "ok"
 		if serr != nil {
 			result = "other"
+		}
+		if stopped, _ := out.(bool); stopped && serr == nil {
+			pages.setScreenUnknown(false)
 		}
 		s.slideLog(r, "stop", result, nil, false, false)
 		return out, serr
@@ -891,6 +893,7 @@ func (s *Service) closeSlideShare(r *session, reason string, conns int64, ctrl s
 	}
 	p.mu.Lock()
 	p.closed = p.closed || reason == "meeting_ended"
+	p.screenUnknown = false
 	if !p.active {
 		p.mu.Unlock()
 		return

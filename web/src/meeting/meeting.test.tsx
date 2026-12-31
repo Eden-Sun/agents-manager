@@ -2597,3 +2597,47 @@ test('an unconfirmed send is a quiet note until frames rise, and a failed restor
     clock.restore()
   }
 })
+
+test('minimising and reopening the sheet keeps the deck number and the mark, per meeting', async () => {
+  const seen: string[] = []
+  let stale = false
+  let pages = 0
+  const { press, q } = await slidesRig({
+    api: {
+      slides: async (cmd, _label, at) => {
+        seen.push(`${cmd}:${at?.meetingId}:${at?.deck}`)
+        if (stale && cmd === 'next') throw Object.assign(new Error('409'), { status: 409, body: { error: 'deck_changed' } })
+        return cmd === 'state' ? { sharing: pages > 0, phase: pages > 0 ? 'sharing' : 'idle', pages, page: 2, error: false } : { ok: true }
+      },
+      slidesPagesBegin: async () => ({ deck: 4 }),
+      slidesPagesPut: async () => true,
+      slidesPagesFinish: async () => (pages = 3),
+    },
+  })
+  const reopen = async () => {
+    await act(async () => useMeetingStore.setState({ sheetOpen: false }))
+    await settle()
+    assert.equal(q('meeting-slides'), null)
+    await act(async () => useMeetingStore.setState({ sheetOpen: true }))
+    await settle()
+  }
+  await press('meeting-staged-share')
+  await reopen()
+  await press('meeting-slide-next')
+  assert.ok(seen.includes('next:m-rig:4'), seen.join(' '))
+  stale = true
+  await press('meeting-slide-next')
+  await reopen()
+  seen.length = 0
+  for (const k of ['meeting-slide-next', 'meeting-slide-prev', 'meeting-slide-share', 'meeting-slide-resume']) assert.equal(q(k), null, k)
+  assert.ok(q('meeting-slide-stop'))
+  assert.ok(seen.every((s) => s.startsWith('state:')), seen.join(' '))
+  stale = false
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { id: 'm-next', bot_id: 'b1', state: 'in_meeting', ready: true, participants: 2, listen: false, speak: 'off', joined_at: new Date().toISOString(), alone_until: null, met: true, slides: true } })
+  })
+  await settle()
+  await reopen()
+  await press('meeting-slide-next')
+  assert.ok(seen.includes('next:m-next:0'), seen.join(' '))
+})
