@@ -4,7 +4,7 @@ import { useRef } from 'react'
 import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { sharedMock } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
-import { computeDailyMarks, type QuotaHistorySample } from '../lib/quotaDailyMarks'
+import { computeDailyMarks, formatDailySummary, type QuotaHistorySample } from '../lib/quotaDailyMarks'
 import { parseQuotaHistoryResponse, resetQuotaHistoryCache } from '../api/quotaHistory'
 import { QuotaDailyMarks } from './QuotaDailyMarks'
 import { QuotaStrip } from './QuotaStrip'
@@ -199,79 +199,120 @@ test('parseQuotaHistoryResponse keeps claude_gpt weekly rows as claudeGptWeekly 
   assert.deepEqual(parsed.fable.map((s) => s.leftPct), [40])
 })
 
-test('agy popover draws daily marks on G 7d and C 7d only, with the daily deltas in the row title', { timeout: 30_000 }, async () => {
+const G_POINTS: [number, number][] = [[120, 97], [96, 88], [72, 75], [48, 60], [24, 41], [1, 19]]
+const C_POINTS: [number, number][] = [[144, 98], [120, 93], [96, 85], [72, 66], [48, 49], [24, 27], [1, 9]]
+const samplesOf = (points: [number, number][], now: number): QuotaHistorySample[] => points.map(([h, l]) => ({ at: now - h * HOUR, leftPct: l }))
+const agyWin = (remaining: number, h: number) => ({
+  used_pct: 100 - remaining,
+  resets_at: new Date(Date.now() + h * HOUR).toISOString(),
+  low: remaining < 30,
+  critical: remaining < 5,
+  observed_at: null,
+})
+
+async function mountAgyPopover(agy: Record<string, unknown>): Promise<{ restore: () => void; agyRow: () => HTMLElement }> {
   resetQuotaHistoryCache()
   mockApi(sharedMock)
   const serve = globalThis.fetch
-  const sampleRows = (pool: string, points: [number, number][]) =>
+  const rowsFor = (pool: string, points: [number, number][]) =>
     points.map(([hoursAgo, left]) => ({ key: '', pool, five_used: 0, week_used: 100 - left, at: new Date(Date.now() - hoursAgo * HOUR).toISOString() }))
-  const rows = [
-    ...sampleRows('seven_day', [[120, 97], [96, 88], [72, 75], [48, 60], [24, 41], [1, 19]]),
-    ...sampleRows('claude_gpt_seven_day', [[144, 98], [120, 93], [96, 85], [72, 66], [48, 49], [24, 27], [1, 9]]),
-  ]
+  const rows = [...rowsFor('seven_day', G_POINTS), ...rowsFor('claude_gpt_seven_day', C_POINTS)]
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     if (!url.pathname.endsWith('/quota/history')) return serve(input, init)
     const key = url.searchParams.get('identity') ?? ''
     return new Response(JSON.stringify({ samples: rows.map((r) => ({ ...r, key })) }), { status: 200 })
   }) as typeof fetch
+  const restore = () => {
+    globalThis.fetch = serve
+    resetStoreForTest()
+  }
   await useStore.getState().refreshState()
   await useStore.getState().loadQuota()
-  const win = (remaining: number, h: number) => ({
-    used_pct: 100 - remaining,
-    resets_at: new Date(Date.now() + h * HOUR).toISOString(),
-    low: remaining < 30,
-    critical: remaining < 5,
-    observed_at: null,
-  })
-  try {
-    await act(async () => {
-      useStore.setState((s) => ({ localTools: { ...s.localTools, agy: { ...s.localTools.agy, logged_in: true } } }))
-      useStore.setState((s) => ({
-        quota: {
-          ...s.quota,
-          agy: {
-            five_hour: win(100, 4),
-            seven_day: win(18, 44),
-            fable: null,
-            argon_weekly: win(60, 100),
-            claude_gpt_five_hour: win(100, 4),
-            claude_gpt_weekly: win(8, 12),
-            reset_credits: null,
-            limit_hit: null,
-            plan: null,
-            updated_at: new Date().toISOString(),
-            source: 'agy-usage',
-            account: null,
-            host: 'local',
-            stale: false,
-          },
+  await act(async () => {
+    useStore.setState((s) => ({ localTools: { ...s.localTools, agy: { ...s.localTools.agy, logged_in: true } } }))
+    useStore.setState((s) => ({
+      quota: {
+        ...s.quota,
+        agy: {
+          five_hour: agyWin(100, 4),
+          seven_day: agyWin(18, 44),
+          fable: null,
+          argon_weekly: null,
+          claude_gpt_five_hour: agyWin(100, 4),
+          claude_gpt_weekly: agyWin(8, 12),
+          reset_credits: null,
+          limit_hit: null,
+          plan: null,
+          updated_at: new Date().toISOString(),
+          source: 'agy-usage',
+          account: null,
+          host: 'local',
+          stale: false,
+          ...agy,
         },
-      }))
-    })
-    await mount(<QuotaStrip />)
-    await until(() => document.querySelector('.quota-hp.agy .quota-bars-open') !== null, 'agy 額度條')
-    await click(document.querySelector<HTMLElement>('.quota-hp.agy .quota-bars-open')!)
-    await until(() => document.querySelector('.quota-pop-row .quota-pool-win [data-daily-tick]') !== null, 'agy 7d daily marks')
-    const agyRow = [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
-    assert.ok(agyRow, 'agy popover row renders')
-    const [gGroup, cGroup] = [...agyRow.querySelectorAll<HTMLElement>('.quota-pool-group')]
+      },
+    }))
+  })
+  await mount(<QuotaStrip />)
+  await until(() => document.querySelector('.quota-hp.agy .quota-bars-open') !== null, 'agy 額度條')
+  await click(document.querySelector<HTMLElement>('.quota-hp.agy .quota-bars-open')!)
+  const agyRow = () => [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
+  await until(() => agyRow()?.querySelector('[data-daily-tick]') != null, 'agy 7d daily marks')
+  return { restore, agyRow }
+}
+
+test('agy popover draws daily marks on G 7d and C 7d only, with the daily deltas in the row title', { timeout: 30_000 }, async () => {
+  const { restore, agyRow } = await mountAgyPopover({})
+  try {
+    const row = agyRow()
+    const [gGroup, cGroup] = [...row.querySelectorAll<HTMLElement>('.quota-pool-group')]
     assert.ok(gGroup && cGroup, 'G and C pool groups render')
-    const row = (group: HTMLElement, tag: string) => [...group.querySelectorAll<HTMLElement>('.quota-pool-win')].find((r) => r.querySelector('.quota-pool-tag')?.textContent === tag)!
+    const pick = (group: HTMLElement, tag: string) => [...group.querySelectorAll<HTMLElement>('.quota-pool-win')].find((r) => r.querySelector('.quota-pool-tag')?.textContent === tag)!
     const ticks = (el: Element) => el.querySelectorAll('[data-daily-tick]').length
-    const gSeven = row(gGroup!, '7d')
-    const cSeven = row(cGroup!, '7d')
+    const gSeven = pick(gGroup!, '7d')
+    const cSeven = pick(cGroup!, '7d')
     assert.ok(ticks(gSeven) > 0, 'G 7d has daily ticks')
     assert.ok(ticks(cSeven) > 0, 'C 7d has daily ticks')
-    assert.equal(ticks(row(gGroup!, '5h')), 0, 'G 5h has no daily ticks')
-    assert.equal(ticks(row(cGroup!, '5h')), 0, 'C 5h has no daily ticks')
-    assert.equal(ticks(agyRow), ticks(gSeven) + ticks(cSeven), 'no daily ticks on agy 5h, Argon or Fable')
+    assert.equal(ticks(pick(gGroup!, '5h')), 0, 'G 5h has no daily ticks')
+    assert.equal(ticks(pick(cGroup!, '5h')), 0, 'C 5h has no daily ticks')
+    assert.equal(ticks(row), ticks(gSeven) + ticks(cSeven), 'no daily ticks on agy 5h, Argon or Fable')
     assert.match(gSeven.title, /d1 \u2212\d+/, 'G 7d title lists the daily deltas')
     assert.match(gSeven.getAttribute('aria-label') ?? '', /d1 \u2212\d+/, 'G 7d aria-label lists the daily deltas')
     assert.match(cSeven.title, /d1 \u2212\d+/, 'C 7d title lists the daily deltas')
-    assert.doesNotMatch(row(gGroup!, '5h').title, /d\d \u2212/, 'G 5h title has no daily deltas')
+    assert.doesNotMatch(pick(gGroup!, '5h').title, /d\d \u2212/, 'G 5h title has no daily deltas')
   } finally {
-    globalThis.fetch = serve
-    resetStoreForTest()
+    restore()
+  }
+})
+
+test('bucketless limit hit: G 7d and C 7d daily summaries use the zero bar, like the bar itself', { timeout: 30_000 }, async () => {
+  const now = Date.now()
+  const limit_hit = { message: 'hit', until: null, at: new Date(now).toISOString(), bucket: null }
+  const { restore, agyRow } = await mountAgyPopover({ limit_hit })
+  try {
+    const [gGroup, cGroup] = [...agyRow().querySelectorAll<HTMLElement>('.quota-pool-group')]
+    const pick = (group: HTMLElement, tag: string) => [...group.querySelectorAll<HTMLElement>('.quota-pool-win')].find((r) => r.querySelector('.quota-pool-tag')?.textContent === tag)!
+    const gExpected = formatDailySummary(computeDailyMarks({ samples: samplesOf(G_POINTS, now), currentLeftPct: 0, resetsAt: new Date(now + 44 * HOUR).toISOString(), now }).gaps)
+    const cExpected = formatDailySummary(computeDailyMarks({ samples: samplesOf(C_POINTS, now), currentLeftPct: 0, resetsAt: new Date(now + 12 * HOUR).toISOString(), now }).gaps)
+    assert.ok(gExpected && cExpected, 'expected summaries are non-empty')
+    assert.equal(pick(gGroup!, '7d').title, gExpected, 'G 7d summary is computed from the zero bar')
+    assert.equal(pick(cGroup!, '7d').title, cExpected, 'C 7d summary is computed from the zero bar')
+  } finally {
+    restore()
+  }
+})
+
+test('bucketless limit hit on the agy 7d PopWindow fallback: summary uses the zero bar', { timeout: 30_000 }, async () => {
+  const now = Date.now()
+  const limit_hit = { message: 'hit', until: null, at: new Date(now).toISOString(), bucket: null }
+  const { restore, agyRow } = await mountAgyPopover({ five_hour: null, limit_hit })
+  try {
+    const withTicks = [...agyRow().querySelectorAll<HTMLElement>('.quota-pop-line:not(.quota-pool-win)')].filter((el) => el.querySelector('[data-daily-tick]'))
+    assert.equal(withTicks.length, 1, 'only the 7d PopWindow carries daily marks')
+    const expected = formatDailySummary(computeDailyMarks({ samples: samplesOf(G_POINTS, now), currentLeftPct: 0, resetsAt: new Date(now + 44 * HOUR).toISOString(), now }).gaps)
+    assert.equal(withTicks[0]!.title, expected, '7d PopWindow summary is computed from the zero bar')
+  } finally {
+    restore()
   }
 })

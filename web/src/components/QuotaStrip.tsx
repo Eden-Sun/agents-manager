@@ -1338,7 +1338,7 @@ function PopWindow({
   const shownName = scaledWindowName(name, scale?.unit ?? null)
   const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(name, pct, left, scale.unit, t) : undefined
   const dailySummary = dailySamples?.length
-    ? formatDailySummary(computeDailyMarks({ samples: dailySamples, currentLeftPct: hz ? 0 : pct, resetsAt: effReset, now, factor: scale?.factor ?? 1 }).gaps)
+    ? formatDailySummary(computeDailyMarks({ samples: dailySamples, currentLeftPct: hz || hit ? 0 : pct, resetsAt: effReset, now, factor: scale?.factor ?? 1 }).gaps)
     : ''
   const rowTitle = [scaleTitle, dailySummary].filter(Boolean).join(' · ') || undefined
   return (
