@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { dialogOpen } from '../lib/dialogOpen'
 import { useT } from '../lib/i18n'
+import { useDismiss } from '../lib/useDismiss'
 import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import { meetingCodeMessage } from './copy'
@@ -52,29 +54,15 @@ function Card({ botId }: { botId: string }) {
     observer.observe(wrap)
     return () => observer.disconnect()
   }, [popOpen, slot, items?.length])
-  useEffect(() => {
-    if (!popOpen) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node) || popRef.current?.contains(e.target) || fabRef.current?.contains(e.target)) return
-      setLaterOpen(false)
-      window.setTimeout(() => {
-        if (document.activeElement === document.body) fabRef.current?.focus({ preventScroll: true })
-      })
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      e.preventDefault()
-      e.stopPropagation()
-      setLaterOpen(false)
-      fabRef.current?.focus({ preventScroll: true })
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [popOpen])
+  const floatRef = useMemo(() => ({ current: slot ?? null }), [slot])
+  useDismiss(popOpen, floatRef, via => {
+    if (dialogOpen() || document.querySelector('[role="menu"]')) return
+    setLaterOpen(false)
+    if (via === 'escape') fabRef.current?.focus({ preventScroll: true })
+    else window.setTimeout(() => {
+      if (document.activeElement === document.body) fabRef.current?.focus({ preventScroll: true })
+    })
+  }, 'pointerdown')
   if (!items?.length) return null
   const liveOwn = Boolean(meeting && meeting.bot_id === botId && isMeetingLive(meeting.state))
   const isSoon = (m: UpcomingItem) => Date.parse(m.start) <= now + 1800000
@@ -177,7 +165,12 @@ function Card({ botId }: { botId: string }) {
       fabRef.current?.focus({ preventScroll: true })
     }
     return <>
-      {liveOwn && <div className="upcoming-meetings">{returnRow}</div>}
+      {(liveOwn || (!popOpen && (replacedBotId || error))) && (
+        <div className="upcoming-meetings">
+          {returnRow}
+          {!popOpen && notes}
+        </div>
+      )}
       {slot && createPortal(<>
         {popOpen && (
           <div ref={popRef} className={`upcoming-meetings is-pop${sheet ? ' is-sheet' : ''}`} role="dialog" aria-label={label} data-k="upcoming-later-list">
