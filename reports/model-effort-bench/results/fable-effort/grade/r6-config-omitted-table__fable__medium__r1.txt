@@ -1,0 +1,18 @@
+$ go build ./... rc=0
+go-shim: 在本機沙箱跑（build 名額 1/不限）
+
+
+$ go vet ./internal/config/ ./internal/tomltext/ rc=0
+go-shim: 在本機沙箱跑（build 名額 1/4）
+
+
+$ go test ./internal/config/ ./internal/tomltext/ rc=1 build_failed=False
+PASS
+ok  	github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext	0.005s
+    owned_sections_test.go:243: seed "[codex]\nSTOP_HOOK = true # keep\n" lost:
+    owned_sections_test.go:243: seed "[judge]\nENABLED = true # keep\n" lost:
+    owned_sections_test.go:243: seed "[agents]\nMODEL_MODE = 'x' # keep\n" lost:
+--- FAIL: TestOmittedTableKeepsItsHeaderUnknownKeysAndComments (0.00s)
+FAIL
+FAIL	github.com/Eden-Sun/agents-manager/godaemon/internal/config	0.165s
+go-shim: 在本機沙箱跑（light 名額 1/8）

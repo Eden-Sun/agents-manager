@@ -1,0 +1,155 @@
+diff --git a/godaemon/internal/projectrelocate/journal.go b/godaemon/internal/projectrelocate/journal.go
+index 7ee7cff..35ef275 100644
+--- a/godaemon/internal/projectrelocate/journal.go
++++ b/godaemon/internal/projectrelocate/journal.go
+@@ -138,11 +138,6 @@ func (r Relocator) resume(ctx context.Context, project *db.Project, open *journa
+ 		return nil, true, ports.NewLcConflict("relocate_pending", map[string]any{"project_id": project.ID, "host": project.Host, "old": open.Old, "new": open.New})
+ 	}
+ 	rel := open.relocation(project.Host)
+-	set, err := r.lockIdle(ctx, project.ID)
+-	if err != nil {
+-		return nil, true, err
+-	}
+-	rel.Release = set
+ 	return &rel, true, nil
+ }
+ 
+diff --git a/godaemon/internal/projectrelocate/relocate.go b/godaemon/internal/projectrelocate/relocate.go
+index f200871..5de4530 100644
+--- a/godaemon/internal/projectrelocate/relocate.go
++++ b/godaemon/internal/projectrelocate/relocate.go
+@@ -187,11 +187,64 @@ func (r Relocator) probe(ctx context.Context, host, path string) (bool, string,
+ 	return isDir, strings.TrimRight(home, "/"), err
+ }
+ 
++type planned struct {
++	rel    *core.Relocation
++	path   string
++	intent string
++}
++
+ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*core.Relocation, error) {
+ 	newPath, err := NormalizePath(rawPath)
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	first, err := r.plan(ctx, projectID, newPath)
++	if err != nil || first.rel == nil {
++		return nil, err
++	}
++	unlock, err := r.lockIdle(ctx, projectID)
++	if err != nil {
++		return nil, err
++	}
++	rel := first.rel
++	changed, err := r.changedSince(ctx, projectID, first)
++	if err == nil && changed {
++		var again planned
++		again, err = r.plan(ctx, projectID, newPath)
++		rel = again.rel
++	}
++	if err != nil || rel == nil {
++		unlock()
++		return nil, err
++	}
++	rel.Release = unlock
++	return rel, nil
++}
++
++func (r Relocator) changedSince(ctx context.Context, projectID string, seen planned) (bool, error) {
++	var project *db.Project
++	var open *journal
++	if err := r.Store.Read(func(q db.CoreConn) error {
++		var err error
++		if project, err = db.ProjectByID(ctx, q, projectID); err != nil {
++			return err
++		}
++		open, err = r.openJournal(ctx, q, projectID)
++		return err
++	}); err != nil {
++		return false, upstream(err)
++	}
++	if project == nil || project.DeletedAt != nil || project.HandedOffTo != nil || project.Path != seen.path {
++		return true, nil
++	}
++	intent := ""
++	if open != nil {
++		intent = open.ID
++	}
++	return intent != seen.intent, nil
++}
++
++func (r Relocator) plan(ctx context.Context, projectID, newPath string) (planned, error) {
+ 	var project *db.Project
+ 	var live []db.Project
+ 	var open *journal
+@@ -206,13 +259,13 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
+ 		live, err = stateview.LiveProjects(ctx, q)
+ 		return err
+ 	}); err != nil {
+-		return nil, upstream(err)
++		return planned{}, upstream(err)
+ 	}
+ 	if project == nil || project.DeletedAt != nil {
+-		return nil, &ports.LcError{Kind: ports.LcNotFound, Message: "project"}
++		return planned{}, &ports.LcError{Kind: ports.LcNotFound, Message: "project"}
+ 	}
+ 	if project.HandedOffTo != nil {
+-		return nil, ports.NewLcConflict("handed_off", map[string]any{"project_id": projectID, "handed_off_to": *project.HandedOffTo})
++		return planned{}, ports.NewLcConflict("handed_off", map[string]any{"project_id": projectID, "handed_off_to": *project.HandedOffTo})
+ 	}
+ 	notFound := func(p string) error {
+ 		return &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{"error": "bad_request", "reason": "path_not_found", "host": project.Host, "path": p}}
+@@ -220,38 +273,40 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
+ 	if project.Host == localHost {
+ 		c, err := filepath.EvalSymlinks(newPath)
+ 		if err != nil {
+-			return nil, notFound(newPath)
++			return planned{}, notFound(newPath)
+ 		}
+ 		abs, err := filepath.Abs(c)
+ 		if err != nil {
+-			return nil, notFound(newPath)
++			return planned{}, notFound(newPath)
+ 		}
+ 		newPath = strings.TrimRight(abs, "/")
+ 	}
++	out := planned{path: project.Path}
+ 	if rel, handled, err := r.resume(ctx, project, open, newPath); handled {
+-		return rel, err
++		if err != nil {
++			return planned{}, err
++		}
++		out.rel, out.intent = rel, rel.Intent
++		return out, nil
+ 	}
+ 	old := strings.TrimRight(project.Path, "/")
+ 	if newPath == old {
+-		return nil, nil
++		return out, nil
+ 	}
+ 	for _, p := range live {
+ 		if p.ID != projectID && p.Host == project.Host && strings.TrimRight(p.Path, "/") == newPath {
+-			return nil, ports.NewLcConflict("path_taken", map[string]any{"project_id": projectID, "host": project.Host, "path": newPath})
++			return planned{}, ports.NewLcConflict("path_taken", map[string]any{"project_id": projectID, "host": project.Host, "path": newPath})
+ 		}
+ 	}
+ 	isDir, home, err := r.probe(ctx, project.Host, newPath)
+ 	if err != nil {
+-		return nil, err
++		return planned{}, err
+ 	}
+ 	if !isDir {
+-		return nil, notFound(newPath)
++		return planned{}, notFound(newPath)
+ 	}
+-	unlock, err := r.lockIdle(ctx, projectID)
+-	if err != nil {
+-		return nil, err
+-	}
+-	return &core.Relocation{Old: old, New: newPath, Host: project.Host, Label: project.Label, Home: home, Release: unlock}, nil
++	out.rel = &core.Relocation{Old: old, New: newPath, Host: project.Host, Label: project.Label, Home: home}
++	return out, nil
+ }
+ 
+ func (r Relocator) lockIdle(ctx context.Context, projectID string) (func(), error) {

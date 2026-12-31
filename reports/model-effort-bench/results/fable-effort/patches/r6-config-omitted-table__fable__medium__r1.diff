@@ -1,0 +1,64 @@
+diff --git a/godaemon/internal/config/owned.go b/godaemon/internal/config/owned.go
+index bc41ab1..3d30109 100644
+--- a/godaemon/internal/config/owned.go
++++ b/godaemon/internal/config/owned.go
+@@ -198,7 +198,13 @@ func renderOwned(base []byte, next Config) ([]byte, error) {
+ 	if err != nil {
+ 		return nil, fmt.Errorf("%w: %v", ErrUnportedRewrite, err)
+ 	}
+-	keep := func(path string) bool { return Owned(path) && !unknown[path] }
++	keep := func(path string) bool {
++		if !Owned(path) || !unknown[path] {
++			return Owned(path)
++		}
++		i := strings.LastIndex(path, ".")
++		return i >= 0 && Owned(path[:i]+".\x00")
++	}
+ 	merged, err := tomltext.Merge(string(base), plain, keep)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("%w: %v", ErrUnportedRewrite, err)
+diff --git a/godaemon/internal/tomltext/merge.go b/godaemon/internal/tomltext/merge.go
+index 58a7521..ce95c95 100644
+--- a/godaemon/internal/tomltext/merge.go
++++ b/godaemon/internal/tomltext/merge.go
+@@ -47,7 +47,7 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
+ 			continue
+ 		}
+ 		if nd.find(ot.name) == nil && owned(ot.name) {
+-			edits = append(edits, edit{ot.prefixStart, od.elemEnd(ot), ""})
++			dropOmitted(od, ot, owned, &edits)
+ 		}
+ 	}
+ 	for _, name := range groupNames(od, nd) {
+@@ -281,7 +281,7 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
+ 			found = found || c.name == o.name
+ 		}
+ 		if !found && owned(o.name) {
+-			*edits = append(*edits, edit{o.prefixStart, od.elemEnd(o), ""})
++			dropOmitted(od, o, owned, edits)
+ 		}
+ 	}
+ 	end := od.elemEnd(ot)
+@@ -306,6 +306,22 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
+ 	return nil
+ }
+ 
++func dropOmitted(od *doc, t *table, owned func(string) bool, edits *[]edit) {
++	foreign := len(od.children(t)) > 0
++	for _, e := range t.entries {
++		foreign = foreign || !owned(joinPath(t.name, e.key))
++	}
++	if !foreign {
++		*edits = append(*edits, edit{t.prefixStart, od.elemEnd(t), ""})
++		return
++	}
++	for _, e := range t.entries {
++		if owned(joinPath(t.name, e.key)) {
++			*edits = append(*edits, edit{e.prefixStart, e.lineEnd, ""})
++		}
++	}
++}
++
+ func splitChildren(children []*table, order []string) ([]*table, map[string][]*table, []string) {
+ 	var tabs []*table
+ 	groups := map[string][]*table{}
