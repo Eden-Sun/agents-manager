@@ -2518,10 +2518,10 @@ test('the mock prepared deck is a real three page PDF shown as 1/3 then 2/3', as
 test('a refused page turn says so and keeps the controls', async () => {
   const { q, press, status } = await slidesRig({
     state: { sharing: true, phase: 'sharing', pages: 3, page: 2 },
-    api: { slides: async (cmd) => (cmd === 'state' ? { sharing: true, phase: 'sharing', pages: 3, page: 2, error: false } : { ok: false, reason: 'not_sent' }) },
+    api: { slides: async (cmd) => (cmd === 'state' ? { sharing: true, phase: 'sharing', pages: 3, page: 2, error: false } : { ok: false, reason: 'write_failed' }) },
   })
   await press('meeting-slide-next')
-  assert.ok(status().includes('無法確認新頁面已送出，仍停在上一頁'), status())
+  assert.ok(status().includes('畫面更新失敗，仍顯示上一頁'), status())
   assert.ok(status().includes('分享中 · 2/3'), status())
   assert.equal(q('meeting-slide-next')!.disabled, false)
 })
@@ -2530,7 +2530,7 @@ test('every slides request carries the meeting and its deck, and a stale tab dro
   const seen: string[] = []
   let stale = false
   let pages = 0
-  const { press, status } = await slidesRig({
+  const { press, status, q } = await slidesRig({
     api: {
       slides: async (cmd, _label, at) => {
         seen.push(`${cmd}:${at?.meetingId}:${at?.deck}`)
@@ -2557,6 +2557,43 @@ test('every slides request carries the meeting and its deck, and a stale tab dro
   await press('meeting-slide-next')
   assert.ok(!status().includes('失敗'), status())
   assert.equal(seen.at(-1), 'next:m-rig:4')
-  await press('meeting-slide-next')
-  assert.equal(seen.at(-1), 'next:m-rig:0')
+  assert.ok(status().includes('此簡報已由其他頁面更換'), status())
+  for (const k of ['meeting-slide-next', 'meeting-slide-prev', 'meeting-slide-share', 'meeting-slide-resume']) assert.equal(q(k), null, k)
+  assert.ok(q('meeting-slide-stop'))
+  stale = false
+  await press('meeting-slides-change')
+  const input = document.querySelector<HTMLInputElement>('[data-k="meeting-slide-file"]')!
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File(['x'], 'a.png', { type: 'image/png' })] })
+  seen.length = 0
+  await act(async () => {
+    input.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  await settle()
+  assert.ok(seen.includes('share:m-rig:4'), seen.join(' '))
+  assert.ok(!status().includes('此簡報已由其他頁面更換'), status())
+  assert.ok(q('meeting-slide-next'))
+})
+
+test('an unconfirmed send is a quiet note until frames rise, and a failed restore disables turning', async () => {
+  const clock = fakeTicks()
+  try {
+    const state: Record<string, unknown> = { sharing: true, phase: 'sharing', pages: 3, page: 2, error: false }
+    let answer: unknown = { ok: true, sent: false }
+    const { q, press, status } = await slidesRig({ api: { slides: async (cmd) => (cmd === 'state' ? { ...state } : answer) } })
+    await press('meeting-slide-next')
+    assert.ok(status().includes('已換頁，尚未確認送出'), status())
+    state.turn_sent = true
+    await clock.tick()
+    assert.ok(!status().includes('已換頁'), status())
+    state.turn_sent = false
+    state.screen_unknown = true
+    answer = { ok: false, reason: 'restore_failed' }
+    await press('meeting-slide-next')
+    assert.equal(status(), '換頁失敗，請停止分享後重新開始')
+    assert.equal(q('meeting-slide-next')!.disabled, true)
+    assert.equal(q('meeting-slide-prev')!.disabled, true)
+    assert.equal(q('meeting-slide-stop')!.disabled, false)
+  } finally {
+    clock.restore()
+  }
 })

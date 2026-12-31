@@ -26,9 +26,8 @@ func TestSlidesTurnNeverReportsOkWithoutDelivery(t *testing.T) {
 	}{
 		{"state unreadable", "unconfirmed", func(f *fake) { f.slideStateErr = errors.New("SECRET") }, []string{"state"}},
 		{"share gone", "not_sharing", func(f *fake) { f.slideSharing, f.slidePhase = false, "lost" }, []string{"state"}},
-		{"load failed", "load_failed", func(f *fake) { f.slideFailPage = 2 }, []string{"state", "page:2", "page:1"}},
-		{"nothing sent", "not_sent", func(f *fake) { f.slideUnsent = 3 }, []string{"state", "page:2", "sent", "page:1"}},
-		{"sender unknown", "not_sent", func(f *fake) { f.slideUnsent = 4 }, []string{"state", "page:2", "sent", "page:1"}},
+		{"load failed", "load_failed", func(f *fake) { f.slideFailPage = 2 }, []string{"state", "page:2", "invalidate", "page:1", "written"}},
+		{"write failed", "write_failed", func(f *fake) { f.slideWriteFails = 1 }, []string{"state", "page:2", "written", "invalidate", "page:1", "written"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, f, r := sharedDeck(t)
@@ -163,5 +162,64 @@ func TestSlidesAskedIsRateLimited(t *testing.T) {
 	}
 	if n := strings.Count(out.String(), "event=asked"); n != 60 {
 		t.Fatalf("asked lines: %d", n)
+	}
+}
+
+func TestSlidesRestoreFailureSaysSo(t *testing.T) {
+	for name, break_ := range map[string]func(*fake){
+		"old page does not load":  func(f *fake) { f.slideShowFail = true },
+		"old page is not written": func(f *fake) { f.slideWriteFails = 2 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, r := sharedDeck(t)
+			out := captureSlideLogs(t)
+			break_(f)
+			got, err := s.Slides(t.Context(), "next", "", "")
+			m, _ := got.(map[string]any)
+			if err != nil || m["ok"] != false || m["reason"] != "restore_failed" || r.slides.currentNow() != 1 {
+				t.Fatalf("answer: %v %v", got, err)
+			}
+			if !strings.Contains(out.String(), "restored=false") {
+				t.Fatal(out.String())
+			}
+			state, _ := s.Slides(t.Context(), "state", "", "")
+			if sm, _ := state.(map[string]any); sm["screen_unknown"] != true {
+				t.Fatalf("state: %v", state)
+			}
+			f.slideShowFail = false
+			if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			state, _ = s.Slides(t.Context(), "state", "", "")
+			if sm, _ := state.(map[string]any); sm["screen_unknown"] != nil {
+				t.Fatalf("state after a good turn: %v", state)
+			}
+		})
+	}
+}
+
+func TestSlidesTurnWithoutRisingFramesKeepsTheNewPage(t *testing.T) {
+	for _, unsent := range []int{3, 4} {
+		s, f, r := sharedDeck(t)
+		f.slideUnsent = unsent
+		got, err := s.Slides(t.Context(), "next", "", "")
+		m, _ := got.(map[string]any)
+		if err != nil || m["ok"] != true || m["sent"] != false || r.slides.currentNow() != 2 {
+			t.Fatalf("answer: %v %v page %d", got, err, r.slides.currentNow())
+		}
+	}
+}
+
+func TestSlidesTwoQuickTurns(t *testing.T) {
+	s, _, r := sharedDeck(t)
+	done := make(chan any, 2)
+	for range 2 {
+		go func() {
+			got, _ := s.Slides(t.Context(), "next", "", "")
+			done <- got
+		}()
+	}
+	if a, b := <-done, <-done; a != true || b != true || r.slides.currentNow() != 3 {
+		t.Fatalf("turns: %v %v page %d", a, b, r.slides.currentNow())
 	}
 }

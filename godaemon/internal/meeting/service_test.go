@@ -93,6 +93,7 @@ type fake struct {
 	slideEnded       string
 	slideShowFail    bool
 	slideStateErr    error
+	slideWriteFails  int
 	slideFailPage    int
 	alone            time.Time
 	reading, setting atomic.Pointer[func()]
@@ -168,8 +169,12 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 		}
 		return m, nil
 	}
-	if cmd == "sent" {
-		return float64(3 - f.slideUnsent), nil
+	if cmd == "written" {
+		if f.slideWriteFails > 0 {
+			f.slideWriteFails--
+			return map[string]any{"written": false, "frames": float64(-1)}, nil
+		}
+		return map[string]any{"written": true, "frames": float64(3 - f.slideUnsent)}, nil
 	}
 	if cmd == "share" {
 		if f.slideOnShare != nil {
