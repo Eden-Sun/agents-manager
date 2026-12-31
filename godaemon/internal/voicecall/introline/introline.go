@@ -7,9 +7,12 @@ import (
 )
 
 const (
-	Late = 15 * time.Second
+	Late    = 15 * time.Second
+	CutLate = 5 * time.Second
 
-	Repeat = "請把你剛才的回答再說一次。"
+	Repeat  = "請把你剛才的回答再說一次。"
+	Sharing = "你的投影片已經開始分享。"
+	Stopped = "你的投影片已經停止分享。"
 
 	Rules = "不用提大陸的用詞。有人叫你的名字，發音相近也算，就回答，其他時候保持安靜。你不能換頁，也不能停止分享，這些由使用者操作。"
 
@@ -26,7 +29,7 @@ var (
 		"請", "请", "聲", "声", "臺", "台", "灣", "湾", "說", "说", "話", "话", "語", "语", "氣", "气", "講", "讲",
 		"溫", "温", "輕", "轻", "軟", "软", "調", "调", "線", "线", "點", "点", "簡", "简", "體", "体", "風", "风",
 		"國", "国", "華", "华", "別", "别", "讓", "让", "給", "给", "樣", "样", "個", "个", "們", "们", "時", "时",
-		"陸", "陆", "詞", "词", "發", "发", "靜", "静", "換", "换", "頁", "页", "間", "间", "來", "来", "沒", "没", "對", "对", "與", "与", "為", "为", "從", "从", "還", "还", "剛", "刚", "過", "过", "進", "进",
+		"陸", "陆", "詞", "词", "發", "发", "靜", "静", "換", "换", "頁", "页", "間", "间", "現", "现", "經", "经", "開", "开", "來", "来", "沒", "没", "對", "对", "與", "与", "為", "为", "從", "从", "還", "还", "剛", "刚", "過", "过", "進", "进",
 	)
 	questions = []string{"什么", "谁", "吗"}
 )
@@ -111,6 +114,21 @@ func Is(name, style, text string) bool {
 
 func IsRepeat(text string) bool {
 	return isStylePart(plain(text), plain(Repeat))
+}
+
+const shortest = 2
+
+func Spoken(sentence string, played, total int) int {
+	n := len(plain(sentence))
+	return min(n, n*played/max(total, 1)+3)
+}
+
+func IsShare(sentence, text string, cut int) bool {
+	got, want := plain(text), plain(sentence)
+	if cut > 0 {
+		return len(got) >= shortest && len(got) <= min(cut, len(want)-1) && strings.HasPrefix(string(want), string(got))
+	}
+	return len(got) == len(want) && len(want)-common(want, got) <= 1
 }
 
 func Glued(text string) bool {

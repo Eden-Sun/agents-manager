@@ -33,6 +33,7 @@ func (c *Call) setRedialling(on bool, code string) {
 	if on {
 		c.stopLineLocked()
 		c.intro, c.introDone = nil, nil
+		c.endCueLocked(CueCancelled)
 	}
 	c.mic.clear()
 	c.speaker.clear()

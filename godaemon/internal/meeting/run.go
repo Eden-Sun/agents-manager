@@ -128,6 +128,9 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 			stream(func() { s.hushForNotices(r) })
 		}
 		stream(func() { s.listen(r, call, c) })
+		if _, ok := call.(cuer); ok {
+			stream(func() { s.watchShare(r) })
+		}
 		s.redials(r, call)
 	})
 }
@@ -448,6 +451,9 @@ func (s *Service) pipe(r *session, from, to Audio) {
 		if !r.view.Listen || epoch != r.epoch {
 			clear(frame[:])
 		}
+		if from == Audio(s.cfg.Joiner) {
+			r.hearPeople(&frame)
+		}
 		s.mu.Unlock()
 		if r.ctx.Err() != nil || to.WriteFrame(r.ctx, &frame) != nil {
 			return
@@ -473,6 +479,7 @@ func (s *Service) speak(r *session, from, to Audio) {
 		s.tellJudged(r, false)
 		s.tellMarks(r)
 		s.syncRepeat(r)
+		s.syncCue(r)
 		s.syncFollow(r)
 		s.mu.Unlock()
 		if to.WriteFrame(r.ctx, &frame) != nil {
@@ -496,6 +503,7 @@ func (s *Service) redials(r *session, call Call) {
 			if r.ctx.Err() == nil {
 				before := r.view
 				s.closeTalk(r)
+				r.cue = shareCue{}
 				r.voice.restart(time.Now())
 				if r.outGain != nil {
 					r.outGain.reset()

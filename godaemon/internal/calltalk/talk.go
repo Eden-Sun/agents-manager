@@ -161,6 +161,22 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 type span struct {
 	name, style string
 	from, to    time.Time
+	share       string
+	cut         int
+}
+
+func (i span) late() time.Duration {
+	if i.cut > 0 {
+		return introline.CutLate
+	}
+	return introline.Late
+}
+
+func (i span) own(text string) bool {
+	if i.share != "" {
+		return introline.IsShare(i.share, text, i.cut)
+	}
+	return introline.IsRepeat(text)
 }
 
 func (r *Record) markIntros(intros []span) (changed bool) {
@@ -182,7 +198,7 @@ func (r *Record) markRepeats(repeats []span) (changed bool) {
 	for _, c := range repeats {
 		for n, l := range r.Lines {
 			at, ok := parseTime(l.At)
-			if !ok || l.Who == WhoClaude || at.Before(c.from.Add(-edge)) || at.After(c.to.Add(introline.Late)) || !introline.IsRepeat(l.Text) {
+			if !ok || l.Who == WhoClaude || at.Before(c.from.Add(-edge)) || at.After(c.to.Add(c.late())) || !c.own(l.Text) {
 				continue
 			}
 			changed = changed || l.Who != WhoAGM || l.Speaker != ""

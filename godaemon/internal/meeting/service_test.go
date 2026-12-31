@@ -88,6 +88,7 @@ type fake struct {
 	slideSharing     bool
 	slideShareReply  any
 	slideOnShare     func()
+	slideOnState     func()
 	slideUnsent      int
 	slidePhase       string
 	slideEnded       string
@@ -158,6 +159,9 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 		f.slideCmds = append(f.slideCmds, cmd)
 	}
 	if cmd == "state" {
+		if f.slideOnState != nil {
+			f.slideOnState()
+		}
 		if f.slideStateErr != nil {
 			return nil, f.slideStateErr
 		}

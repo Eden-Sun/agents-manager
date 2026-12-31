@@ -55,6 +55,7 @@ func TestTheCueWindowStartsWhenItStartedEvenIfRecognisedEarly(t *testing.T) {
 		t.Fatal("not recognised")
 	}
 	c.introFrame()
+	c.notes.flush()
 	if talk.from.Before(before) || talk.from.After(talk.to) {
 		t.Fatal(talk.from, talk.to)
 	}

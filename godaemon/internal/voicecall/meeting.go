@@ -92,6 +92,7 @@ func (c *Call) Listen(on bool) {
 	c.deaf = !on
 	if c.deaf {
 		c.mic.clear()
+		c.endCueLocked(CueCancelled)
 	}
 }
 
@@ -158,6 +159,7 @@ func (c *Call) Repeat(frames [][]byte) (<-chan struct{}, bool) {
 	if c.over || c.redialling || len(c.intro) > 0 || len(frames) == 0 {
 		return nil, false
 	}
+	c.endCueLocked(CueCancelled)
 	length := time.Duration(len(frames)) * frameTime
 	c.intro, c.introDone = slices.Clone(frames), make(chan struct{})
 	c.repeatFrom = time.Now()
@@ -183,7 +185,7 @@ func (c *Call) introFrame() ([]byte, bool) {
 	if done != nil {
 		if t, ok := c.s.Talk.(RepeatTracker); ok {
 			now := time.Now()
-			t.Repeated(c.ID, from, now)
+			c.notes.add(func() { t.Repeated(c.ID, from, now) })
 		}
 		close(done)
 	}

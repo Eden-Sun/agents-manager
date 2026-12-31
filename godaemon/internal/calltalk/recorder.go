@@ -154,6 +154,19 @@ func (r *Recorder) Repeated(callID string, from, to time.Time) {
 	s.unsaved = s.rec.markRepeats(s.repeats) || s.unsaved
 }
 
+func (r *Recorder) Cued(callID, sentence string, from, to time.Time, cut int) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.repeats = append(s.repeats, span{from: from, to: to, share: sentence, cut: cut})
+	s.unsaved = s.rec.markRepeats(s.repeats) || s.unsaved
+}
+
 func (r *Recorder) Lined(callID, text string, at time.Time) {
 	r.mu.Lock()
 	s := r.calls[callID]
