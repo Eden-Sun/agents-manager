@@ -472,3 +472,9 @@ func TestADetachAfterAResumeKeepsTheFirstAwayStart(t *testing.T) {
 		t.Fatalf("held_at moved from %v to %v", first, got)
 	}
 }
+
+func (c *Call) isHeld() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.held
+}

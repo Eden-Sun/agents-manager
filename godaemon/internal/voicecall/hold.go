@@ -83,6 +83,7 @@ func (c *Call) startHoldLocked(now time.Time) {
 	c.held, c.heldAt = true, now
 	c.mic.clear()
 	c.speaker.clear()
+	c.switches++
 }
 
 func (c *Call) releaseHoldLocked() {
@@ -90,6 +91,7 @@ func (c *Call) releaseHoldLocked() {
 		return
 	}
 	c.held, c.heldAt = false, time.Time{}
+	c.switches++
 	c.sendLocked(Hold{Type: "hold", CallID: c.ID, Held: false})
 }
 
@@ -115,6 +117,7 @@ func (c *Call) reopenLocked() {
 		return
 	}
 	c.awayAt, c.held, c.heldAt = c.heldAt, false, time.Time{}
+	c.switches++
 	c.sendLocked(Hold{Type: "hold", CallID: c.ID, Held: false})
 }
 

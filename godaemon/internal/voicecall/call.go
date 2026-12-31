@@ -92,6 +92,7 @@ type Call struct {
 	rate        limiter
 	limit       time.Duration
 	redialling  bool
+	switches    uint64
 	deaf        bool
 	asked       context.Context
 	meeting     *MeetingCall
@@ -131,6 +132,7 @@ func (c *Call) attachLocked(now time.Time) *Link {
 	c.link, c.lostAt = l, time.Time{}
 	c.mic.clear()
 	c.speaker.clear()
+	c.switches++
 	l.Events <- c.view
 	if c.toolsBlocked {
 		l.Events <- Notice{Type: "notice", Code: "tools_blocked"}
@@ -418,10 +420,10 @@ func (c *Call) open(ctx context.Context, pid int) (Device, *ending, error) {
 	}
 }
 
-func (c *Call) isHeld() bool {
+func (c *Call) switched() uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.held
+	return c.switches
 }
 
 func (c *Call) gone(now time.Time) (ending, bool) {
@@ -493,12 +495,12 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 
 func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 	for ctx.Err() == nil {
-		frame := make([]byte, FrameBytes)
+		frame, since := make([]byte, FrameBytes), c.switched()
 		if err := dev.ReadSpeaker(frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
 		}
-		c.botSound(frame)
+		c.botSound(frame, since)
 	}
 }
 
