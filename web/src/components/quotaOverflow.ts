@@ -8,11 +8,9 @@ export function hiddenCells(widths: number[], available: number, more: number = 
   let budget = available - more
   const kept = keep >= 0 && widths[keep] <= budget ? keep : -1
   if (kept >= 0) budget -= widths[kept]
-  let full = false
   widths.forEach((w, i) => {
     if (i === kept) return
-    full ||= w > budget
-    if (full) hidden[i] = true
+    if (w > budget) hidden[i] = true
     else budget -= w
   })
   return hidden
@@ -52,11 +50,21 @@ export function useQuotaOverflow(wrap: RefObject<HTMLElement | null>, enabled: b
     }
     const run = () => setCount(fit(open))
     run()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(run)
-    observer.observe(open)
-    for (const child of open.children) if (!child.classList.contains('quota-more')) observer.observe(child)
-    return () => observer.disconnect()
+    let live = true
+    const again = () => {
+      if (live) run()
+    }
+    void document.fonts?.ready.then(again)
+    const content = typeof MutationObserver === 'undefined' ? null : new MutationObserver(again)
+    content?.observe(open, { subtree: true, childList: true, characterData: true })
+    const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(again)
+    size?.observe(open)
+    for (const child of open.children) if (!child.classList.contains('quota-more')) size?.observe(child)
+    return () => {
+      live = false
+      content?.disconnect()
+      size?.disconnect()
+    }
   })
   return count
 }

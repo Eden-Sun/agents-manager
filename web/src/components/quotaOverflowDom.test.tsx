@@ -25,10 +25,31 @@ it('全部放得下就不藏任何格', () => {
   assert.deepEqual(hiddenCells([100, 100], 0, 40), [false, false])
 })
 
-it('放不下時先扣 +N 的寬度，整格整格藏，藏了之後不再塞後面的小格', () => {
+it('放不下時先扣 +N 的寬度，整格整格藏，後面放得下的小格照樣補上', () => {
   assert.deepEqual(hiddenCells([100, 100, 100, 50], 260, 40), [false, false, true, true])
-  assert.deepEqual(hiddenCells([100, 150, 30], 200, 40), [false, true, true])
+  assert.deepEqual(hiddenCells([100, 150, 30], 200, 40), [false, true, false])
   assert.deepEqual(hiddenCells([100, 100], 120, 40), [true, true])
+})
+
+it('實機回報：露出 4 格＋「+2」時旁邊還空著 170px，放得下的那格不可以藏', () => {
+  const widths = [112, 103, 117, 189, 189, 110]
+  const available = 112 + 103 + 117 + 189 + 40 + 170
+  assert.deepEqual(hiddenCells(widths, available, 40), [false, false, false, false, true, false])
+})
+
+it('任何寬度組合：藏起來的格子都大於剩下的空位', () => {
+  const widths = [112, 56, 189, 62, 117, 55, 189, 110]
+  for (let available = 41; available <= 1000; available++) {
+    const hidden = hiddenCells(widths, available, 40, 4)
+    const used = widths.reduce((sum, w, i) => sum + (hidden[i] ? 0 : w), 0)
+    if (!hidden.includes(true)) {
+      assert.ok(used <= available)
+      continue
+    }
+    const free = available - 40 - used
+    assert.ok(free >= 0, `${available}`)
+    assert.ok(widths.every((w, i) => !hidden[i] || w > free), `${available}`)
+  }
 })
 
 it('目前 bot 的那一格優先留下', () => {
@@ -139,6 +160,30 @@ it('寬度改變時重新量：放得下後 +N 消失，再變窄又出現', asy
   } finally {
     restore()
     globalThis.ResizeObserver = original
+  }
+})
+
+it('藏起來的格子內容變窄（沒有 ResizeObserver 通知）也重新量', async () => {
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+  const restore = layout(150)
+  Object.defineProperty(proto, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains('quota-hp') ? (this.querySelector('.wide') ? 100 : 40) : 0
+    },
+  })
+  try {
+    await mountStrip()
+    await act(async () => {
+      for (const c of cells()) c.insertAdjacentHTML('beforeend', '<i class="wide"></i>')
+    })
+    await until(() => !noPill(), '變寬後收進 +N')
+    await act(async () => {
+      for (const c of cells()) c.querySelector('.wide')!.remove()
+    })
+    await until(() => noPill(), '變窄後全部放回來')
+  } finally {
+    restore()
   }
 })
 
