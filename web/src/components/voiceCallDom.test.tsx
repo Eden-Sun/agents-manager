@@ -927,6 +927,7 @@ test('user hang-up closes call sheet and bar at once without a toast (open and m
       return { sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }
     },
     now: () => Date.now(),
+    monotonic: () => performance.now(),
   }
   setVoiceCallDepsForTest(deps)
   useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)

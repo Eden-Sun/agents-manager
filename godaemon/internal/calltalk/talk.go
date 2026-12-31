@@ -28,8 +28,6 @@ const (
 	maxLineRunes = 4000
 	maxLines     = 3000
 	edge         = time.Second
-	cueSlack     = 500 * time.Millisecond
-	cueLatest    = 2 * time.Second
 
 	deliveryReach = time.Minute
 	grownRunes    = 8
@@ -163,7 +161,6 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 type span struct {
 	name, style string
 	from, to    time.Time
-	userAt      func() time.Time
 }
 
 func (r *Record) markIntros(intros []span) (changed bool) {
@@ -195,50 +192,6 @@ func (r *Record) markRepeats(repeats []span) (changed bool) {
 		}
 	}
 	return changed
-}
-
-func (r *Record) markCues(cues []span, now time.Time, ended bool) (changed bool) {
-	for _, c := range cues {
-		if n := r.cueLine(c, now, ended); n >= 0 {
-			changed = changed || r.Lines[n].Who != WhoAGM || r.Lines[n].Speaker != ""
-			r.Lines[n].Who = WhoAGM
-			r.Lines[n].Speaker = ""
-		}
-	}
-	return changed
-}
-
-func (r *Record) cueLine(c span, now time.Time, ended bool) int {
-	first, worded := -1, -1
-	var firstAt time.Time
-	for n, l := range r.Lines {
-		at, ok := parseTime(l.At)
-		if !ok || l.Who == WhoClaude || at.Before(c.from) || at.After(c.to.Add(introline.CueLate)) {
-			continue
-		}
-		if l.Who == WhoAGM {
-			return n
-		}
-		if first < 0 {
-			first, firstAt = n, at
-		}
-		if worded < 0 && introline.IsCue(l.Text) {
-			worded = n
-		}
-	}
-	if worded >= 0 || first < 0 {
-		return worded
-	}
-	text := r.Lines[first].Text
-	if firstAt.After(c.to.Add(cueLatest)) || !introline.Short(text) || introline.HoldsMore(text) || !ended && now.Before(firstAt.Add(cueSlack)) {
-		return -1
-	}
-	if c.userAt != nil {
-		if user := c.userAt(); !user.IsZero() && !user.After(firstAt.Add(cueSlack)) {
-			return -1
-		}
-	}
-	return first
 }
 
 func (r *Record) markSpeakers(tl *SpeakerTimeline) (changed bool) {

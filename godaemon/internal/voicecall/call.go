@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
@@ -101,8 +102,10 @@ type Call struct {
 	introDone   chan struct{}
 	repeatUntil time.Time
 	repeatFrom  time.Time
-	gate        greetGate
-	cue         *cueWatch
+	line        openingLine
+	notes       noteQueue
+	hungUp      atomic.Bool
+	played      bool
 	timing      greetTiming
 	result      string
 	trace       trace
@@ -144,6 +147,7 @@ func (c *Call) Detach(l *Link) {
 }
 
 func (c *Call) End(reason, detail string) {
+	c.hungUp.Store(true)
 	select {
 	case c.endc <- ending{reason: reason, detail: detail}:
 	default:
@@ -177,7 +181,6 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 		return false
 	}
 	if !c.phoneMuted && !c.redialling && !c.deaf {
-		c.userVoiceLocked(frame, now)
 		c.mic.push(frame)
 	}
 	return true
@@ -186,6 +189,8 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 func (c *Call) SpeakerReady() <-chan struct{} { return c.speaker.ready }
 
 func (c *Call) Speaker() ([]byte, bool) { return c.speaker.pop() }
+
+func (c *Call) SpeakerTagged() (frame []byte, line, ok bool) { return c.speaker.popTagged() }
 
 func (c *Call) Mute(ctx context.Context, l *Link, on bool) {
 	c.mu.Lock()
@@ -197,7 +202,6 @@ func (c *Call) Mute(ctx context.Context, l *Link, on bool) {
 	release := !on && c.screenMuted
 	if on {
 		c.mic.clear()
-		c.cancelGreetingLocked()
 	}
 	c.changeLocked(func(v *View) {})
 	c.mu.Unlock()
@@ -259,7 +263,7 @@ func (c *Call) run(ctx context.Context) {
 func (c *Call) finish(end ending) {
 	c.cancel()
 	c.mu.Lock()
-	c.cancelGreetingLocked()
+	c.stopLineLocked()
 	c.mu.Unlock()
 	c.logConnect()
 	c.s.release(c)
@@ -274,6 +278,7 @@ func (c *Call) finish(end ending) {
 		c.link = nil
 	}
 	c.mu.Unlock()
+	c.notes.flush()
 	if c.s.Talk != nil {
 		c.s.Talk.Ended(c.ID, time.Now())
 	}
@@ -360,11 +365,8 @@ func (c *Call) live(ctx context.Context) (end ending) {
 			return end
 		}
 		c.setRedialling(false, NoticeReady)
-	} else if end, stop := c.greet(ctx, dev); stop {
-		if end.reason != EndBotStopped && end.reason != EndCallLost {
-			c.leave()
-		}
-		return end
+	} else {
+		c.greet(ctx)
 	}
 	for end = c.watch(ctx, dev); end.reason == endRedial; end = c.watch(ctx, dev) {
 		if end, ok = c.redial(ctx, dev, end.detail); !ok {
@@ -435,7 +437,7 @@ func (c *Call) gone(now time.Time) (ending, bool) {
 func (c *Call) connected(end ending, ok bool) {
 	result, later := end.reason, false
 	if ok {
-		result, later = "connected", c.gate.frames != nil
+		result, later = "connected", c.line.frames != nil
 		c.trace.mark(stepListening)
 	}
 	c.mu.Lock()
@@ -444,7 +446,7 @@ func (c *Call) connected(end ending, ok bool) {
 		c.timing.listenedAt = time.Now()
 	}
 	if later {
-		c.timing.logTimer = time.AfterFunc(greetLogWait+time.Duration(len(c.gate.frames))*frameTime, c.logConnect)
+		c.timing.logTimer = time.AfterFunc(greetLogWait+time.Duration(len(c.line.frames))*frameTime, c.logConnect)
 	}
 	c.mu.Unlock()
 	if !later {
@@ -477,7 +479,7 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 		if !ok {
 			frame = silence
 		}
-		if err := c.writeMic(dev, frame); err != nil {
+		if err := dev.WriteMic(frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
 		}
@@ -498,7 +500,6 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 			clear(frame)
 		}
 		c.botSound(frame)
-		c.speaker.push(frame)
 	}
 }
 
@@ -720,9 +721,6 @@ func (c *Call) show(call screenCall) {
 		if call.state == StateSpeaking {
 			c.trace.mark(stepSpeaking)
 		}
-		if call.muted || call.state == StateSpeaking {
-			c.cancelGreetingLocked()
-		}
 	} else {
 		call.state = StateUnknown
 	}
@@ -786,7 +784,6 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})
 			c.mu.Unlock()
 		}
-		sent := c.trace.marked(stepCueStart)
 		screen, _, end, ok := c.look(ctx)
 		if !ok {
 			return end
@@ -796,7 +793,8 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			missing = 0
 			c.show(call)
 		}
-		c.noteCue(screen, sent)
+		c.logLate()
+		c.greetLater(ctx)
 		if call.shown {
 			continue
 		}

@@ -41,6 +41,7 @@ export interface VoiceCallConnection {
   setMuted: (on: boolean) => void
   hangup: () => void
   hold: () => void
+  played?: (ms: number) => void
   close: () => void
   isOpen?: () => boolean
 }
@@ -247,6 +248,7 @@ export function connectVoiceCall(
   let closed = false
   let endedSent = false
   let hangupSent = false
+  let playedSent = false
   let heartbeat: ReturnType<typeof setInterval> | null = null
   const capFields = (deps.heartbeat ?? VOICE_CALL_HEARTBEAT) ? { heartbeat: true } : {}
   let muted = resume?.muted ?? false
@@ -486,6 +488,16 @@ export function connectVoiceCall(
           socket.send(JSON.stringify({ type: 'mute', on }))
         } catch {
         }
+      }
+    },
+    played(ms) {
+      if (closed || endedSent || playedSent || resume || !foreground()) return
+      if (!Number.isInteger(ms) || ms < 0 || ms > 600_000) return
+      if (!socket || socket.readyState !== WebSocket.OPEN) return
+      playedSent = true
+      try {
+        socket.send(JSON.stringify({ type: 'heartbeat', played_ms: ms }))
+      } catch {
       }
     },
     isOpen() {
