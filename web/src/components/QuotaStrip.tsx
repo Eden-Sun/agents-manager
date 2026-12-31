@@ -49,6 +49,7 @@ import { computeDailyMarks, formatDailySummary, type QuotaHistorySample } from '
 import { QuotaDailyMarks } from './QuotaDailyMarks'
 import { limitHitMessage, limitHitWhen } from '../lib/limitHitWhen'
 import './quotaStrip.css'
+import { useQuotaOverflow } from './quotaOverflow'
 import { useUserTimeZone } from '../lib/userTime'
 
 const EMPTY_EXPIRY: Record<string, number> = {}
@@ -1622,6 +1623,7 @@ export function QuotaStrip({
     setPopTop(phone && r ? Math.round(r.bottom + 6) : null)
   }
   const wrap = useRef<HTMLDivElement>(null)
+  const hiddenCount = useQuotaOverflow(wrap, !compactPhone)
   const shellPane = useStore((s) => s.shellView?.paneId ?? null)
   const [seenShellPane, setSeenShellPane] = useState(shellPane)
   if (seenShellPane !== shellPane) {
@@ -1664,7 +1666,7 @@ export function QuotaStrip({
     const run = () => {
       const openEl = wrap.current?.querySelector<HTMLElement>('.quota-open')
       const cell = wrap.current?.querySelector<HTMLElement>('.quota-hp.focused')
-      if (!openEl || !cell) return
+      if (!compactPhone || !openEl || !cell) return
       const cr = cell.getBoundingClientRect()
       const orr = openEl.getBoundingClientRect()
       if (cr.left < orr.left) openEl.scrollLeft -= orr.left - cr.left
@@ -1674,7 +1676,7 @@ export function QuotaStrip({
     run()
     window.addEventListener('resize', run)
     return () => window.removeEventListener('resize', run)
-  }, [focusKind, focusIdentity, ordered.length])
+  }, [focusKind, focusIdentity, ordered.length, compactPhone])
 
   useEffect(() => {
     for (const e of ordered) {
@@ -1751,8 +1753,9 @@ export function QuotaStrip({
       {}
       <div
         className="quota-open"
-        data-fade-left={fadeL || undefined}
-        data-fade-right={fadeR || undefined}
+        data-fit={!compactPhone || undefined}
+        data-fade-left={(compactPhone && fadeL) || undefined}
+        data-fade-right={(compactPhone && fadeR) || undefined}
         onScroll={(e) => updFade(e.currentTarget)}
         onWheel={(e) => {
           const el = e.currentTarget
@@ -1765,6 +1768,29 @@ export function QuotaStrip({
         {phone ? null : <UpdateQuotaChip />}
         {}
         {shown.map(renderGauge)}
+        {compactPhone || hiddenCount === 0 ? null : (
+          <button
+            type="button"
+            className="quota-more"
+            data-k="quota-more"
+            aria-label={t('還有 {n} 個帳號放不下，點一下看全部', { n: hiddenCount })}
+            title={t('還有 {n} 個帳號放不下，點一下看全部', { n: hiddenCount })}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => {
+              if (open && only === null) {
+                setOpen(false)
+                return
+              }
+              setOnly(null)
+              setPinned(null)
+              measure()
+              setOpen(true)
+            }}
+          >
+            +{hiddenCount} ▾
+          </button>
+        )}
       </div>
       <ApiBalanceGroup />
       {open ? (

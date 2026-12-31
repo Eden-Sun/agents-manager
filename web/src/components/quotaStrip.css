@@ -1359,3 +1359,50 @@
 .quota-pop .pool-exhausted .quota-pool-lead {
   text-decoration: line-through;
 }
+
+.main-head .quota-open[data-fit] {
+  overflow: hidden;
+}
+
+.quota-open[data-fit] > .quota-hp {
+  padding-inline: 2px;
+}
+
+.quota-open[data-fit] > .quota-hp.no-reading {
+  padding-inline: 3px;
+}
+
+.quota-open[data-fit] > .quota-hp:last-child {
+  margin-right: 0;
+}
+
+.quota-open[data-fit] > .quota-hp[data-overflow] {
+  display: none;
+}
+
+.quota-more {
+  flex: none;
+  align-self: center;
+  box-sizing: border-box;
+  width: 36px;
+  margin: 0 2px;
+  padding: 3px 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.quota-more:hover {
+  color: inherit;
+}
+
+.quota-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

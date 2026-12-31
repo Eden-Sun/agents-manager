@@ -222,3 +222,24 @@ button.quota-pop-balance:hover {
 }
 
 
+
+@media (width > 640px) {
+  .quota-api-group[data-count='3'],
+  .quota-api-group[data-count='4'] {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-content: center;
+    column-gap: 8px;
+    row-gap: 4px;
+  }
+
+  .quota-api-group .quota-balance,
+  .quota-api-group .quota-balance .kind-glyph {
+    font-size: 11px;
+  }
+
+  .quota-api-group .quota-balance {
+    height: 14px;
+    line-height: 14px;
+  }
+}

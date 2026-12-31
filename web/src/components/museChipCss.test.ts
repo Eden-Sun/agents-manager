@@ -30,9 +30,10 @@ test('格子每列 11px、字 10px、圖示 10px，金額靠右', () => {
   assert.match(glyph, /font-size:\s*10px/)
 })
 
-test('沒有 2x2 格線與 Muse 虛線框樣式', () => {
-  assert.doesNotMatch(css, /grid-template-columns/)
-  assert.doesNotMatch(css, /data-count/)
+test('2x2 格線只在桌機，沒有 Muse 虛線框樣式', () => {
+  const desktop = css.lastIndexOf('@media (width > 640px)')
+  assert.ok(desktop >= 0)
+  assert.doesNotMatch(css.slice(0, desktop), /grid-template-columns|data-count/)
   assert.doesNotMatch(css, /\.muse-gopaid/)
   assert.doesNotMatch(css, /dashed/)
 })
