@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -281,5 +282,64 @@ func TestVoiceCallEndsOnAnythingUnexpected(t *testing.T) {
 		}
 		t.Log(name)
 		r.ended(conn, c.want)
+	}
+}
+
+func TestTheOpeningLinesSoundIsMarkedOnTheSocket(t *testing.T) {
+	r := newCallRig(t)
+	line := make([]byte, voicecall.FrameBytes)
+	line[0], line[2], line[3] = 1, 0x88, 0x13
+	current.Load().Calls.(*voicecall.Service).Greeting = func() [][]byte { return [][]byte{line, line, line} }
+	conn := r.open(`{"type":"start"}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var seen []string
+	for len(seen) == 0 || seen[len(seen)-1] != "other" || !slices.Contains(seen, "line_end") {
+		typ, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err, seen)
+		}
+		what := ""
+		switch {
+		case typ == websocket.MessageBinary && data[0] == 1:
+			what = "line"
+		case typ == websocket.MessageBinary:
+			what = "other"
+		case strings.Contains(string(data), "line_start"):
+			what = "line_start"
+		case strings.Contains(string(data), "line_end"):
+			what = "line_end"
+		default:
+			continue
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != what {
+			seen = append(seen, what)
+		}
+	}
+	if i := slices.Index(seen, "line_start"); i < 0 || !slices.Equal(seen[i:], []string{"line_start", "line", "line_end", "other"}) {
+		t.Fatal(seen)
+	}
+}
+
+func TestAHeartbeatsPlayedValueNeverEndsTheCall(t *testing.T) {
+	r := newCallRig(t)
+	conn := r.open(`{"type":"start"}`)
+	for _, v := range []string{`1200`, `-1`, `1.5`, `1e9`, `"soon"`, `null`, `{}`, `99999999999999999999`} {
+		r.send(conn, websocket.MessageText, []byte(`{"type":"heartbeat","played_ms":`+v+`}`))
+	}
+	r.send(conn, websocket.MessageText, []byte(`{"type":"hangup"}`))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		typ, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if typ == websocket.MessageText && strings.Contains(string(data), `"ended"`) {
+			if !strings.Contains(string(data), `"hangup"`) {
+				t.Fatal(string(data))
+			}
+			return
+		}
 	}
 }

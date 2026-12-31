@@ -145,7 +145,7 @@ func TestTheVoiceIsChosenOnTheMac(t *testing.T) {
 	}
 }
 
-func TestTheCueIsItsOwnShortFile(t *testing.T) {
+func TestAnotherSentenceIsItsOwnShortFile(t *testing.T) {
 	const rate = voicecall.SampleRate
 	dir := t.TempDir()
 	out := wav(rate, [2]int{3000, rate * 7 / 10})
@@ -164,17 +164,17 @@ func TestTheCueIsItsOwnShortFile(t *testing.T) {
 	}
 }
 
-func TestANewCueSentenceNeverPlaysTheOldFile(t *testing.T) {
-	m := &Maker{Dir: t.TempDir(), Prefix: "cue-", Min: 1}
+func TestANewSentenceNeverPlaysTheOldFile(t *testing.T) {
+	m := &Maker{Dir: t.TempDir(), Prefix: "line-", Min: 1, Tight: true}
 	if err := os.WriteFile(m.path("舊的一句。"), make([]byte, voicecall.FrameBytes), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if m.Text("舊的一句。") == nil || m.Text(introline.Cue) != nil {
+	if m.Text("舊的一句。") == nil || m.Text(introline.Opening) != nil {
 		t.Fatal("the file of another sentence was used")
 	}
 }
 
-func TestTheCueIsFasterAndTighterAndNamesAreUnchanged(t *testing.T) {
+func TestTheOpeningLineIsAtNormalSpeedAndTightAndNamesAreUnchanged(t *testing.T) {
 	const rate = voicecall.SampleRate
 	scripts := map[string]string{}
 	say := func(kind string) func(context.Context, string, []byte) (string, error) {
@@ -184,21 +184,21 @@ func TestTheCueIsFasterAndTighterAndNamesAreUnchanged(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	cue := &Maker{Dir: dir, Say: say("cue"), Prefix: "cue-", Min: rate / 2, Rate: CueRate, Tight: true}
-	old := &Maker{Dir: dir, Prefix: "cue-", Min: rate / 2}
+	line := &Maker{Dir: dir, Say: say("line"), Prefix: "line-", Min: rate / 2, Tight: true}
+	loose := &Maker{Dir: dir, Prefix: "line-", Min: rate / 2}
 	names := &Maker{Dir: dir, Say: say("name")}
-	if cue.path(introline.Cue) == old.path(introline.Cue) {
-		t.Fatal("a sound made at another rate or trim would be reused")
+	if line.path(introline.Opening) == loose.path(introline.Opening) {
+		t.Fatal("a sound made at another trim would be reused")
 	}
 	sum := sha256.Sum256([]byte("1\nx"))
 	if filepath.Base(names.path("x")) != "name-"+hex.EncodeToString(sum[:8])+".pcm" {
 		t.Fatal("the name sentences changed their file")
 	}
-	cue.PrepareText(t.Context(), introline.Cue)
-	wait(t, cue.idle)
+	line.PrepareText(t.Context(), introline.Opening)
+	wait(t, line.idle)
 	names.PrepareText(t.Context(), "a name")
 	wait(t, names.idle)
-	if !strings.Contains(scripts["cue"], " -r 315 ") || scripts["name"] != Script || !strings.Contains(Script, " -r 210 ") {
+	if scripts["line"] != Script || scripts["name"] != Script || !strings.Contains(Script, " -r 210 ") {
 		t.Fatal(scripts)
 	}
 	sound := func(m *Maker, sentence string) int {
@@ -208,8 +208,8 @@ func TestTheCueIsFasterAndTighterAndNamesAreUnchanged(t *testing.T) {
 		}
 		return len(pcm) / 2
 	}
-	if n := sound(cue, introline.Cue); n != rate {
-		t.Fatalf("the cue keeps silence: %d samples", n)
+	if n := sound(line, introline.Opening); n != rate {
+		t.Fatalf("the line keeps silence: %d samples", n)
 	}
 	if n := sound(names, "a name"); n != rate+2*calm {
 		t.Fatalf("the name sentence changed its trim: %d samples", n)

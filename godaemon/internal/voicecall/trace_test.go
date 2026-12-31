@@ -1,7 +1,9 @@
 package voicecall
 
 import (
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,5 +69,37 @@ func TestTapToSoundAddsPhoneDurationsToTheDaemonsOwn(t *testing.T) {
 	tr.phone(tr.start, 700*time.Millisecond, nil, nil, nil)
 	if slices.Contains(tr.attrs(), any("tap_to_sound_ms")) {
 		t.Fatal("a tap time without the phone's figures")
+	}
+}
+
+func TestPlayedIsLoggedOnceFromTheCallsOwnLink(t *testing.T) {
+	logged := &logBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	link := &Link{}
+	c := &Call{ID: "c-played", link: link}
+	c.trace.told, c.trace.client = true, [3]int64{900, 10, 40}
+	c.trace.seen[stepBotSound], c.trace.at[stepBotSound] = true, 2000
+	c.Played(&Link{}, 5000)
+	c.Played(link, -1)
+	c.Played(link, 600_001)
+	c.Played(link, 3100)
+	c.Played(link, 3200)
+	got := logged.text()
+	if strings.Count(got, "voice call played") != 1 || !strings.Contains(got, "call=c-played played_ms=3100 after_tap_to_sound_ms=200") {
+		t.Fatal(got)
+	}
+}
+
+func TestPlayedWithoutThePhonesFiguresHasNoDifference(t *testing.T) {
+	logged := &logBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	link := &Link{}
+	(&Call{ID: "c-bare", link: link}).Played(link, 0)
+	if got := logged.text(); !strings.Contains(got, "played_ms=0") || strings.Contains(got, "after_tap") {
+		t.Fatal(got)
 	}
 }

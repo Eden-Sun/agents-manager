@@ -202,15 +202,6 @@ func message(t *testing.T, conn net.Conn, op, gen, size uint32) {
 	}
 }
 
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal(what)
-		}
-	}
-}
-
 func (d *alsaDevice) running() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()

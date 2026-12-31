@@ -300,7 +300,7 @@ func (a *fakeAudio) Open(_ context.Context, _ Owner, pid int) (Device, error) {
 func newService(b *fakeBots) (*Service, *fakeAudio) {
 	a := &fakeAudio{}
 	return &Service{Bots: b, Audio: a, NewID: func() string { return "call-1" }, Timing: Timing{
-		Poll: 5 * time.Millisecond, Dial: 5 * time.Millisecond, Hidden: 10 * time.Millisecond, Echo: 100 * time.Millisecond, Ready: 50 * time.Millisecond, Settle: time.Millisecond, Talk: 5 * time.Millisecond, Start: 300 * time.Millisecond,
+		Poll: 5 * time.Millisecond, Dial: 5 * time.Millisecond, Hidden: 10 * time.Millisecond, Echo: 100 * time.Millisecond, Ready: 50 * time.Millisecond, Settle: time.Millisecond, Talk: 5 * time.Millisecond, Start: 300 * time.Millisecond, Line: time.Second,
 		Rejoin: 150 * time.Millisecond, Hold: 150 * time.Millisecond, Reconnect: time.Minute, Limit: time.Minute, Warn: time.Second, HangUp: 100 * time.Millisecond, LostChecks: 2,
 	}}, a
 }

@@ -7,6 +7,7 @@ import { clearCallIntent, readCallIntent, writeCallIntent } from '../lib/voiceCa
 import { currentVoiceSupport } from '../lib/voiceRecorder'
 import { micFailure, type VoiceSupport } from '../lib/voiceInput'
 import { createCallGreeting } from './voiceCallGreet'
+import { createPlayedReport } from './voiceCallPlayed'
 import { MOCK_MODE } from '../api'
 
 export type VoiceCallPhase = 'idle' | VoiceCallServerState | 'held' | 'ending' | 'ended'
@@ -77,6 +78,7 @@ export interface VoiceCallRuntimeDeps {
   startAudio: StartCallAudio
   connect: typeof connectVoiceCall
   now: () => number
+  monotonic: () => number
   foreground: () => boolean
   holdStatus: (botId: string, callId: string) => Promise<VoiceCallHoldStatus | 'gone'>
   hangupById: (botId: string, callId: string) => Promise<'ok' | 'gone'>
@@ -94,6 +96,7 @@ const DEFAULT_RUNTIME: VoiceCallRuntimeDeps = {
   startAudio: MOCK_MODE ? startMockAudio : startBrowserCallAudio,
   connect: connectVoiceCall,
   now: () => Date.now(),
+  monotonic: () => performance.now(),
   foreground: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   holdStatus: fetchVoiceCallHold,
   hangupById: hangupVoiceCallById,
@@ -112,6 +115,13 @@ const greeting = createCallGreeting(
     if (useVoiceCallStore.getState().greetHint !== greetHint) useVoiceCallStore.setState({ greetHint })
   },
 )
+const played = createPlayedReport(
+  () => runtimeDeps.monotonic(),
+  (ms) => {
+    if (runtimeDeps.foreground() && !useVoiceCallStore.getState().muted) activeConn?.played?.(ms)
+  },
+)
+let lineAudio = false
 let pendingBackgroundHold = false
 let resumeBusy = false
 let statusBusy = false
@@ -152,6 +162,8 @@ export function isVoiceCallLive(phase: VoiceCallPhase): boolean {
 }
 
 function dropMedia(): void {
+  lineAudio = false
+  played.forget()
   greeting.reset()
   activeAudio = null
   releaseCallMic()
@@ -389,7 +401,10 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
     },
     onNotice(msg) {
       if (activeGen !== gen) return
-      if (msg.code === 'ending_soon') {
+      if (msg.code === 'line_start' || msg.code === 'line_end') {
+        lineAudio = msg.code === 'line_start'
+        if (lineAudio) greeting.line()
+      } else if (msg.code === 'ending_soon') {
         useVoiceCallStore.setState({ endingSoonSecs: msg.seconds ?? 60 })
       } else if (msg.code === 'tools_blocked') {
         useVoiceCallStore.setState({ toolsBlocked: true })
@@ -408,7 +423,9 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
     },
     onAudio(frame) {
       if (activeGen !== gen) return
-      activeAudio?.play(frame)
+      const scheduled = activeAudio?.play(frame)
+      if (lineAudio) return
+      played.frame(frame, scheduled, runtimeDeps.foreground())
       greeting.audio(frame)
     },
     onEnded(msg) {
@@ -550,6 +567,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
 
   failPendingStart()
   const pressedAt = runtimeDeps.now()
+  played.begin(runtimeDeps.monotonic())
   const micReady = new Promise<number>((resolve, reject) => {
     pendingStart = { gen, pressedAt, resolve, reject: () => reject(new Error('microphone')) }
   })
@@ -729,6 +747,7 @@ export function toggleVoiceCallMute(): void {
   const cur = useVoiceCallStore.getState()
   if (!isVoiceCallLive(cur.phase) || cur.phase === 'ending') return
   const next = !cur.muted
+  played.forget()
   unmuteUnconfirmed = !next
   if (cur.botId && cur.callId) writeCallIntent({ bot_id: cur.botId, call_id: cur.callId, muted: next, ending: false })
   useVoiceCallStore.setState({ muted: next })

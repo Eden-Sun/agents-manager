@@ -52,17 +52,22 @@ type Owner struct {
 type ring struct {
 	mu     sync.Mutex
 	frames [][]byte
+	lines  []bool
 	ready  chan struct{}
 }
 
 func newRing() *ring { return &ring{ready: make(chan struct{}, 1)} }
 
-func (r *ring) push(frame []byte) {
+func (r *ring) push(frame []byte) { r.put(frame, false) }
+
+func (r *ring) pushLine(frame []byte) { r.put(frame, true) }
+
+func (r *ring) put(frame []byte, line bool) {
 	r.mu.Lock()
 	if len(r.frames) >= bufferDepth {
-		r.frames = r.frames[1:]
+		r.frames, r.lines = r.frames[1:], r.lines[1:]
 	}
-	r.frames = append(r.frames, frame)
+	r.frames, r.lines = append(r.frames, frame), append(r.lines, line)
 	r.mu.Unlock()
 	select {
 	case r.ready <- struct{}{}:
@@ -71,19 +76,24 @@ func (r *ring) push(frame []byte) {
 }
 
 func (r *ring) pop() ([]byte, bool) {
+	f, _, ok := r.popTagged()
+	return f, ok
+}
+
+func (r *ring) popTagged() (frame []byte, line, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.frames) == 0 {
-		return nil, false
+		return nil, false, false
 	}
-	f := r.frames[0]
-	r.frames = r.frames[1:]
-	return f, true
+	frame, line = r.frames[0], r.lines[0]
+	r.frames, r.lines = r.frames[1:], r.lines[1:]
+	return frame, line, true
 }
 
 func (r *ring) clear() {
 	r.mu.Lock()
-	r.frames = nil
+	r.frames, r.lines = nil, nil
 	r.mu.Unlock()
 }
 
