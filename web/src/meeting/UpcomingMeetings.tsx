@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../lib/i18n'
 import { fmtTime, useUserTimeZone } from '../lib/userTime'
@@ -34,6 +34,24 @@ function Card({ botId }: { botId: string }) {
   const popRef = useRef<HTMLDivElement>(null)
   const floating = Boolean(items?.length) && !items?.some(m => Date.parse(m.start) <= now + 1800000)
   const popOpen = floating && laterOpen
+  const [sheet, setSheet] = useState(false)
+  useLayoutEffect(() => {
+    const wrap = slot?.parentElement
+    if (!popOpen || !wrap || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const pop = popRef.current
+      const fab = fabRef.current
+      if (!pop || !fab) return
+      const need = [...pop.querySelectorAll<HTMLElement>(':scope > .upcoming-pop-head, :scope > .upcoming-row')]
+        .slice(0, 3)
+        .reduce((sum, el) => sum + el.offsetHeight, 0)
+      setSheet(fab.getBoundingClientRect().top - wrap.getBoundingClientRect().top - 16 < need)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(wrap)
+    return () => observer.disconnect()
+  }, [popOpen, slot, items?.length])
   useEffect(() => {
     if (!popOpen) return
     const onPointerDown = (e: PointerEvent) => {
@@ -162,7 +180,7 @@ function Card({ botId }: { botId: string }) {
       {liveOwn && <div className="upcoming-meetings">{returnRow}</div>}
       {slot && createPortal(<>
         {popOpen && (
-          <div ref={popRef} className="upcoming-meetings is-pop" role="dialog" aria-label={label} data-k="upcoming-later-list">
+          <div ref={popRef} className={`upcoming-meetings is-pop${sheet ? ' is-sheet' : ''}`} role="dialog" aria-label={label} data-k="upcoming-later-list">
             <div className="upcoming-pop-head">
               <span data-k="upcoming-later-summary">{footer}</span>
               <button type="button" className="upcoming-pop-close" aria-label={t('關閉')} data-k="upcoming-pop-close" onClick={close}>✕</button>

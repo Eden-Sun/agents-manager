@@ -1008,11 +1008,16 @@
   min-height: 0;
   flex: 0 1 auto;
   margin: 0;
+  padding-block: 0 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   box-shadow: var(--shadow);
 }
 .upcoming-pop-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-panel);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1045,24 +1050,31 @@
   .meeting-fab-dot { position: absolute; right: 6px; bottom: 6px; }
 }
 
-@media (height <= 420px) {
-  .meeting-float { padding-block: 2px; padding-right: 64px; }
-  .meeting-float:has(.is-pop) { z-index: 25; }
-  .msg-list-wrap:has(.meeting-fab) .msg-list { padding-bottom: 48px; }
-  .msg-list-wrap:has(.jump-bottom) .meeting-float { padding-bottom: 2px; }
-  .msg-list-wrap:has(.meeting-fab) .lastq-slot { padding-right: 116px; }
-  .msg-list-wrap:has(.meeting-fab) .lastq { min-width: 0; }
-  .meeting-float .upcoming-meetings.is-pop {
-    position: fixed;
-    inset: 8px 8px auto;
-    width: auto;
-    max-height: calc(var(--vvh, 100dvh) - 16px);
-  }
+.meeting-float[data-short] { padding-block: 2px; }
+.meeting-float[data-short] .meeting-fab-badge { top: -2px; }
+.msg-list-wrap:has(.meeting-float[data-short] .meeting-fab) .msg-list { padding-bottom: 48px; }
+.msg-list-wrap:has(.jump-bottom) .meeting-float[data-short] { padding-bottom: 2px; }
+.msg-list-wrap:has(.upcoming-meetings.is-pop) .lastq { visibility: hidden; }
+.meeting-float:has(.is-sheet) { z-index: 25; }
+.meeting-float .upcoming-meetings.is-pop.is-sheet {
+  position: fixed;
+  z-index: 1;
+  inset: 8px 8px auto;
+  width: auto;
+  max-width: 560px;
+  margin-inline: auto;
+  max-height: calc(var(--vvh, 100dvh) - 16px);
 }
 
-@media (height <= 420px) and (width > 640px) {
-  .msg-list-wrap:has(.jump-bottom) .meeting-float { padding-right: 120px; }
-  .msg-list-wrap:has(.meeting-fab) .lastq-slot { padding-right: 280px; }
+@media (width <= 640px) {
+  .meeting-float[data-short] { padding-right: 64px; }
+  .msg-list-wrap:has(.meeting-float[data-short] .meeting-fab) .lastq-slot { padding-right: 116px; }
+  .msg-list-wrap:has(.meeting-float[data-short] .meeting-fab) .lastq { min-width: 0; }
+}
+
+@media (width > 640px) {
+  .msg-list-wrap:has(.jump-bottom) .meeting-float[data-short] { padding-right: 120px; }
+  .msg-list-wrap:has(.meeting-float[data-short] .meeting-fab) .lastq-slot { padding-right: 280px; }
 }
 
 .upcoming-return-row {
