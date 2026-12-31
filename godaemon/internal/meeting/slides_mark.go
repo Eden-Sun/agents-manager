@@ -101,6 +101,7 @@ func (p *slidePages) setMark(m SlideMark, gen uint64) bool {
 	}
 	p.mark = &m
 	p.markUnknown = false
+	p.markGen++
 	return true
 }
 

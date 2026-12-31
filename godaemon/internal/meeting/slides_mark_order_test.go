@@ -126,3 +126,27 @@ func TestSlidesFinishDoesNotTrustAnOvertakenAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestSlideMarkSurvivesAGoneAnswerFromBeforeAReattachment(t *testing.T) {
+	for name, read := range map[string]func(*testing.T, *Service, *session){
+		"state": func(t *testing.T, s *Service, _ *session) { _ = stateMark(t, s) },
+		"read":  func(_ *testing.T, s *Service, r *session) { s.readShare(r) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, r, deck := markedDeck(t)
+			r.ctx = context.Background()
+			r.slides.currentAttempt, r.slides.confirmed = 1, true
+			f.slideSharing, f.slidePhase = false, "lost"
+			f.slideOnState = func() {
+				f.slideOnState = nil
+				f.slideSharing, f.slidePhase = true, "sharing"
+				placeMark(t, s, deck, testMark)
+				f.slideSharing, f.slidePhase = false, "lost"
+			}
+			read(t, s, r)
+			if r.slides.currentAttempt != 1 || r.slides.markOn(1) == nil || !r.slides.confirmed {
+				t.Fatalf("attempt %d mark %v confirmed %v", r.slides.currentAttempt, r.slides.markOn(1), r.slides.confirmed)
+			}
+		})
+	}
+}
