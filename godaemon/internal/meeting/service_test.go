@@ -103,6 +103,8 @@ type fake struct {
 	slideOnMark      func()
 	slideMarkSent    []string
 	slideShown       []*SlideMark
+	slideDecks       []int
+	slideMarkQueue   []any
 	alone            time.Time
 	reading, setting atomic.Pointer[func()]
 	closings         atomic.Uint64
@@ -185,6 +187,14 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 		if f.slideOnMark != nil {
 			f.slideOnMark()
 		}
+		if len(f.slideMarkQueue) > 0 {
+			next := f.slideMarkQueue[0]
+			f.slideMarkQueue = f.slideMarkQueue[1:]
+			if err, failed := next.(error); failed {
+				return nil, err
+			}
+			return next, nil
+		}
 		if f.slideMarkReply != nil || f.slideMarkErr != nil {
 			return f.slideMarkReply, f.slideMarkErr
 		}
@@ -213,7 +223,7 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 	}
 	return true, nil
 }
-func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []byte, mark ...*SlideMark) (bool, error) {
+func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []byte, show ...SlideShow) (bool, error) {
 	f.slideMeetingID = meetingID
 	if f.joinerMeeting != "" && f.joinerMeeting != meetingID {
 		return false, &joiner.Error{Code: joiner.CodeMeetingChanged, Message: "meeting changed"}
@@ -222,11 +232,12 @@ func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []b
 	if f.slideShowFail || page == f.slideFailPage {
 		return false, nil
 	}
-	if len(mark) > 0 {
-		f.slideShown = append(f.slideShown, mark[0])
-	} else {
-		f.slideShown = append(f.slideShown, nil)
+	var shown SlideShow
+	if len(show) > 0 {
+		shown = show[0]
 	}
+	f.slideShown = append(f.slideShown, shown.Mark)
+	f.slideDecks = append(f.slideDecks, shown.Deck)
 	f.slideSharing = true
 	return true, nil
 }

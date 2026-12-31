@@ -152,7 +152,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Mark    json.RawMessage `json:"mark"`
 		}
 		if !decode(w, r, &body) {
-			return
+			err = ErrInvalid
+			break
 		}
 		meetingID, deck, ok := slidesQuery(r)
 		if !ok {

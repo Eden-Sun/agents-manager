@@ -48,6 +48,7 @@ func (p *slidePages) confirm(phase string) {
 		p.confirmed = true
 	case "idle", "lost":
 		p.confirmed = false
+		p.dropMarkLocked()
 	}
 }
 

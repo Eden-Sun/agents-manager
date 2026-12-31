@@ -37,6 +37,7 @@ type slidePages struct {
 	current        int
 	mark           *SlideMark
 	markGen        uint64
+	markUnknown    bool
 	sharingSince   time.Time
 	framesSent     int64
 	turns          int
@@ -478,7 +479,7 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 		jpeg, cur, ok := r.slides.page()
 		loaded, loadErr := false, error(nil)
 		if ok {
-			loaded, loadErr = s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg)
+			loaded, loadErr = s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg, SlideShow{Deck: r.slides.deckNewest()})
 			loadErr = slidesJoinerErr(loadErr)
 		}
 		if !ok || loadErr != nil || !loaded {
@@ -544,7 +545,7 @@ func (s *Service) deliverSlide(ctx context.Context, r *session, jpeg []byte, tur
 		return err
 	}
 	started := time.Now()
-	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, turn.requested, jpeg)
+	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, turn.requested, jpeg, SlideShow{Deck: r.slides.deckShown()})
 	turn.decodeMs = time.Since(started).Milliseconds()
 	turn.load = "ok"
 	if err = slidesJoinerErr(err); err != nil || !loaded {
@@ -580,7 +581,7 @@ func (s *Service) writeTurnFrame(ctx context.Context, r *session, budget time.Du
 
 func (s *Service) restoreSlide(ctx context.Context, r *session, page int, jpeg []byte) bool {
 	_, _ = s.cfg.Joiner.Slides(ctx, r.view.ID, "invalidate", "")
-	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, page, jpeg, r.slides.markOn(page))
+	loaded, err := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, page, jpeg, SlideShow{Deck: r.slides.deckShown(), Mark: r.slides.markOn(page)})
 	if err != nil || !loaded {
 		return false
 	}
@@ -658,6 +659,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 					result = "restore_failed"
 					pages.setScreenUnknown(true)
 				}
+				pages.setMarkUnknown(!turn.restored)
 			}
 			s.slideLog(r, cmd, result, nil, false, false, "", turn.attrs(len(jpeg), false))
 			if err == ErrChanged {
@@ -724,7 +726,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			s.slideLog(r, "share", "invalid", nil, false, labelled, label)
 			return nil, ErrInvalid
 		}
-		loaded, serr := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg)
+		loaded, serr := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg, SlideShow{Deck: pages.deckShown()})
 		serr = slidesJoinerErr(serr)
 		if serr == ErrChanged {
 			s.slideLog(r, "share", "meeting_changed", nil, false, labelled, label)
@@ -756,15 +758,17 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		s.slideLog(r, "stop", result, nil, false, false)
 		return out, serr
 	case "clear_mark":
+		held := pages.markOn(pages.currentNow())
 		if err := s.clearScriptMark(ctx, r.view.ID); err == ErrChanged {
 			return nil, ErrChanged
 		} else if err != nil {
+			s.putMarkBack(ctx, r, held)
 			s.slideLog(r, cmd, err.Error(), nil, false, false, "", []any{"index", 0})
 			return map[string]any{"ok": false, "reason": err.Error()}, nil
 		}
 		index := 0
-		if mark := pages.markOn(pages.currentNow()); mark != nil {
-			index = mark.Index
+		if held != nil {
+			index = held.Index
 		}
 		pages.dropMark()
 		s.slideLog(r, cmd, "ok", nil, false, false, "", []any{"index", index})
@@ -789,6 +793,9 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		m["pages"] = count
 		m["page"] = current
 		m["mark"] = pages.markOn(current)
+		if pages.markIsUnknown() {
+			m["mark_unknown"] = true
+		}
 		if pages.screenIsUnknown() {
 			m["screen_unknown"] = true
 		}

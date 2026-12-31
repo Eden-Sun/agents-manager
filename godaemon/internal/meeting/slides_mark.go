@@ -16,6 +16,11 @@ type SlideMark = struct {
 	H     float64 `json:"h"`
 }
 
+type SlideShow = struct {
+	Deck int
+	Mark *SlideMark
+}
+
 func validSlideMark(m SlideMark) bool {
 	const slack, least = 1e-6, 0.01
 	for _, v := range []float64{m.X, m.Y, m.W, m.H} {
@@ -47,6 +52,7 @@ func parseSlideMark(page, index, box json.RawMessage) (SlideMark, bool) {
 
 func (p *slidePages) dropMarkLocked() {
 	p.mark = nil
+	p.markUnknown = false
 	p.markGen++
 }
 
@@ -79,7 +85,32 @@ func (p *slidePages) setMark(m SlideMark, gen uint64) bool {
 		return false
 	}
 	p.mark = &m
+	p.markUnknown = false
 	return true
+}
+
+func (p *slidePages) setMarkUnknown(v bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.markUnknown = v
+}
+
+func (p *slidePages) markIsUnknown() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.markUnknown
+}
+
+func (p *slidePages) deckShown() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.shownDeck
+}
+
+func (p *slidePages) deckNewest() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.deck
 }
 
 func (s *Service) MarkSlide(ctx context.Context, meetingID string, deck int, mark SlideMark) (any, error) {
@@ -119,11 +150,8 @@ func (s *Service) MarkSlide(ctx context.Context, meetingID string, deck int, mar
 		return done(err.Error())
 	}
 	gen := pages.markGeneration()
-	payload, err := json.Marshal(mark)
-	if err != nil {
-		return nil, err
-	}
-	out, err := s.cfg.Joiner.Slides(ctx, r.view.ID, "mark", string(payload))
+	held := pages.markOn(mark.Page)
+	out, err := s.sendScriptMark(ctx, r.view.ID, deck, mark)
 	if slidesJoinerErr(err) == ErrChanged {
 		return nil, ErrChanged
 	}
@@ -131,12 +159,47 @@ func (s *Service) MarkSlide(ctx context.Context, meetingID string, deck int, mar
 		return done(out.(string))
 	}
 	if ok, _ := out.(bool); err != nil || !ok {
+		s.putMarkBack(ctx, r, held)
 		return done(errSlideUnconfirmed.Error())
 	}
 	if !pages.setMark(mark, gen) {
 		return done(errSlideNotSharing.Error())
 	}
 	return done("")
+}
+
+func (s *Service) sendScriptMark(ctx context.Context, meetingID string, deck int, mark SlideMark) (any, error) {
+	payload, err := json.Marshal(struct {
+		Deck  int     `json:"deck"`
+		Page  int     `json:"page"`
+		Index int     `json:"index"`
+		X     float64 `json:"x"`
+		Y     float64 `json:"y"`
+		W     float64 `json:"w"`
+		H     float64 `json:"h"`
+	}{deck, mark.Page, mark.Index, mark.X, mark.Y, mark.W, mark.H})
+	if err != nil {
+		return nil, err
+	}
+	return s.cfg.Joiner.Slides(ctx, meetingID, "mark", string(payload))
+}
+
+func (s *Service) putMarkBack(ctx context.Context, r *session, held *SlideMark) {
+	gen := r.slides.markGeneration()
+	confirmed := false
+	if held == nil {
+		confirmed = s.clearScriptMark(ctx, r.view.ID) == nil
+	} else {
+		out, err := s.sendScriptMark(ctx, r.view.ID, r.slides.deckShown(), *held)
+		ok, _ := out.(bool)
+		confirmed = err == nil && ok
+	}
+	p := r.slides
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.markGen == gen {
+		p.markUnknown = !confirmed
+	}
 }
 
 func (s *Service) clearScriptMark(ctx context.Context, meetingID string) error {

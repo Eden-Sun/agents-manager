@@ -3,6 +3,8 @@ package joiner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -270,4 +272,50 @@ func TestSlidesMarkReachesTheSecondPeer(t *testing.T) {
 	if stateMark() != nil {
 		t.Fatal("state mark after stop")
 	}
+}
+
+func TestSlidesThinMarkKeepsItsInsideAndItsDeck(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	loaded, err := s.ShowSlide(context.Background(), 1, markPageJPEG(t, 1280, 235), SlideShow{Deck: 4})
+	if err != nil || !loaded {
+		t.Fatal(loaded, err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("share: %q", reason)
+	}
+	awaitSharing(t, s, true)
+	evalOK(t, s, "const keep = new OffscreenCanvas(1280, 720).getContext('2d', { willReadFrequently: true }); window.__keep = keep; const orig = WritableStreamDefaultWriter.prototype.write; WritableStreamDefaultWriter.prototype.write = function (f) { keep.drawImage(f, 0, 0); return orig.call(this, f) }")
+	place := func(deck, page int, x, y, w, h float64) any {
+		t.Helper()
+		label, _ := json.Marshal(map[string]any{"deck": deck, "page": page, "index": 0, "x": x, "y": y, "w": w, "h": h})
+		out, err := s.Slides(context.Background(), "mark", string(label))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, wrong := range [][2]int{{3, 1}, {4, 2}} {
+		if out := place(wrong[0], wrong[1], 0.5, 0.5, 0.2, 0.2); out != "page_changed" {
+			t.Fatalf("deck %d page %d: %v", wrong[0], wrong[1], out)
+		}
+	}
+	line := func(name, js, want string) {
+		t.Helper()
+		var got string
+		waitFor(t, 5*time.Second, name, func() bool {
+			if err := s.eval(js, &got); err != nil {
+				t.Fatal(err)
+			}
+			return got == want
+		})
+	}
+	red := "[...Array(%d).keys()].map(i => { const d = window.__keep.getImageData(%s, %s, 1, 1).data; return d[0] > 150 && d[1] < 110 ? '#' : '.' }).join('')"
+	if out := place(4, 1, 0.25, 0.5, 0.5, 0.01); out != true {
+		t.Fatal(out)
+	}
+	line("0.01 high", fmt.Sprintf(red, 9, "640", "359 + i"), ".##...##.")
+	if out := place(4, 1, 0.5, 0.25, 0.01, 0.5); out != true {
+		t.Fatal(out)
+	}
+	line("0.01 wide", fmt.Sprintf(red, 15, "639 + i", "360"), ".####.....####.")
 }

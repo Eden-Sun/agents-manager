@@ -1,10 +1,12 @@
 package meeting
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +110,11 @@ func TestSlideMarkRoute(t *testing.T) {
 			t.Errorf("%s: %d %s", body, code, got)
 		}
 	}
+	for _, body := range []string{`{"command":"next","x":1}`, `{"command":`, `{"command":1}`, ``, `{"command":"next"}{}`} {
+		if code, got := post(q, body); code != 400 || !strings.Contains(got, "invalid_meeting") {
+			t.Errorf("bad body %q: %d %s", body, code, got)
+		}
+	}
 	if code, got := post("", `{"command":"clear_mark"}`); code != 200 || got != `{"result":true}` {
 		t.Errorf("clear without a deck: %d %s", code, got)
 	}
@@ -125,7 +132,7 @@ func TestSlideMarkStateAndLog(t *testing.T) {
 	if got := stateMark(t, s); got == nil || *got != second {
 		t.Fatalf("state: %v", got)
 	}
-	if want := `{"page":1,"index":0,"x":0.1,"y":0.1,"w":0.2,"h":0.2}`; f.slideMarkSent[1] != want {
+	if want := `{"deck":1,"page":1,"index":0,"x":0.1,"y":0.1,"w":0.2,"h":0.2}`; f.slideMarkSent[1] != want {
 		t.Fatalf("page got %s", f.slideMarkSent[1])
 	}
 	placeMark(t, s, deck, testMark)
@@ -324,4 +331,147 @@ func TestSlideMarkClearedByLeave(t *testing.T) {
 	}
 	close(release)
 	waitForMeetingState(t, s, Ended)
+}
+
+func TestSlideMarkCarriesTheShownDeck(t *testing.T) {
+	s, f, r, deck := markedDeck(t)
+	f.slideShown, f.slideDecks = nil, nil
+	if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.slideFailPage = 3
+	if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.slideSharing, f.slidePhase = false, "idle"
+	if _, err := s.Slides(t.Context(), "share", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if want := []int{deck, deck, deck}; !slices.Equal(f.slideDecks, want) || r.slides.deckShown() != deck {
+		t.Fatalf("decks %v, want %v", f.slideDecks, want)
+	}
+}
+
+func unknownInState(t *testing.T, s *Service) bool {
+	t.Helper()
+	out, err := s.Slides(t.Context(), "state", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := out.(map[string]any)
+	v, there := m["mark_unknown"]
+	if there && v != true {
+		t.Fatalf("mark_unknown: %v", v)
+	}
+	return there
+}
+
+func TestSlideMarkUnconfirmed(t *testing.T) {
+	lost := errors.New("timed out")
+	second := SlideMark{Page: 1, W: 1, H: 1}
+	for name, c := range map[string]struct {
+		held, clear, unknown bool
+		replies              []any
+		calls                []string
+	}{
+		"mark, put back":           {held: true, replies: []any{lost, true}, calls: []string{"mark", "mark"}},
+		"mark, put back fails":     {held: true, unknown: true, replies: []any{lost, lost}, calls: []string{"mark", "mark"}},
+		"mark, put back refused":   {held: true, unknown: true, replies: []any{false, "page_changed"}, calls: []string{"mark", "mark"}},
+		"first mark, cleared":      {replies: []any{lost}, calls: []string{"mark", "clear_mark"}},
+		"first mark, clear fails":  {unknown: true, replies: []any{lost}, calls: []string{"mark", "clear_mark"}},
+		"clear, put back":          {held: true, clear: true, replies: []any{true}, calls: []string{"clear_mark", "mark"}},
+		"clear, put back fails":    {held: true, clear: true, unknown: true, replies: []any{lost}, calls: []string{"clear_mark", "mark"}},
+		"clear of nothing, failed": {clear: true, unknown: true, calls: []string{"clear_mark", "clear_mark"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, r, deck := markedDeck(t)
+			if c.held {
+				placeMark(t, s, deck, testMark)
+			}
+			f.slideCmds, f.slideMarkSent, f.slideMarkQueue = nil, nil, c.replies
+			if c.clear || name == "first mark, clear fails" {
+				f.slideClearErr = lost
+			}
+			var out any
+			var err error
+			if c.clear {
+				out, err = s.Slides(t.Context(), "clear_mark", "", "")
+			} else {
+				out, err = s.MarkSlide(t.Context(), "", deck, second)
+			}
+			wantReason(t, out, err, "unconfirmed")
+			var calls []string
+			for _, cmd := range f.slideCmds {
+				if cmd != "state" {
+					calls = append(calls, cmd)
+				}
+			}
+			if !slices.Equal(calls, c.calls) {
+				t.Fatalf("calls %v, want %v", calls, c.calls)
+			}
+			if got := r.slides.markOn(1); (got != nil) != c.held || got != nil && *got != testMark {
+				t.Fatalf("held mark: %v", got)
+			}
+			if got := unknownInState(t, s); got != c.unknown {
+				t.Fatalf("mark_unknown %v, want %v", got, c.unknown)
+			}
+		})
+	}
+}
+
+func TestSlideMarkUnknownEnds(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, *Service, int){
+		"mark":  func(t *testing.T, s *Service, deck int) { placeMark(t, s, deck, testMark) },
+		"clear": func(t *testing.T, s *Service, _ int) { _, _ = s.Slides(t.Context(), "clear_mark", "", "") },
+		"turn":  func(t *testing.T, s *Service, _ int) { _, _ = s.Slides(t.Context(), "next", "", "") },
+		"stop":  func(t *testing.T, s *Service, _ int) { _, _ = s.Slides(t.Context(), "stop", "", "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, _, deck := markedDeck(t)
+			f.slideMarkQueue = []any{false}
+			f.slideClearErr = errors.New("x")
+			if _, err := s.MarkSlide(t.Context(), "", deck, testMark); err != nil || !unknownInState(t, s) {
+				t.Fatal("not unknown", err)
+			}
+			f.slideClearErr = nil
+			end(t, s, deck)
+			if unknownInState(t, s) {
+				t.Fatal("still unknown")
+			}
+		})
+	}
+}
+
+func TestSlideMarkUnknownAfterRestoreFailed(t *testing.T) {
+	s, f, _, _ := markedDeck(t)
+	f.slideWriteFails = 2
+	if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !unknownInState(t, s) {
+		t.Fatal("restore_failed must leave the mark unknown")
+	}
+}
+
+func TestSlideMarkDroppedWhenTheShareIsFoundGone(t *testing.T) {
+	for _, phase := range []string{"idle", "lost"} {
+		for name, look := range map[string]func(*testing.T, *Service, *session){
+			"state": func(t *testing.T, s *Service, _ *session) { _ = stateMark(t, s) },
+			"read": func(_ *testing.T, s *Service, r *session) {
+				r.ctx = context.Background()
+				r.slides.currentAttempt = 1
+				s.readShare(r)
+			},
+		} {
+			t.Run(phase+" "+name, func(t *testing.T) {
+				s, f, r, deck := markedDeck(t)
+				placeMark(t, s, deck, testMark)
+				f.slideSharing, f.slidePhase = false, phase
+				look(t, s, r)
+				if r.slides.markOn(1) != nil {
+					t.Fatal("mark kept")
+				}
+			})
+		}
+	}
 }
