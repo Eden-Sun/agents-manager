@@ -1,10 +1,16 @@
 package voicecall
 
-const heldPause = 10
+import "time"
+
+const (
+	heldPause = 10
+	heldBurst = 6
+)
 
 type heldSound struct {
 	frames [][]byte
 	quiet  int
+	paid   time.Time
 }
 
 func (h *heldSound) add(frame []byte, audible bool) {
@@ -25,14 +31,30 @@ func (c *Call) holdBackLocked(frame []byte, audible bool) bool {
 	return true
 }
 
-func (c *Call) playHeldLocked(gone bool) bool {
+func (c *Call) playHeldLocked(gone bool, now time.Time) bool {
+	h := &c.later
 	if gone {
-		c.later = heldSound{}
+		*h = heldSound{}
 	}
-	if len(c.later.frames) == 0 {
+	if len(h.frames) == 0 {
 		return false
 	}
-	c.speaker.push(c.later.frames[0])
-	c.later.frames = c.later.frames[1:]
+	if h.paid.IsZero() {
+		h.paid = now.Add(-frameTime)
+	}
+	if now.Sub(h.paid) > heldBurst*frameTime {
+		h.paid = now.Add(-heldBurst * frameTime)
+	}
+	due := min(int(now.Sub(h.paid)/frameTime), len(h.frames))
+	room := heldBurst - c.speaker.waiting()
+	if room < due {
+		h.paid, due = now, max(0, room)
+	} else {
+		h.paid = h.paid.Add(time.Duration(due) * frameTime)
+	}
+	for _, frame := range h.frames[:due] {
+		c.speaker.push(frame)
+	}
+	h.frames = h.frames[due:]
 	return true
 }

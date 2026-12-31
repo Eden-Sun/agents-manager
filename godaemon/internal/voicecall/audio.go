@@ -91,6 +91,12 @@ func (r *ring) popTagged() (frame []byte, line, ok bool) {
 	return frame, line, true
 }
 
+func (r *ring) waiting() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.frames)
+}
+
 func (r *ring) clear() {
 	r.mu.Lock()
 	r.frames, r.lines = nil, nil

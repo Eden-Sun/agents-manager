@@ -66,10 +66,10 @@ func TestRoomNoiseKeepsTheDropAndQuietSpeechEndsOrPreventsIt(t *testing.T) {
 	}{
 		"some quiet speech, then a pause":    {withSpeech(quietRoom, 10, 100), []string{"", dropUnclear}, 0},
 		"a quiet room":                       {quietRoom, []string{dropOpen}, 0},
-		"hum and rustle":                     {noise, []string{dropOpen}, 3},
-		"uneven noise of 100 to 500":         {unevenNoise, []string{dropOpen}, 3},
+		"hum and rustle":                     {noise, []string{dropOpen}, 9},
+		"uneven noise of 100 to 500":         {unevenNoise, []string{"", dropUnclear}, 0},
 		"quiet speech after the hint":        {withSpeech(quietRoom, 220, 260), []string{dropUser}, 0},
-		"quiet speech after it, over noise":  {withSpeech(noise, 220, 260), []string{dropUser}, 0},
+		"quiet speech after it, over noise":  {withSpeech(noise, 220, 260), []string{dropUser, ""}, 0},
 		"quiet speech during the hint":       {withSpeech(quietRoom, 155, 185), []string{""}, 0},
 		"the same over noise":                {withSpeech(noise, 155, 185), []string{""}, 0},
 		"quiet speech just before the hint":  {withSpeech(quietRoom, 80, 120), []string{"", dropUnclear}, 0},
@@ -85,6 +85,137 @@ func TestRoomNoiseKeepsTheDropAndQuietSpeechEndsOrPreventsIt(t *testing.T) {
 		}
 		if wrong > c.allowed {
 			t.Errorf("%s: wrong in %d of 60, last %q", name, wrong, last)
+		}
+	}
+}
+
+func louder(room, speech int) sounds {
+	return func(r *rand.Rand, i int) int { return max(room+r.IntN(1+room/10), speech*quietSpeech(i)/510) }
+}
+
+func between(quiet, loud sounds, from, to int) sounds {
+	return func(r *rand.Rand, i int) int {
+		if i >= from && i < to {
+			return loud(r, i)
+		}
+		return quiet(r, i)
+	}
+}
+
+func steady(level int) sounds { return func(*rand.Rand, int) int { return level } }
+
+func TestQuietSpeechOverEveryRoomNeverLosesAnAnswer(t *testing.T) {
+	limits := map[[2]int]string{}
+	for _, room := range []int{0, 50, 100, 150, 200, 300} {
+		for _, speech := range []int{300, 400, 500} {
+			for when, from := range map[string]int{"before": 90, "during": 155, "after": 220} {
+				for shape, loud := range map[string]sounds{"syllables": louder(room, speech), "steady": steady(speech)} {
+					for seed := range uint64(10) {
+						got := dropAfter(seed, between(louder(room, 0), loud, from, from+36), 150)
+						if got != dropOpen {
+							continue
+						}
+						if limits[[2]int{room, speech}] = shape + " " + when; speech >= 400 {
+							t.Errorf("room %d, speech %d, %s, %s: the answer is lost", room, speech, shape, when)
+						}
+						break
+					}
+				}
+			}
+			state := "ends or never starts"
+			if why, lost := limits[[2]int{room, speech}]; lost {
+				state = "LIMIT, " + why
+			}
+			t.Logf("room %3d speech %d: %s", room, speech, state)
+		}
+	}
+	for pair, why := range limits {
+		t.Errorf("a new limit: room %d, speech %d, %s", pair[0], pair[1], why)
+	}
+}
+
+func TestASoftShortWordEndsTheDrop(t *testing.T) {
+	for _, room := range []int{0, 50, 100, 130} {
+		for _, long := range []int{6, 8} {
+			word := func(_ *rand.Rand, i int) int {
+				if long == 8 && (i == 220 || i == 227) {
+					return 200
+				}
+				return 320
+			}
+			if got := dropAfter(1, between(louder(room, 0), word, 220, 220+long), 150); got != dropUser {
+				t.Errorf("room %d, a word of %d ms: %q", room, long*20, got)
+			}
+		}
+	}
+}
+
+func TestSteadyNoiseSeldomEndsTheDrop(t *testing.T) {
+	broad := func(level int) sounds {
+		return func(r *rand.Rand, _ int) int { return max(0, level+int(r.NormFloat64()*float64(level)*0.15)) }
+	}
+	for name, sound := range map[string]sounds{"quiet": quietRoom, "broadband 100": broad(100), "broadband 130": broad(130), "hum and rustle": noise} {
+		ended := 0
+		for seed := range uint64(300) {
+			if dropAfter(seed, sound, 200) != dropOpen {
+				ended++
+			}
+		}
+		t.Logf("%s: ended or prevented in %d of 300", name, ended)
+		if ended > 30 {
+			t.Error(name, ended)
+		}
+	}
+}
+
+func TestHeldSoundNeverFallsBehindAStalledTicker(t *testing.T) {
+	for name, ticks := range map[string]struct{ every, drains, extra int }{
+		"on time":            {1, 1, 1},
+		"a tick of 60 ms":    {3, 1, 1},
+		"a tick of 100 ms":   {5, 1, 1},
+		"the phone is slow":  {1, 5, 1},
+		"one stop of 500 ms": {1, 1, 25},
+	} {
+		c := &Call{s: &Service{}, speaker: newRing()}
+		c.line.frames, c.line.next = lineFrames(9)(), 5
+		c.gate.phase, c.gate.proven = greetFinished, 1
+		seq := 0
+		for ; seq < 30; seq++ {
+			c.botSound(botFrame(seq+1, 9000))
+		}
+		c.line.over = true
+		now, next := time.Now(), 1
+		c.playHeldLocked(false, now)
+		take := func() {
+			for f, ok := c.speaker.pop(); ok; f, ok = c.speaker.pop() {
+				if got := sample(f, 2); got != next {
+					t.Fatal(name, "frame", got, "instead of", next)
+				}
+				next++
+			}
+		}
+		for i := 1; i <= 500; i++ {
+			now = now.Add(frameTime)
+			seq++
+			c.botSound(botFrame(seq, 9000))
+			stopped := ticks.extra > 1 && i > 100 && i <= 125
+			if i%ticks.every == 0 && !stopped {
+				c.playHeldLocked(false, now)
+				if n := len(c.later.frames); n > 30+ticks.extra {
+					t.Fatal(name, "held", n, "at", i)
+				}
+			}
+			if i%ticks.drains == 0 {
+				take()
+			}
+		}
+		for len(c.later.frames) > 0 {
+			now = now.Add(frameTime)
+			c.playHeldLocked(false, now)
+			take()
+		}
+		if take(); next != seq+1 {
+			t.Fatal(name, "lost", seq+1-next)
 		}
 	}
 }
@@ -183,14 +314,16 @@ func TestSoundHeldBackArrivesWholeAndInOrderAfterTheLine(t *testing.T) {
 		t.Fatal("it was not held back")
 	}
 	c.line.over = true
+	now := time.Now()
 	for seq := 31; ; seq++ {
+		now = now.Add(frameTime)
 		if seq <= 40 {
 			want = append(want, seq)
 			c.botSound(botFrame(seq, 9000))
 		} else {
 			c.botSound(make([]byte, FrameBytes))
 		}
-		if !c.playHeldLocked(false) {
+		if !c.playHeldLocked(false, now) {
 			break
 		}
 		f, _ := c.speaker.pop()

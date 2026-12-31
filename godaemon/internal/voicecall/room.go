@@ -1,15 +1,19 @@
 package voicecall
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 const (
-	roomSpan    = 200
-	roomLeast   = 50
-	roomRecent  = 100
-	quietWindow = 15
-	quietShare  = 0.35
-	quietRise   = 2.0
-	quietFloor  = 80
+	roomSpan    = int(4 * time.Second / frameTime)
+	roomLeast   = int(time.Second / frameTime)
+	roomRecent  = int(2 * time.Second / frameTime)
+	quietWindow = 8
+	quietLoud   = 6
+	quietRise   = 1.4
+	quietFloor  = 60
+	clearLimit  = 200
 	roomSpread  = 2.5
 	roomSlack   = 40
 )
@@ -40,17 +44,29 @@ func (r *roomLevel) learn() (spoke bool) {
 	if len(r.peaks) < roomLeast {
 		return false
 	}
-	levels := make([]int, 0, len(r.peaks))
-	for end := quietWindow; end <= len(r.peaks); end++ {
-		levels = append(levels, quantile(r.peaks[end-quietWindow:end], quietShare))
-	}
-	room := quantile(levels, 0.4)
+	room := quantile(r.peaks, 0.5)
 	r.limit = max(int(quietRise*float64(room)), room+quietFloor)
-	r.clear = float64(quantile(r.peaks, 0.5)) <= roomSpread*float64(quantile(r.peaks, 0.1))+roomSlack
-	return slices.Max(levels[max(0, len(levels)-roomRecent):]) > r.limit
+	even := float64(room) <= roomSpread*float64(quantile(r.peaks, 0.1))+roomSlack
+	r.clear = even && r.limit <= clearLimit
+	recent := r.peaks[max(0, len(r.peaks)-roomRecent):]
+	for end := quietWindow; end <= len(recent); end++ {
+		if r.over(recent[end-quietWindow : end]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *roomLevel) over(peaks []int) bool {
+	loud := 0
+	for _, peak := range peaks {
+		if peak > r.limit {
+			loud++
+		}
+	}
+	return loud >= quietLoud
 }
 
 func (r *roomLevel) raised() bool {
-	n := len(r.peaks)
-	return r.limit > 0 && n >= quietWindow && quantile(r.peaks[n-quietWindow:], quietShare) > r.limit
+	return r.limit > 0 && r.over(r.peaks[max(0, len(r.peaks)-quietWindow):])
 }

@@ -139,7 +139,7 @@ func (c *Call) playLine(ctx context.Context, link *Link) {
 		c.mu.Lock()
 		gone := c.link != link || c.held || c.hungUp.Load() || ctx.Err() != nil
 		if c.line.over {
-			more := c.playHeldLocked(gone)
+			more := c.playHeldLocked(gone, time.Now())
 			c.mu.Unlock()
 			if !more {
 				return
