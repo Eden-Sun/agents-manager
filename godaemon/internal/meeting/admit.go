@@ -222,7 +222,7 @@ func addressedElsewhere(text, who string, known []string) bool {
 
 func differs(a, b string) bool { return a != "" && b != "" && a != b }
 
-func (v *voice) follow(text, who string, known []string, called bool, now time.Time) {
+func (v *voice) follow(text, who string, known []string, called, mention bool, now time.Time) {
 	if called {
 		v.caller, v.talked = who, false
 		v.followCap, v.admitted = time.Time{}, time.Time{}
@@ -242,7 +242,7 @@ func (v *voice) follow(text, who string, known []string, called bool, now time.T
 		}
 		return
 	}
-	if !v.followOpen(now) || isBareAck(text) || !asks(text) || differs(who, v.caller) || addressedElsewhere(text, who, known) {
+	if !v.followOpen(now) || mention || isBareAck(text) || !asks(text) || differs(who, v.caller) || addressedElsewhere(text, who, known) {
 		return
 	}
 	before := v.followCap
