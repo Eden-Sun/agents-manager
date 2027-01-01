@@ -27,6 +27,7 @@ type Candidate struct {
 	Excluded string
 	Queue    *int
 	Judged   bool
+	OnTrack  bool
 }
 
 type Request struct {
@@ -100,7 +101,7 @@ func (r *Recorder) Record(ctx context.Context, req Request) {
 			reading.Blocked = ""
 		}
 		inputs[i] = Input{ID: c.ID, Name: c.Name, Key: c.Key, Pool: PoolFor(c.Kind, model), Model: model,
-			State: c.State, Tie: c.Tie, Reading: reading, Excluded: c.Excluded, Queue: c.Queue, ReadAge: age}
+			State: c.State, Tie: c.Tie, Reading: reading, Excluded: c.Excluded, Queue: c.Queue, ReadAge: age, OnTrack: c.OnTrack}
 	}
 	ranked := Rank(inputs, rules, "", saved)
 	row := Row{At: now.Format(time.RFC3339), ProjectID: req.ProjectID, FromBot: req.FromBotID, Target: req.Target, Actual: req.Actual, Order: EffectiveOrder(saved), Candidates: ranked}

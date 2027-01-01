@@ -21,6 +21,7 @@ type verdict struct {
 	key   string
 	model *string
 	drop  string
+	first bool
 }
 
 func (d *Deps) rules(ctx context.Context) []config.ExecutorRuleCfg {
@@ -62,5 +63,5 @@ func (d *Deps) judge(ctx context.Context, in judgeInput, rules []config.Executor
 	if login := safety.until(botSafetyKey(in.bot.ID), loginPool); login.After(block.SafetyUntil) {
 		block.SafetyUntil = login
 	}
-	return verdict{key: account.Key, model: account.Model, drop: pickrules.Block(block)}
+	return verdict{key: account.Key, model: account.Model, drop: pickrules.Block(block), first: block.Rule.Use == config.RuleUseFirst}
 }

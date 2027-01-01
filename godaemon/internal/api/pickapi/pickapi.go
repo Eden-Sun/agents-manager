@@ -434,7 +434,7 @@ func (d *Deps) input(c pickrules.Candidate, tie int) pickrules.Input {
 		reading.Blocked = ""
 	}
 	return pickrules.Input{ID: c.ID, Name: c.Name, Key: c.Key, Pool: pickrules.PoolFor(c.Kind, model), Model: model,
-		State: c.State, Tie: tie, Reading: reading, Excluded: c.Excluded, Queue: c.Queue}
+		State: c.State, Tie: tie, Reading: reading, Excluded: c.Excluded, Queue: c.Queue, OnTrack: c.OnTrack}
 }
 
 func preview(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {

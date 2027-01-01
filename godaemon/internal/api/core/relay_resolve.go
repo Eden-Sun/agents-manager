@@ -456,7 +456,7 @@ func resolveAutoTarget(ctx context.Context, rt *Runtime, sender, selector string
 }
 
 func chooseAutoMember(ctx context.Context, rt *Runtime, sender, cluster string, members []expertcluster.Member, track *string) (map[string]any, error) {
-	if m := expertcluster.PickBestMember(members, track); m != nil {
+	if m := expertcluster.PickAutoMember(members, track); m != nil {
 		return clusterReply(ctx, rt, sender, m.ID, cluster, true)
 	}
 	chosen := ""

@@ -3282,12 +3282,13 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 ### 6.5k2 挑人封鎖規則（`bot:auto`／`bot:cluster`）
 
-自動挑人、挑要啟動的成員、可派工判斷與挑人規則預覽用同一個封鎖函式（`pickrules.Block`），不影響點名派工，也不改候選之間的順序。模型與帳號取正在跑的那一個（執行中模型、計費身份、欠著的撞限），和排隊閘門同一個來源（`runners/quota.AccountForBot`），不取設定值。
+自動挑人、挑要啟動的成員、可派工判斷與挑人規則預覽用同一個封鎖函式（`pickrules.Block`），不影響點名派工。模型與帳號取正在跑的那一個（執行中模型、計費身份、欠著的撞限），和排隊閘門同一個來源（`runners/quota.AccountForBot`），不取設定值。
 
 - 任何池：該模型有未到期的撞限紀錄就擋（含 Fable 桶）。
 - `use = first` 的池：否則只有讀數 100% 已用才擋（5h、7d、Fable／Argon 週窗），讀數舊了仍算到重置時刻。
 - 其他池（含 agy main）：5h 或 7d 剩不到 5% 也擋；Fable／Argon 週窗 100% 擋。
-- `deny_models` 命中的模型擋。其他規則欄位仍只在影子模式。
+- `deny_models` 命中的模型擋。
+- `use = first` 也決定 `bot:auto` 的實際挑人：同層的閒置成員依序比 track 相符、`first` 池、原本的順序（`expertcluster.PickAutoMember`）；等待中的 `bot:auto` 請求每輪重挑時用同一個比較。讀數舊了或讀不到仍算 `first`；`first` 的忙碌或未啟動成員不越過閒置者，啟動哪一顆照舊；規則讀不到＝原本的順序；`bot:cluster` 與點名派工不變。其他規則欄位仍只在影子模式。
 - `first` 池的安全停（不讀錯誤文字）：送達（`delivery = ok`）後沒有任何回覆、且有 provider 錯誤訊息的失敗回合，以及因登入原因被拒的啟動（`identity_not_logged_in`，算在帳號上）或送出（畫面停在登入，`needs_login`，只算在那一顆 bot 上，同帳號的其他 bot 照常可挑；該 bot 一個成功回合就清掉；停擋期間的重複被拒不再累計），擋 30 分鐘，連續再失敗依序 1、2、4 小時（上限）。同一池 60 秒內的失敗只算一次；同帳號同池一個成功且有回覆的回合，或 24 小時沒有失敗，就重新從 1 算。帳號與模型取該回合的 run（`turns.run_id`），在回合結束當下定下。不算：撤回、未送達或送達不明、中斷、使用者停止、daemon 重啟收尾、keep-warm 與 daemon 通知回合、主機離線、資料夾不存在。狀態在 data dir 的 `picker-safety-stop.json`（key＝主機帳號額度 key＋池；原子寫入；讀不到或壞掉＝不停），不改 schema。
 - 讀不到帳號的 bot 不進自動挑人（`account_unknown`），不照設定值猜。
 - 原因分四種：額度用完、安全停、模型被拒、帳號讀不到。只有額度用完會觸發 agy Claude → cc0 改派；改派的家族、強度與目標都看正在跑的模型。
@@ -3296,7 +3297,7 @@ muse 的拒絕（`Subscription quota exhausted. …`，只認這句與可選的�
 
 ### 6.5l 挑人規則：影子模式（issue #2857）
 
-使用者按帳號與額度池寫下派工偏好；每次派工由程式照固定欄位排序，**模型不參與單次挑選**。目前只做影子模式：實際派給誰完全不變，只另外記下「規則會挑誰」。
+使用者按帳號與額度池寫下派工偏好；每次派工由程式照固定欄位排序，**模型不參與單次挑選**。除了 `use = first`（§6.5k2，已作用於 `bot:auto`），其餘都是影子模式：不改實際派給誰，只另外記下「規則會挑誰」。預覽與影子記錄在有 `first` 池時，最前面先照實際順序比（閒置先於未啟動與忙碌，閒置者之間 track 相符、`first`），再套下面的順序。
 
 讀寫權限：使用者、AGM role、fleet operator（讓 bot 代填規則、讀影子記錄）；刪除只限使用者；其他 bot 拒絕。
 
@@ -3322,7 +3323,7 @@ muse 的拒絕（`Subscription quota exhausted. …`，只認這句與可選的�
 
 影子記錄在派工回覆之外的 goroutine 進行（上限 5 秒），不拖慢派工。`bot:auto` 列的 `actual` 是真的派到的成員；`peers?for=` 列只知道今天清單第一位，畫面照實這樣寫。
 
-額度讀數取週窗（claude fable 模型與 agy argon 模型取它與專屬週窗中較緊的；沒有週窗才用 5 小時窗）。讀數過期（超過 30 分鐘或標記 stale）、缺少或該窗已過重置點時視為未知：算 `normal`，`reserve_pct` 與 `near_reset` 不作用，`never`、`sparing`、拒絕模型照舊。
+額度讀數取週窗（claude fable 模型與 agy argon 模型取它與專屬週窗中較緊的；沒有週窗才用 5 小時窗）。讀數過期（超過 30 分鐘或標記 stale）、缺少或該窗已過重置點時視為未知：`first` 仍算 `first`，其餘算 `normal`，`reserve_pct` 與 `near_reset` 不作用，`never`、`sparing`、拒絕模型照舊。
 
 v1 不判斷任務難度（resolve 拿不到任務文字），所以 `small_tasks_only` 在影子記錄裡不剔除任何人。
 

@@ -55,6 +55,7 @@ type Input struct {
 	Excluded string
 	Queue    *int
 	ReadAge  *int64
+	OnTrack  bool
 }
 
 type Eval struct {
@@ -74,6 +75,8 @@ type Eval struct {
 	ReadAge   *int64   `json:"reading_age_secs,omitempty"`
 
 	preferred bool
+	firstPool bool
+	onTrack   bool
 	tie       int
 }
 
@@ -123,7 +126,7 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 	}
 	windows := slices.Clone(weekly)
 	if weekly[0] == nil && !noFiveHour {
-		windows = append(windows, view.FiveHour)
+		windows = append(windows, view.UsableWindow(qm.FiveHour, now))
 	}
 	var tight *qm.Window
 	for _, w := range windows {
@@ -196,7 +199,7 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string, saved []s
 	for i, in := range inputs {
 		f := ruleFor(rules, in.Key, in.Pool, in.Model)
 		fields[i] = f
-		e := Eval{ID: in.ID, Name: in.Name, Key: in.Key, Pool: in.Pool, Model: in.Model, State: in.State, Drop: in.Excluded, Queue: in.Queue, ReadAge: in.ReadAge, tie: in.Tie}
+		e := Eval{ID: in.ID, Name: in.Name, Key: in.Key, Pool: in.Pool, Model: in.Model, State: in.State, Drop: in.Excluded, Queue: in.Queue, ReadAge: in.ReadAge, tie: in.Tie, onTrack: in.OnTrack}
 		r := in.Reading
 		if r.Known {
 			left := r.LeftPct
@@ -225,8 +228,8 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string, saved []s
 		switch {
 		case f.Use == config.RuleUseSparing:
 			e.Class = ClassSparing
-		case f.Use == config.RuleUseFirst && r.Known:
-			e.Class = ClassFirst
+		case f.Use == config.RuleUseFirst:
+			e.Class, e.firstPool = ClassFirst, true
 		}
 		e.preferred = sameModel(in.Model, f.PreferModel)
 		out[i] = e
@@ -248,7 +251,8 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string, saved []s
 			out[i].NearReset = true
 		}
 	}
-	slices.SortStableFunc(out, comparator(order, queueKnown(out)))
+	live := slices.ContainsFunc(out, func(e Eval) bool { return e.Drop == "" && e.firstPool })
+	slices.SortStableFunc(out, comparator(order, queueKnown(out), live))
 	return out
 }
 
@@ -333,9 +337,21 @@ func queueKnown(out []Eval) bool {
 	return true
 }
 
-func comparator(order []string, queue bool) func(a, b Eval) int {
+func liveIdle(e Eval) bool { return e.State == StateIdle || e.State == "" }
+
+func liveOrder(a, b Eval) int {
+	if c := cmp.Compare(boolOrder(liveIdle(a)), boolOrder(liveIdle(b))); c != 0 || !liveIdle(a) {
+		return c
+	}
+	return cmp.Or(cmp.Compare(boolOrder(a.onTrack), boolOrder(b.onTrack)), cmp.Compare(boolOrder(a.firstPool), boolOrder(b.firstPool)))
+}
+
+func comparator(order []string, queue, live bool) func(a, b Eval) int {
 	steps := []func(a, b Eval) int{
 		func(a, b Eval) int { return cmp.Compare(boolOrder(a.Drop == ""), boolOrder(b.Drop == "")) },
+	}
+	if live {
+		steps = append(steps, liveOrder)
 	}
 	for _, name := range order {
 		if name == config.PickRuleQueue && !queue {
