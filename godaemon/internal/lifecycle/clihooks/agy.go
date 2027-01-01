@@ -17,6 +17,8 @@ type Agy struct {
 	Exe      string
 	Instance string
 	Probe    func(ctx context.Context, command string, env map[string]string, stdin string) (string, error)
+	Short    func(path string) string
+	Version  func(ctx context.Context) string
 }
 
 func (a Agy) dispatcher() string { return filepath.Join(a.DataDir, agy.DispatchSH) }

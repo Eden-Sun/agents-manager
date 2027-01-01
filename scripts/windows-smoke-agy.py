@@ -63,6 +63,11 @@ def main():
         call = lambda line: json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": line}}})
         assert hook(command, bot, call("echo hello")) == "", "a harmless tool call must pass"
         assert '"deny"' in hook(command, bot, call("kill -9 -1")), "a broad kill must be denied"
+        assert not command.startswith('"'), f"the runner drive has short names: {command}"
+        for name, argv in (("powershell", ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command]), ("exec", ["cmd.exe", "/c", command])):
+            done = subprocess.run(argv, env={**os.environ, "AM_BOT_ID": bot, "AM_HOOK_TOKEN": "smoke"}, input=call("kill -9 -1").encode(), capture_output=True, timeout=30)
+            assert b'"deny"' in done.stdout, (name, done)
+        assert not (pathlib.Path(os.environ["APPDATA"]) / "agents-manager" / "bots" / "agy-readiness").exists()
         stop = hooks["agents-manager"]["Stop"][0]["command"]
         assert hook(stop, bot, "{}") == "{}"
         ok("POST", f"/api/bots/{bot}/stop", {}, token)

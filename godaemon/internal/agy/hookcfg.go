@@ -13,6 +13,7 @@ import (
 const (
 	DispatchSH              = "agy-hook.sh"
 	WindowsSettingsFile     = "agy-statusline.json"
+	ProbeBot                = "agy-readiness"
 	PreToolUseMatcher       = "run_command|manage_task|call_mcp_tool|mcp_.*"
 	KillGuardUnavailableMsg = killguard.UnavailableMsg
 	GuardBoundSecs          = "3"

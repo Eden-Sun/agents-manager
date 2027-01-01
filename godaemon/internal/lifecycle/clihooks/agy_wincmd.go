@@ -2,80 +2,95 @@ package clihooks
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
 var agyOnWindows = runtime.GOOS == "windows"
 
 const (
-	agyProbeBot     = "agy-readiness"
 	agyProbeLimit   = 5 * time.Second
 	agyProbeQuiet   = `{"toolCall":{"name":"run_command","args":{"CommandLine":"echo ready"}}}`
 	agyProbeBlocked = `{"toolCall":{"name":"run_command","args":{"CommandLine":"kill -9 -1"}}}`
 )
 
-func psLiteral(s string) string {
-	for _, quote := range []string{"'", "‘", "’", "‚", "‛"} {
-		s = strings.ReplaceAll(s, quote, quote+quote)
-	}
-	return "'" + s + "'"
+var agyQuotedSince = [3]uint64{1, 5, 8}
+
+func needsQuotes(path string) bool {
+	return strings.ContainsFunc(path, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(`\/:._-~`, r)
+	})
 }
 
-func agyWindowsScript(exe, dataDir, instance, event string) string {
-	otherInstance := "$env:AM_INSTANCE"
+func WindowsAgyProgram(short func(string) string, exe string) (program string, quoted bool) {
+	if s := short(exe); s != "" && !needsQuotes(s) {
+		return s, false
+	}
+	return `"` + exe + `"`, true
+}
+
+func WindowsAgyCommand(program, dataDir, instance, event string) string {
+	c := program + " hook agy-dispatch " + event + " " + base64.RawURLEncoding.EncodeToString([]byte(dataDir))
 	if instance != "" {
-		otherInstance = "$env:AM_INSTANCE -cne " + psLiteral(instance)
+		c += " " + base64.RawURLEncoding.EncodeToString([]byte(instance))
 	}
-	return "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$e=" + psLiteral(event) + "\n" +
-		"$out=[Console]::OpenStandardOutput()\n" +
-		"function say($b){$out.Write($b,0,$b.Length);$out.Flush()}\n" +
-		"function line($s){say ([Text.Encoding]::UTF8.GetBytes($s+\"`n\"))}\n" +
-		"function reply{if($e -cne 'state' -and $e -cne 'PreToolUse'){line '{}'}}\n" +
-		"if(!$env:AM_BOT_ID -or !$env:AM_HOOK_TOKEN -or (" + otherInstance + ")){reply;exit 0}\n" +
-		"try{\n" +
-		"$port=$env:AM_PORT;if(!$port){$port='7788'}\n" +
-		"$i=New-Object Diagnostics.ProcessStartInfo\n" +
-		"$i.FileName=" + psLiteral(exe) + "\n" +
-		"$i.Arguments='hook agy --bot \"'+$env:AM_BOT_ID+'\" --port \"'+$port+'\" --data-dir \"'+" + psLiteral(dataDir) + "+'\" --event '+$e\n" +
-		"$i.UseShellExecute=$false;$i.RedirectStandardInput=$true;$i.RedirectStandardOutput=$true\n" +
-		"$in=New-Object IO.MemoryStream;[Console]::OpenStandardInput().CopyTo($in);$b=$in.ToArray()\n" +
-		"$clock=[Diagnostics.Stopwatch]::StartNew()\n" +
-		"$p=[Diagnostics.Process]::Start($i)\n" +
-		"$o=New-Object IO.MemoryStream;$copy=$p.StandardOutput.BaseStream.CopyToAsync($o)\n" +
-		"$w=$p.StandardInput.BaseStream.WriteAsync($b,0,$b.Length)\n" +
-		"$limit=" + agy.GuardBoundSecs + "000\n" +
-		"if($e -cne 'PreToolUse'){$limit=4000}\n" +
-		"if(!$w.Wait($limit)){$p.Kill();throw 'input'}\n" +
-		"$p.StandardInput.Close()\n" +
-		"if(!$p.WaitForExit([Math]::Max(0,$limit-$clock.ElapsedMilliseconds))){$p.Kill();throw 'time'}\n" +
-		"if($p.ExitCode -ne 0 -or !$copy.Wait(500)){throw 'failed'}\n" +
-		"$r=$o.ToArray()\n" +
-		"}catch{if($e -ceq 'PreToolUse'){line " + psLiteral(agy.UnavailableDecision()) + "}else{reply};exit 0}\n" +
-		"if($e -cne 'Stop' -and $e -cne 'state' -and $r.Length -gt 0 -and $r[0] -eq 123){say $r}else{reply}\n" +
-		"exit 0\n"
+	return c
 }
 
-func WindowsAgyCommand(exe, dataDir, instance, event string) string {
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encodeUTF16LEBase64(agyWindowsScript(exe, dataDir, instance, event))
+func (a Agy) program(ctx context.Context) (string, error) {
+	st, err := a.FS.Stat(ctx, a.Exe)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", errors.New("agy hook program " + a.Exe + " is missing")
+	}
+	short := a.Short
+	if short == nil {
+		short = shortPath
+	}
+	program, quoted := WindowsAgyProgram(short, a.Exe)
+	if !quoted {
+		return program, nil
+	}
+	version := a.Version
+	if version == nil {
+		version = installedAgyVersion
+	}
+	text := version(ctx)
+	have, ok := rstime.ParseVersion(text)
+	newEnough := ok
+	for i := 0; ok && i < len(agyQuotedSince); i++ {
+		var part uint64
+		if i < len(have) {
+			part = have[i]
+		}
+		if part != agyQuotedSince[i] {
+			newEnough = part > agyQuotedSince[i]
+			break
+		}
+	}
+	if !newEnough {
+		if !ok {
+			text = "unknown"
+		}
+		return "", fmt.Errorf("update agy: %s has no short file name, so the hook command needs quotes, which agy older than 1.5.8 skips (found %s)", a.Exe, text)
+	}
+	return program, nil
 }
 
 func (a Agy) windowsReady(ctx context.Context, command string) error {
-	st, err := a.FS.Stat(ctx, a.Exe)
-	if err != nil || !st.Mode().IsRegular() {
-		return errors.New("agy hook program " + a.Exe + " is missing")
-	}
 	probe := a.Probe
 	if probe == nil {
 		probe = runHookCommand
 	}
-	env := map[string]string{"AM_BOT_ID": agyProbeBot, "AM_HOOK_TOKEN": "readiness", "AM_INSTANCE": a.Instance, "AM_PORT": "1", "AM_CHILD_OF": ""}
+	env := map[string]string{"AM_BOT_ID": agy.ProbeBot, "AM_HOOK_TOKEN": "readiness", "AM_INSTANCE": a.Instance, "AM_PORT": "1", "AM_CHILD_OF": ""}
 	ask := func(payload string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, agyProbeLimit)
 		defer cancel()
@@ -88,25 +103,38 @@ func (a Agy) windowsReady(ctx context.Context, command string) error {
 		}
 		return strings.TrimSpace(out), nil
 	}
-	out, err := ask(agyProbeQuiet)
-	if err != nil {
-		return err
+	check := func() error {
+		out, err := ask(agyProbeQuiet)
+		if err != nil {
+			return err
+		}
+		if out != "" {
+			return errors.New("agy kill guard does not pass a harmless command: " + out)
+		}
+		out, err = ask(agyProbeBlocked)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(out, `"deny"`) {
+			return errors.New("agy kill guard does not deny a broad kill")
+		}
+		return nil
 	}
-	if out != "" {
-		return errors.New("agy kill guard does not pass a harmless command: " + out)
+	if check() == nil {
+		return nil
 	}
-	out, err = ask(agyProbeBlocked)
-	if err != nil {
-		return err
-	}
-	if !strings.Contains(out, `"deny"`) {
-		return errors.New("agy kill guard does not deny a broad kill")
+	if err := check(); err != nil {
+		return fmt.Errorf("checked twice: %w", err)
 	}
 	return nil
 }
 
 func (a Agy) installWindows(ctx context.Context, home string) (bool, error) {
-	command := func(event string) string { return WindowsAgyCommand(a.Exe, a.DataDir, a.Instance, event) }
+	program, err := a.program(ctx)
+	if err != nil {
+		return false, err
+	}
+	command := func(event string) string { return WindowsAgyCommand(program, a.DataDir, a.Instance, event) }
 	if err := a.windowsReady(ctx, command("PreToolUse")); err != nil {
 		return false, err
 	}

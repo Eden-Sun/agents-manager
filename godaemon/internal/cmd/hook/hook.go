@@ -32,6 +32,10 @@ type Args struct {
 }
 
 func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
+	if len(argv) > 0 && argv[0] == "agy-dispatch" {
+		dispatchAgy(argv[1:], stdin, stdout, stderr)
+		return 0
+	}
 	a, _, ok := parseArgs(argv, stderr)
 	if !ok {
 		return 0
@@ -146,7 +150,9 @@ func inner(a Args, stdin io.Reader, stdout, stderr io.Writer) {
 
 	logGuard := func(m string) {
 		fmt.Fprintf(stderr, "agents-managerd hook: kill_guard: %s\n", m)
-		logLineIn(dataDir, a.Bot, "kill_guard: "+m)
+		if a.Bot != agy.ProbeBot {
+			logLineIn(dataDir, a.Bot, "kill_guard: "+m)
+		}
 	}
 	g := killguard.GuardLogged(a.Provider, a.Event, text, logGuard)
 	switch g.Kind {

@@ -21,3 +21,7 @@ func runHookCommand(ctx context.Context, command string, env map[string]string, 
 	out, err := cmd.Output()
 	return string(out), err
 }
+
+func shortPath(path string) string { return path }
+
+func installedAgyVersion(context.Context) string { return "" }

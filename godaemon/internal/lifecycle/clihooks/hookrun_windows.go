@@ -29,3 +29,28 @@ func runHookCommand(ctx context.Context, command string, env map[string]string, 
 	}
 	return string(out), err
 }
+
+func shortPath(path string) string {
+	from, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return path
+	}
+	buf := make([]uint16, 32768)
+	n, err := syscall.GetShortPathName(from, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) >= len(buf) {
+		return path
+	}
+	return syscall.UTF16ToString(buf[:n])
+}
+
+func installedAgyVersion(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "agy", "--version")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}

@@ -4,7 +4,6 @@ package clihooks
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -23,6 +22,7 @@ func windowsAgy(t *testing.T, answer func(payload string) (string, error)) agyEn
 	e := newAgy(t)
 	e.a.Exe = filepath.Join(e.a.DataDir, "agents-managerd.exe")
 	mustWrite(t, e.a.Exe, "x")
+	e.a.Short = func(string) string { return `C:\SHORT~1\AGENTS~1.EXE` }
 	e.a.Probe = func(_ context.Context, _ string, _ map[string]string, stdin string) (string, error) {
 		return answer(stdin)
 	}
@@ -36,7 +36,7 @@ func goodGuard(payload string) (string, error) {
 	return "", nil
 }
 
-func TestWindowsAgyHooksRunThePowerShellGuardAndReplaceTheShEntry(t *testing.T) {
+func TestWindowsAgyHooksCallTheExeDirectlyAndReplaceTheShEntry(t *testing.T) {
 	e := windowsAgy(t, goodGuard)
 	hooks := agy.HooksPath(e.home)
 	other := `"theirs": {` + "\n" + `    "enabled": true` + "\n" + `  }`
@@ -57,16 +57,41 @@ func TestWindowsAgyHooksRunThePowerShellGuardAndReplaceTheShEntry(t *testing.T) 
 	if _, err := os.Stat(e.a.dispatcher()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the sh dispatcher stayed: %v", err)
 	}
-	command := WindowsAgyCommand(e.a.Exe, e.a.DataDir, "", "PreToolUse")
-	if !strings.Contains(got, command) || strings.ContainsAny(command, `"'`) || len(command) > 8000 {
-		t.Fatalf("command (%d bytes) not written as probed", len(command))
+	command := WindowsAgyCommand(`C:\SHORT~1\AGENTS~1.EXE`, e.a.DataDir, "", "PreToolUse")
+	if !strings.Contains(strings.ReplaceAll(got, `\\`, `\`), command) || strings.ContainsAny(command, `"'`) {
+		t.Fatalf("command not written as probed: %s", got)
 	}
-	raw, err := base64.StdEncoding.DecodeString(command[strings.LastIndex(command, " ")+1:])
-	if err != nil || len(raw) == 0 {
-		t.Fatal(err)
-	}
-	if s := mustRead(t, filepath.Join(e.a.DataDir, agy.WindowsSettingsFile)); !strings.Contains(s, "-EncodedCommand") {
+	if s := mustRead(t, filepath.Join(e.a.DataDir, agy.WindowsSettingsFile)); !strings.Contains(s, "agy-dispatch state") {
 		t.Fatalf("statusline settings: %s", s)
+	}
+}
+
+func TestWindowsAgyWithoutAShortNameNeedsAQuoteCapableAgy(t *testing.T) {
+	for version, allowed := range map[string]bool{"1.5.7": false, "": false, "nonsense": false, "1.5.8": true, "1.6.7": true, "2.0.0": true} {
+		e := windowsAgy(t, goodGuard)
+		e.a.Short = func(path string) string { return path + " x" }
+		e.a.Version = func(context.Context) string { return version }
+		_, err := e.a.InstallAt(e.ctx, e.home)
+		if (err == nil) != allowed || (err != nil && !strings.Contains(err.Error(), "update agy")) {
+			t.Errorf("agy %q: %v", version, err)
+		}
+		if allowed && !strings.Contains(mustRead(t, agy.HooksPath(e.home)), `\"`+e.a.Exe+`\" hook agy-dispatch`) {
+			t.Errorf("agy %q: the program is not quoted", version)
+		}
+	}
+}
+
+func TestWindowsAgyGuardGetsOneRetry(t *testing.T) {
+	calls := 0
+	e := windowsAgy(t, func(payload string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", errors.New("cold")
+		}
+		return goodGuard(payload)
+	})
+	if _, err := e.a.InstallAt(e.ctx, e.home); err != nil || calls != 3 {
+		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 }
 
@@ -88,12 +113,6 @@ func TestWindowsAgyStartIsRefusedWithoutAWorkingGuard(t *testing.T) {
 	e.a.Exe = filepath.Join(e.a.DataDir, "gone.exe")
 	if _, err := e.a.InstallAt(e.ctx, e.home); err == nil {
 		t.Error("missing program: the start was allowed")
-	}
-}
-
-func TestPowerShellLiteralsDoubleEveryQuoteCharacter(t *testing.T) {
-	if got := psLiteral("a'b’c"); got != "'a''b’’c'" {
-		t.Fatalf("got %s", got)
 	}
 }
 
