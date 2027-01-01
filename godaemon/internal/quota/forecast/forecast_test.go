@@ -591,3 +591,29 @@ func TestStaleExhaustedWithResetAheadIsShortOldReading(t *testing.T) {
 		t.Fatalf("stale <98%% must stay unknown (stale), got %+v", rOldHalf)
 	}
 }
+
+func TestStaleLiveHostHeldAgainstZeroOtherHost(t *testing.T) {
+	now := mustTime(t, "2026-12-28T00:05:00.000Z")
+	liveReset := now.Add(3*time.Hour + 18*time.Minute)
+	cfg := DefaultConfig(Pool5h)
+
+	exh := []Sample{
+		{At: now.Add(-46 * time.Minute), Used: 100, ResetsAt: liveReset, Source: "hostA"},
+		{At: now.Add(-1 * time.Minute), Used: 0, ResetsAt: now.Add(5 * time.Hour), Source: "hostB"},
+	}
+	rExh := Evaluate(exh, now, cfg, false)
+	assertFiniteReading(t, rExh)
+	if rExh.Verdict != VerdictShort || rExh.Reason != "old_reading" {
+		t.Fatalf("stale 100%% hostA + 0%% hostB must be short/old_reading, got %+v", rExh)
+	}
+
+	ninety := []Sample{
+		{At: now.Add(-46 * time.Minute), Used: 90, ResetsAt: liveReset, Source: "hostA"},
+		{At: now.Add(-1 * time.Minute), Used: 0, ResetsAt: now.Add(5 * time.Hour), Source: "hostB"},
+	}
+	rNinety := Evaluate(ninety, now, cfg, false)
+	assertFiniteReading(t, rNinety)
+	if rNinety.Verdict != VerdictUnknown || rNinety.Reason != "stale" {
+		t.Fatalf("stale 90%% hostA + 0%% hostB must be unknown/stale, got %+v", rNinety)
+	}
+}

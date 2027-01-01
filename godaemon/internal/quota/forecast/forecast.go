@@ -13,7 +13,7 @@ func isZeroUnstarted(s Sample, defaultLen time.Duration) bool {
 	return s.ResetsAt.IsZero() || isIdleSlidingSample(s, defaultLen)
 }
 
-func effectiveLatest(clean []Sample, now time.Time, staleAfter, defaultLen time.Duration) Sample {
+func effectiveLatest(clean []Sample, now time.Time, defaultLen time.Duration) Sample {
 	latest := clean[len(clean)-1]
 	if latest.Source == "" || !isZeroUnstarted(latest, defaultLen) {
 		return latest
@@ -31,7 +31,7 @@ func effectiveLatest(clean []Sample, now time.Time, staleAfter, defaultLen time.
 		if hostAgreed[s.Source] {
 			continue
 		}
-		if !s.ResetsAt.IsZero() && s.ResetsAt.After(now) && now.Sub(s.At) <= staleAfter {
+		if !s.ResetsAt.IsZero() && s.ResetsAt.After(now) {
 			return s
 		}
 	}
@@ -71,7 +71,7 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 		return sanitizeReading(r)
 	}
 
-	latest := effectiveLatest(clean, now, cfg.StaleAfter, cfg.Class.DefaultLen())
+	latest := effectiveLatest(clean, now, cfg.Class.DefaultLen())
 	age := now.Sub(latest.At)
 	if age < 0 {
 		age = 0
