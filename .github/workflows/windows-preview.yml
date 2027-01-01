@@ -95,7 +95,7 @@ jobs:
           Invoke-WebRequest $manifest.url -OutFile "$dir/agy.exe"
           if ((Get-FileHash "$dir/agy.exe" -Algorithm SHA512).Hash -ne $manifest.sha512) { throw 'agy sha512 mismatch' }
           & "$dir/agy.exe" --version
-          Set-Content -LiteralPath "$env:RUNNER_TEMP/grok.go" -Value 'package main', 'import "time"', 'func main() { println("grok stand-in"); time.Sleep(time.Hour) }'
+          Set-Content -LiteralPath "$env:RUNNER_TEMP/grok.go" -Value 'package main', 'import ("fmt"; "os"; "time")', 'func main() { if len(os.Args) > 1 && os.Args[1] == "--version" { fmt.Println("grok 0.0.0 stand-in"); return }; println("grok stand-in"); time.Sleep(time.Hour) }'
           go build -o "$dir/grok.exe" "$env:RUNNER_TEMP/grok.go"
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir.FullName
       - name: Start an agy bot and a grok bot
