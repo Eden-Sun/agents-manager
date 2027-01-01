@@ -177,8 +177,8 @@ go_cache_drop() {
 
 go_mirror_sweep() {
     local dir
-    find "${TMPDIR:-/tmp}/" -mindepth 1 -maxdepth 1 -type d -name 'am-go-mirror.*' -user "$(id -u)" -mtime +0 2>/dev/null |
-        while IFS= read -r dir; do
+    find "${TMPDIR:-/tmp}/" -mindepth 1 -maxdepth 1 -type d -name 'am-go-mirror.*' -user "$(id -u)" -mtime +0 -print0 2>/dev/null |
+        while IFS= read -r -d '' dir; do
             if [ -d "$dir/godaemon" ] && [ -d "$dir/.git" ]; then /bin/rm -rf "${dir:?}" || true; fi
         done || true
 }

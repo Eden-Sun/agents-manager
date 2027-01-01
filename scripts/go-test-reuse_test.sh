@@ -399,6 +399,12 @@ touch -h -t 202001010000 "$swept/am-go-mirror.link"
 check "清掉自己一天前的 mirror，其他（含 TMPDIR 自己）不動" "$(cd "$swept" && LC_ALL=C ls | tr '\n' ' ')" "am-go-mirror.link am-go-mirror.new am-go-mirror.notours am-go-mirrorx.old godaemon kept "
 
 
+nl="$TMP/"$'two\nlines'
+mkdir -p "$nl/am-go-mirror.old/godaemon" "$nl/am-go-mirror.old/.git"
+touch -t 202001010000 "$nl/am-go-mirror.old"
+(export TMPDIR="$nl" CHECK_GO_UNCACHED=1; GO_CACHE_PREPARED=0; go_cache_prepare; go_cache_finish 0)
+check "路徑裡有換行也清得掉" "$([ -e "$nl/am-go-mirror.old" ] && echo left || echo gone)" gone
+
 GO_SCRIPTS_DIR="$TMP/nowhere"
 check "normalize 失敗就改成不快取" "$(go_cache_prepare 2>/dev/null; echo "${CHECK_GO_UNCACHED:-0}")" 1
 

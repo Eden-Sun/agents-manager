@@ -10,13 +10,17 @@ import subprocess
 from pathlib import Path
 
 PARTS = ("ob", "ops", "web", "daemon", "lint")
+FULL_GREEN = ("ob+ops+web+go 全綠", "ob+ops+web+daemon+go 全綠")
+
+def description(status: dict) -> str:
+    return status.get("description", "").removesuffix("；go 快取停用")
 
 def choose(event: str, base: str, head: str, baseline: dict, scope: dict | None = None) -> set[str]:
     if event != "pull_request":
         return set(PARTS)
     statuses = baseline.get("statuses", [])
     latest = next((s for s in statuses if s.get("context") == "ubuntu-ci"), {})
-    if latest.get("state") != "success" or latest.get("description") != "ob+ops+web+daemon+go 全綠":
+    if latest.get("state") != "success" or description(latest) not in FULL_GREEN:
         return set(PARTS)
     if not all(len(s) == 40 and all(c in "0123456789abcdef" for c in s) for s in (base, head, baseline.get("sha", ""))):
         return set(PARTS)
@@ -45,9 +49,9 @@ if __name__ == "__main__":
         try:
             status = json.loads(Path(sys.argv[2]).read_text())
             latest = next((s for s in status.get("statuses", []) if s.get("context") == "ubuntu-ci"), {})
-            desc = latest.get("description", "").removesuffix("；go 快取停用")
+            desc = description(latest)
             if latest.get("state") == "success":
-                if desc == "ob+ops+web+daemon+go 全綠":
+                if desc in FULL_GREEN:
                     print(status["sha"])
                 elif match := re.fullmatch(r"docs-only skip（沿用完整成功基準 ([0-9a-f]{8})）", desc):
                     print(match[1])

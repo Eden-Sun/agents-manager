@@ -301,6 +301,20 @@ bash -c 'set -euo pipefail
     exit 3' _ "$repo/scripts/check.sh" "$tmp/cleaned" >/dev/full 2>&1 || rc=$?
 [ "$rc" = 3 ] && [ -e "$tmp/cleaned" ] &&
     ok "check.sh on_exit: cleans up and keeps the exit code when printing fails" || bad "on_exit with a full log: rc=$rc cleaned=$([ -e "$tmp/cleaned" ] && echo yes || echo no)"
+[ "$(env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash -c 'bash -c "sleep 1; exec bash \"\$0\" no-such-mode" "$1" 2>/dev/null | true; echo "${PIPESTATUS[0]}"' _ "$repo/scripts/check.sh")" = 2 ] &&
+    ok "check.sh: a reader that went away keeps the exit code" || bad "closed pipe changed the exit code"
+mkdir -p "$tmp/notime/step.time"
+rc=0
+bash -c 'set -euo pipefail
+    eval "$(sed -n "/^go_logged() {/,/^}/p" "$1")"
+    go_logged "$2" true
+    [ "$(cat "$2.rc")" = 0 ]' _ "$repo/scripts/check.sh" "$tmp/notime/step" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 0 ] && ok "check.sh go_logged: an unwritable time file keeps a passing command green" || bad "go_logged turned red: rc=$rc"
+mkdir -p "$tmp/wl"
+env -u CHECK_STATS_NESTED HOME="$tmp/wl" bash "$ROOT/scripts/wait-load_test.sh" >"$tmp/wl.out" 2>&1
+[ ! -e "$tmp/wl/.cache/agents-manager/check-stats.jsonl" ] &&
+    ok "wait-load_test.sh writes no stats line" || bad "wait-load_test.sh wrote: $(cat "$tmp/wl/.cache/agents-manager/check-stats.jsonl")"
+
 parser="$tmp/watch-parser.py"
 sed -n "/^FAILURES=\$(python3 -c '$/,/^' \"\$WORK\/failed.log\")/p" "$ROOT/scripts/ops/ci-watch-kick.sh" | sed '1d;$d' >"$parser"
 (

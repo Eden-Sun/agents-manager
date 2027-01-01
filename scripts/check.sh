@@ -44,6 +44,7 @@ CANARY_DIR=""
 DISK_LOW_KB=2097152
 on_exit() {
     local rc=$? avail_kb
+    trap '' PIPE
     set +e
     if declare -F check_queue_release >/dev/null 2>&1; then
         check_queue_release
@@ -239,7 +240,7 @@ go_logged() {
     at="$(date +%H:%M:%S)"
     ("$@") >"$out.log" 2>&1 || rc=$?
     echo "$rc" >"$out.rc"
-    echo "$at $((SECONDS - t0))" >"$out.time"
+    { echo "$at $((SECONDS - t0))" >"$out.time"; } 2>/dev/null || true
 }
 
 GO_MISSING_TOOLS=" "
