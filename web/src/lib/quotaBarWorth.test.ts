@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fmtWorthUsd, quotaBarWorth, worthTimes } from './quotaBarWorth.ts'
+import { cc1WeekFromUltra, fmtWorthUsd, quotaBarWorth, worthTimes } from './quotaBarWorth.ts'
 
 test('claude Ultra 的 7d 與 Fable 各有一筆，帶量測日與預計調降日', () => {
   const week = quotaBarWorth('claude', 'Ultra', 'seven_day')
@@ -31,6 +31,28 @@ test('金額格式：滿 1000 整數加千分位，未滿最多一位小數', ()
   assert.equal(fmtWorthUsd(2040), '2,040')
   assert.equal(fmtWorthUsd(103), '103')
   assert.equal(fmtWorthUsd(16.5), '16.5')
+})
+
+test('cc1 依 Ultra 的比例推估：金額照月費縮放、倍數與 Ultra 相同、標成 derived；月費未填就沒有這一筆', () => {
+  for (const [fee, usd] of [[20, 450], [100, 2250]] as const) {
+    const [e] = cc1WeekFromUltra(fee)
+    assert.equal(e?.usdPerFull, usd)
+    assert.equal(e?.derived, true)
+    assert.equal(worthTimes(e!), '96.4')
+  }
+  assert.deepEqual(cc1WeekFromUltra(null), [])
+  assert.equal(quotaBarWorth('claude', 'Ultra', 'seven_day')?.derived, undefined)
+})
+
+test('推估那一筆只對得上方案 other 的 claude cc1 的 7d', () => {
+  const find = (kind: 'claude' | 'codex', plan: string, pool: 'five_hour' | 'seven_day' | 'fable', identity: string | null) => quotaBarWorth(kind, plan, pool, identity)
+  assert.equal(find('claude', 'other', 'seven_day', 'cc1')?.usdPerFull, 450)
+  assert.equal(find('claude', 'other', 'five_hour', 'cc1'), null)
+  assert.equal(find('claude', 'other', 'fable', 'cc1'), null)
+  assert.equal(find('claude', 'Pro', 'seven_day', 'cc1'), null)
+  assert.equal(find('claude', 'other', 'seven_day', 'cc2'), null)
+  assert.equal(find('claude', 'other', 'seven_day', null), null)
+  assert.equal(find('codex', 'other', 'seven_day', 'cc1'), null)
 })
 
 test('登記的月費：Ultra 200、plus 20 算出的倍數', () => {

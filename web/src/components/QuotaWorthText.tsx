@@ -7,7 +7,9 @@ export function QuotaWorthText({ worth }: { worth: QuotaBarWorth | null | undefi
   if (!worth) return null
   const usd = fmtWorthUsd(worth.usdPerFull)
   const times = worthTimes(worth)
-  const title = worth.nextChange
+  const title = worth.derived
+    ? t('整條額度的約略價值：依 Claude Ultra 的比例推估，不是實測（Ultra 於 {measured} 量測）', { measured: worth.measuredOn })
+    : worth.nextChange
     ? t('整條額度的約略價值：依 {measured} 實測用量以牌價估算，預計 {next} 調降', { measured: worth.measuredOn, next: worth.nextChange })
     : t('整條額度的約略價值：依 {measured} 實測用量以牌價粗估', { measured: worth.measuredOn })
   return (

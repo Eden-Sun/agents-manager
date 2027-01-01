@@ -87,6 +87,7 @@ const dict: Dict = {
   '約 {usd} 美元': '≈ ${usd}',
   '約 {usd} 美元（{times} 倍）': '≈ ${usd} ({times}×)',
   '整條額度的約略價值：依 {measured} 實測用量以牌價估算，預計 {next} 調降': 'Approximate value of one full bar: estimated from list prices, measured {measured}; expected to drop on {next}',
+  '整條額度的約略價值：依 Claude Ultra 的比例推估，不是實測（Ultra 於 {measured} 量測）': 'Approximate value of one full bar: estimated from the Ultra ratio, not measured (Ultra measured {measured})',
   '整條額度的約略價值：依 {measured} 實測用量以牌價粗估': 'Approximate value of one full bar: rough estimate from list prices, measured {measured}',
   '7d ≈ {n} 條 5h': '7d ≈ {n}×5h',
   '一份 7d 額度約 {low}–{high} 條 5h': 'One 7d quota is about {low}–{high} full 5h windows',
