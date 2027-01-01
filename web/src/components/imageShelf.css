@@ -52,8 +52,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
 }
 
 .shelf-outbox-slot:empty {
@@ -384,6 +383,10 @@
 
   .shelf-title {
     min-width: 4.5em;
+  }
+
+  .shelf-head:has(.outbox-expired-pill) > .shelf-title {
+    min-width: 0;
   }
 }
 

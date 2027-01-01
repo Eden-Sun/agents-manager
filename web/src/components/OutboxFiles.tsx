@@ -116,11 +116,11 @@ export function OutboxFiles({
       type="button"
       className={`outbox-expired-pill${view === 'expired' ? ' on' : ''}`}
       aria-pressed={view === 'expired'}
-      aria-label={t('看已過期檔案')}
-      title={t('看已過期檔案')}
+      aria-label={headSlot ? `${t('已過期 {n}', { n: expired.files.length })} · ${t('看已過期檔案')}` : t('看已過期檔案')}
+      title={headSlot ? `${t('已過期 {n}', { n: expired.files.length })} · ${t('看已過期檔案')}` : t('看已過期檔案')}
       onClick={() => setView(view === 'expired' ? 'live' : 'expired')}
     >
-      {t('已過期 {n}', { n: expired.files.length })}
+      {headSlot ? expired.files.length : t('已過期 {n}', { n: expired.files.length })}
     </button>
   ) : null
   return (

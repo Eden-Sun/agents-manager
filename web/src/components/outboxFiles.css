@@ -56,10 +56,7 @@
 }
 
 .outbox-expired-pill {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   padding: 0 8px;
   height: 22px;
   border-radius: 999px;

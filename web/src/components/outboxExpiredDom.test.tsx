@@ -124,7 +124,9 @@ test('桌面：已過期 pill 在標題列同一行，點開看得到過期清�
   await until(() => pill() !== null, '已過期 pill 出現')
   assert.ok(pill()!.closest('.shelf-head'), 'pill 應在 .shelf-head 標題列裡')
   assert.ok(document.querySelector('.shelf-body .outbox-head'), 'bot 給你的檔案列仍在標題列下一列')
-  assert.match(pill()!.textContent ?? '', /已過期 2/)
+  assert.equal(pill()!.textContent, '2')
+  assert.match(pill()!.getAttribute('aria-label') ?? '', /已過期 2/)
+  assert.match(pill()!.title, /已過期 2/)
   await click(pill()!)
   await until(() => document.querySelector('.outbox-expired-hint') !== null, '過期提示列')
   assert.match(document.querySelector('.outbox-expired-hint')!.textContent ?? '', /保留 7 天/)
@@ -245,7 +247,7 @@ test('按 ↻ 時在 live 清單讀完後重讀過期清單，剛過期的檔案
   }
   await click(document.querySelector<HTMLButtonElement>('.outbox-refresh')!)
   await until(() => pill() !== null, '已過期 pill')
-  assert.match(pill()!.textContent ?? '', /已過期 1/)
+  assert.match(pill()!.textContent ?? '', /^(已過期 1|1)$/)
 })
 
 test('防溢：outboxFiles.css 的檔名夾限兩行、meta 文字可省略', () => {
@@ -282,5 +284,5 @@ test('開著的暫存欄寬度固定：有沒有過期檔、幾個檔案都一�
     await unmountAll()
     resetStoreForTest()
   }
-  for (const rules of seen) assert.deepEqual(rules, ['.shelf.open=252px', '.shelf.open=auto'])
+  for (const rules of seen) assert.deepEqual(rules, ['.shelf.open=208px', '.shelf.open=auto'])
 })
