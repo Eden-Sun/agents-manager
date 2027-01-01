@@ -46,6 +46,22 @@ To start it from PowerShell instead, open a **new** window after installing herd
 
 Run the daemon and herdr with the same privileges: an elevated herdr server only accepts elevated clients.
 
+## Run in the background and start with Windows
+
+The console window is not needed. In PowerShell, in the folder that holds the program:
+
+```powershell
+.\agents-managerd.exe start    # runs without a window; closing PowerShell does not stop it
+.\agents-managerd.exe status   # background, console window or not running
+.\agents-managerd.exe stop     # clean shutdown, like Ctrl-C
+```
+
+- `start` uses the same data directory, account, privilege and `PATH` as a double-click (the `Path` in the registry is re-read). It opens no browser; open <http://127.0.0.1:7788> yourself, or double-click the program, which only opens the browser when AG Man already runs.
+- Output goes to `%APPDATA%\agents-manager\agents-managerd.log`. Above 5 MB it is copied to `agents-managerd.log.1` and emptied.
+- `stop` also stops a daemon running in a console window. It only reaches the daemon of the same data directory (`AM_DATA_DIR` or `--data-dir`). Running bots keep running in herdr.
+- **Settings → Setup** in the web UI shows the state, has a **Stop AG Man** button, and has **Start with Windows** (off by default). The switch writes one value, `AgentsManager`, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, for your account only; turning it off removes that value. At sign-in AG Man starts in the background without opening a browser; a console window may flash briefly.
+- If you move the program, the switch still points to the old path. The panel, `status` and the double-click window say so; press **Use this program instead** in the panel.
+
 ## First project and bot
 
 1. Open <http://127.0.0.1:7788> (signed in automatically on this computer).
@@ -69,7 +85,7 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
-1. Close the running `agents-managerd.exe` console window (or press Ctrl-C if started from PowerShell).
+1. Stop the running daemon: `.\agents-managerd.exe stop` (or close its console window). Windows does not let you replace a program that is running, and a background daemon has no window to close.
 2. Replace `agents-managerd.exe` with the new build. Your settings and history stay in `%APPDATA%\agents-manager`.
 3. Update `herdr` and your agent CLIs with winget:
 
@@ -77,7 +93,7 @@ One-click updates of Agents Manager, herdr and the agent CLIs are not supported 
    winget upgrade Herdr.Herdr
    ```
 
-4. Double-click `agents-managerd.exe` again to restart.
+4. Double-click `agents-managerd.exe` again, or run `.\agents-managerd.exe start`.
 
 ## Startup check and herdr
 
@@ -131,7 +147,7 @@ Also different on Windows:
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
-- Windows Service, an installer, automatic start and code signing do not exist.
+- Windows Service, an installer, a tray icon and code signing do not exist. Start with Windows runs at sign-in, not before it.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
 

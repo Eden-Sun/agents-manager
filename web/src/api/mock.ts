@@ -1479,6 +1479,7 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'cli-update' && seg.length === 3) return this.cliUpdate(decodeURIComponent(seg[1]), b)
     if (method === 'POST' && seg[0] === 'update-chain' && seg.length === 1) return this.updateChain(Array.isArray(b.installs) ? (b.installs as Rec[]) : [])
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'herdr-update' && seg.length === 3) return this.herdrUpdate.start(decodeURIComponent(seg[1]), b)
+    if (rawPath.startsWith('/windows/background')) return this.windowsBackground(method, rawPath, body)
     if (rawPath === '/settings/external-access' && (method === 'GET' || method === 'PUT')) {
       if (method === 'PUT') this.externalAccess = b.enabled === true
       return { enabled: this.externalAccess, available: this.externalAccess, urls: this.externalAccess ? ['http://192.168.1.42:7788', 'http://100.85.42.11:7788'] : [] }
@@ -1781,6 +1782,13 @@ export class MockTransport implements Transport {
   }
 
   private platform = 'linux'
+  private windowsAutostart: 'off' | 'on' = 'off'
+
+  private windowsBackground(method: string, path: string, body: unknown) {
+    if (method === 'POST' && path === '/windows/background/stop') return { ok: true }
+    if (method === 'PUT') this.windowsAutostart = (body as { enabled: boolean }).enabled ? 'on' : 'off'
+    return { mode: 'console', autostart: this.windowsAutostart, autostart_path: '', autostart_path_exists: false }
+  }
   private localHerdrRow = { server_version: '0.9.1' as string | null, protocol: 22, protocol_supported: true, cli_version: '0.9.1' as string | null, mismatch: false }
 
   windowsDemo(herdr: string | null = null, connected = false) {

@@ -2,6 +2,18 @@ import type { Dict } from '../../lib/i18n/types'
 
 export default {
   '環境準備': 'Setup',
+  '背景執行': 'Run in the background',
+  '要再啟動：雙擊 agents-managerd.exe，或在 PowerShell 執行 .\\agents-managerd.exe start。': 'To start it again, double-click agents-managerd.exe or run .\\agents-managerd.exe start in PowerShell.',
+  'AG Man 已停止，這個頁面不會再更新。': 'AG Man has stopped, and this page no longer updates.',
+  '目前在背景執行，關掉視窗不影響。': 'Running in the background. Closing windows does not affect it.',
+  '目前在主控台視窗執行，關掉那個視窗就會停止。想在背景執行：先停止，再執行 .\\agents-managerd.exe start。': 'Running in a console window; closing that window stops it. To run in the background, stop it, then run .\\agents-managerd.exe start.',
+  '隨 Windows 啟動': 'Start with Windows',
+  '登入 Windows 後在背景啟動，不開瀏覽器。只影響你的帳號。': 'Starts in the background when you sign in to Windows, without opening a browser. Applies to your account only.',
+  '隨 Windows 啟動指向另一個程式：{path}': 'Start with Windows points to another program: {path}',
+  '隨 Windows 啟動指向的檔案已經不在：{path}': 'Start with Windows points to a file that no longer exists: {path}',
+  '改用目前的程式': 'Use this program instead',
+  '停止 AG Man': 'Stop AG Man',
+  '停止後網頁和手機都無法使用。執行中的 Bot 會在 herdr 裡繼續跑，AG Man 重新啟動後接回。': 'The web page and your phone stop working. Running bots keep running in herdr, and AG Man picks them up when it starts again.',
   '語音與翻譯': 'Voice & Translation',
   '在本機開 shell 執行 {kind} 的官方安裝指令': 'Open a shell on this machine and run the official {kind} installer',
   '安裝中…': 'Installing…',

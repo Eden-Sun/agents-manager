@@ -94,6 +94,7 @@ var childRules = map[string]childRule{
 	"GET /api/settings/turbo":                         childRefused,
 	"GET /api/spawn-authority":                        childRefused,
 	"GET /api/translate-records":                      childRefused,
+	"GET /api/windows/background":                     childRefused,
 
 	"GET /api/bots/{id}/composer-draft":             childToRust,
 	"GET /api/bots/{id}/messages":                   childToRust,

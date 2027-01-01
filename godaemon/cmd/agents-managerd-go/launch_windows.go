@@ -89,6 +89,8 @@ func launch(ctx context.Context) error {
 		defer gosafe.Recover("launch.browserWatch")
 		if waitUntilReady(addr) && !opened.Swap(true) {
 			fmt.Printf("\nAgents Manager 網址：%s（關閉這個視窗就會停止 Agents Manager）\nAgents Manager is at %s (closing this window stops Agents Manager)\n\n", url, url)
+			fmt.Print("不想留著這個視窗：按 Ctrl-C，再在這個資料夾的 PowerShell 執行 .\\agents-managerd.exe start。「設定 → 環境準備」可開啟隨 Windows 啟動。\nTo keep it running without this window: press Ctrl-C, then run .\\agents-managerd.exe start in PowerShell in this folder. Start with Windows is under Settings > Setup.\n\n")
+			printStaleAutostart(os.Stdout, filepath.Dir(cfgPath))
 			openBrowser(url)
 		}
 	}()

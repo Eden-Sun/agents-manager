@@ -139,6 +139,7 @@ GET /api/supervisor/responder/persona access=user+bot child=role_required group=
 GET /api/supervisor/state access=user+bot+service child=role_required group=supervisor agm_gated
 GET /api/translate-records access=user child=refused bot=user_only
 GET /api/upstream-updates access=user+bot child=to_rust group=updates-read bot=any_bot
+GET /api/windows/background access=user child=refused group=windows-background bot=user_only
 GET /healthz raw
 GET /ws access=self child=to_rust group=ws
 PATCH /api/bots/{id} access=user+bot child=refused group=core bot=user_or_agm
@@ -291,6 +292,7 @@ POST /api/turns/{id}/abandon access=user+bot child=refused group=core bot=user_o
 POST /api/turns/{id}/send-now access=user child=refused group=core bot=user_only
 POST /api/turns/{id}/withdraw access=user+bot child=refused group=core bot=user_only
 POST /api/update-chain access=user+bot child=refused group=hostchain bot=ui_only
+POST /api/windows/background/stop access=user child=refused group=windows-background bot=user_only
 POST /api/ws-tickets access=user child=refused group=ws bot=user_only
 POST /build-slots/acquire access=self child=to_rust group=build
 POST /build-slots/release access=self child=to_rust group=build
@@ -337,3 +339,4 @@ PUT /api/settings/turbo access=user child=refused group=cclass bot=user_only
 PUT /api/supervisor/handoff access=user+bot child=refused group=supervisor agm_gated
 PUT /api/supervisor/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
 PUT /api/supervisor/responder/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
+PUT /api/windows/background/autostart access=user child=refused group=windows-background bot=user_only

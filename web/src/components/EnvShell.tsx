@@ -17,6 +17,7 @@ import { OnboardingChecklist } from './OnboardingChecklist'
 import { useOnboarding } from '../lib/useOnboarding'
 import { HostsPanel } from './HostsPanel'
 import { ExternalAccessSettings } from './ExternalAccessSettings'
+import { WindowsBackgroundSettings } from './WindowsBackgroundSettings'
 import { UpdateCheckPanel } from './UpdateCheckPanel'
 import { IdentitiesPanel } from './IdentitiesPanel'
 import { JudgePanel } from './JudgePanel'
@@ -46,6 +47,7 @@ export function EnvShell() {
   void disabledKinds
 
   const onboarding = useOnboarding()
+  const windows = useStore((s) => s.platform === 'windows')
   const turboOn = useTurboOn()
 
   const [integrationSnap, setIntegrationSnap] = useState<IntegrationHost[] | null>(null)
@@ -198,6 +200,7 @@ export function EnvShell() {
         >
           <h2 className="page-title">{t('環境準備')}</h2>
           <OnboardingChecklist />
+          {activeTab === 'setup' && windows && <WindowsBackgroundSettings />}
         </section>
 
         <section

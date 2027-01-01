@@ -90,6 +90,7 @@ GET /api/settings/meeting childRefused
 GET /api/settings/auto-update childRefused
 GET /api/settings/dangerous-rm childRefused
 GET /api/settings/external-access childRefused
+GET /api/windows/background childRefused
 GET /api/settings/turbo childRefused
 GET /api/spawn-authority childRefused
 GET /api/translate-records childRefused

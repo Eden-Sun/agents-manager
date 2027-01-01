@@ -1,6 +1,9 @@
 package contract
 
 var goOnlyRoutes = map[string]bool{
+	"GET /api/windows/background":                     true,
+	"PUT /api/windows/background/autostart":           true,
+	"POST /api/windows/background/stop":               true,
 	"PUT /api/projects/{id}/work-mode":                true,
 	"GET /api/executor-rules":                         true,
 	"PUT /api/executor-rules":                         true,

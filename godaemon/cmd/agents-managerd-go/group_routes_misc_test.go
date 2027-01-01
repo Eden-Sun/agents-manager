@@ -1,6 +1,10 @@
 package main
 
 var miscGroupRoutes = map[string][]string{
+	"windows-background": {
+		"PUT /api/windows/background/autostart",
+		"POST /api/windows/background/stop",
+	},
 	"ws": {
 		"POST /api/ws-tickets",
 	},

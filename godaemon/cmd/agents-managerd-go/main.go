@@ -49,6 +49,11 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bo
 	if len(args) == 0 {
 		return 0, false
 	}
+	if windowsCommand != nil {
+		if code, ok := windowsCommand(args, stdout, stderr); ok {
+			return code, true
+		}
+	}
 	if code, ok := builtinCommand(args, stdout, stderr); ok {
 		return code, true
 	}
@@ -136,6 +141,9 @@ func serve(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		var release func()
+		ctx, release = controlInstance(ctx, *dataDir)
+		defer release()
 		if afterBuild != nil {
 			afterBuild(wired)
 		}

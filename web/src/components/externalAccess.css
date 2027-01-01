@@ -42,3 +42,15 @@
 .external-access-urls code {
   overflow-wrap: anywhere;
 }
+
+.windows-background h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.windows-background-stale {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}

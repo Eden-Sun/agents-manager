@@ -55,6 +55,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/share"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/updatesread"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/winbg"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/herdrupdatecheck"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/hook"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/releasetriagecheck"

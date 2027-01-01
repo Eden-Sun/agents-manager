@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Start agents-managerd.exe serve on Windows and drive it over HTTP.
 
-Usage: windows-smoke.py <agents-managerd.exe> without-herdr|with-herdr|double-click
+Usage: windows-smoke.py <agents-managerd.exe> without-herdr|with-herdr|double-click|background
 
 double-click starts the program without arguments, like Explorer does, with AM_NO_BROWSER set.
+
+background runs a copy of the program from a folder with spaces and non-ASCII characters through start, status, stop and the
+start-with-Windows switch. A real Windows sign-in cannot be tested here. It needs herdr.exe on the PATH.
 
 with-herdr needs a real herdr.exe and claude on the PATH. Claude stays signed out: the bot only has to start and show its screen.
 """
 import json
 import os
 import pathlib
+import shutil
 import signal
 import socket
 import subprocess
@@ -169,9 +173,122 @@ def other_program_on_the_port(exe):
     assert failed.returncode == 1 and b"used by another program" in failed.stderr, failed
 
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def run_value():
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            return winreg.QueryValueEx(key, "AgentsManager")[0]
+    except FileNotFoundError:
+        return None
+
+
+def set_run_value(value):
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        if value is not None:
+            winreg.SetValueEx(key, "AgentsManager", 0, winreg.REG_SZ, value)
+        elif run_value() is not None:
+            winreg.DeleteValue(key, "AgentsManager")
+
+
+def command(exe, *args, code=0):
+    done = subprocess.run([exe, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
+    out = (done.stdout + done.stderr).decode("utf-8", "replace")
+    print(f"$ {' '.join(args)} -> {done.returncode}\n{out}")
+    assert done.returncode == code, (args, done.returncode, out)
+    return out
+
+
+def background(exe):
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="am bg ")) / "AG Man 測試"
+    folder.mkdir()
+    exe = str(shutil.copy(exe, folder / "agents-managerd.exe"))
+    log = pathlib.Path(os.environ["APPDATA"]) / "agents-manager" / "agents-managerd.log"
+    clean = "Agents Manager shut down cleanly"
+
+    def log_text():
+        return log.read_text("utf-8", "replace")
+
+    def healthy():
+        return request("GET", "/api/healthz", timeout=5)[0] == 200
+
+    def down():
+        try:
+            request("GET", "/api/healthz", timeout=5)
+        except OSError:
+            return True
+        return False
+
+    def panes(token):
+        return [shell["pane_id"] for shell in ok("GET", "/api/hosts/local/shells", token=token)["shells"]]
+
+    try:
+        shell = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "& $env:AM_SMOKE_EXE start; exit $LASTEXITCODE"],
+            env={**os.environ, "AM_SMOKE_EXE": exe},
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=180,
+        )
+        assert shell.returncode == 0, shell
+        time.sleep(3)
+        assert healthy(), "the daemon must outlive the shell and console that started it"
+        assert "running in the background" in command(exe, "status")
+        assert "already running in the background" in command(exe, "start")
+        assert log_text().count("Windows 啟動檢查") == 1, "a second start must not start a second daemon"
+
+        token = session()
+        pane = ok("POST", "/api/hosts/local/shells", {"cwd": str(pathlib.Path.home())}, token)["pane_id"]
+        assert "Bots keep running in herdr" in command(exe, "stop")
+        assert down() and clean in log_text(), log_text()[-2000:]
+        assert "not running" in command(exe, "status", code=1)
+        command(exe, "stop")
+        command(exe, "start")
+        token = session()
+        wait("the pane from before the stop", lambda: pane in panes(token), 60)
+        ok("DELETE", f"/api/hosts/local/shells/{pane}?confirm=true", token=token)
+
+        state = ok("GET", "/api/windows/background", token=token)
+        assert state["mode"] == "background" and state["autostart"] == "off", state
+        state = ok("PUT", "/api/windows/background/autostart", {"enabled": True}, token)
+        written = run_value()
+        assert state["autostart"] == "on" and written == f'"{exe}" start --at-sign-in', (state, written)
+        ok("POST", "/api/windows/background/stop", {}, token)
+        wait("the stop from the web UI", down, 90)
+        wait("the background process to exit", lambda: subprocess.run([exe, "status"], capture_output=True, timeout=60).returncode == 1, 90)
+        assert log_text().count(clean) == 2, log_text()[-2000:]
+
+        assert subprocess.run(written, stdin=subprocess.DEVNULL, timeout=60).returncode == 0, written
+        wait("the daemon started by the Run value", healthy, 120)
+        assert "running in the background" in command(exe, "status")
+
+        token = session()
+        state = ok("PUT", "/api/windows/background/autostart", {"enabled": False}, token)
+        assert state["autostart"] == "off" and run_value() is None, (state, run_value())
+        set_run_value(r'"C:\gone\agents-managerd.exe" start --at-sign-in')
+        state = ok("GET", "/api/windows/background", token=token)
+        assert state["autostart"] == "stale" and state["autostart_path_exists"] is False, state
+        assert "no longer exists" in command(exe, "status")
+        command(exe, "stop")
+    finally:
+        set_run_value(None)
+        subprocess.run([exe, "stop"], capture_output=True, timeout=180)
+        if log.exists():
+            print(log_text()[-6000:])
+    print("background: ok")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     exe, mode = sys.argv[1:]
+    if mode == "background":
+        os.environ["AM_NO_BROWSER"] = "1"
+        background(exe)
+        return
     scenario = {"without-herdr": without_herdr, "with-herdr": with_herdr, "double-click": double_click}[mode]
     log = pathlib.Path(tempfile.gettempdir()) / f"agents-managerd-{mode}.log"
     args = ["serve"]
