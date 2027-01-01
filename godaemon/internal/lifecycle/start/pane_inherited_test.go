@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 )
 
@@ -33,6 +34,12 @@ func TestAPaneThatInheritedOlderProcessesIsReplacedBeforeTheCLIStarts(t *testing
 	e := newEnv(t, "")
 	bot := e.bot("alfa", "claude")
 	e.sw.herdr.failNext["agent.start"] = &herdr.HerdrError{Code: "agent_pane_busy", Message: "busy"}
+	e.sw.herdr.onCall = func(method string) {
+		if method == "pane.close" {
+			closed := e.sw.herdr.calls[len(e.sw.herdr.calls)-1].params["pane_id"]
+			e.exec("UPDATE runs SET state='exited', ended_at=? WHERE pane_id=? AND state IN ('starting','running')", db.Now(), closed)
+		}
+	}
 	if _, err := e.svc.StartBot(context.Background(), bot.ID); err != nil {
 		t.Fatal(err)
 	}

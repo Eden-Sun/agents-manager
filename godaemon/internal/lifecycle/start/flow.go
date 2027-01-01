@@ -769,13 +769,14 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 					return "", "", "", up(err)
 				}
 				slog.Warn("the new shell has older processes under its process id; using another pane", "bot", bot.Name, "pane", paneID, "next_pane", next.PaneID)
-				g.cleanup()
-				g = newPaneGuard(client, workspaceID, next.TabID, next.PaneID)
-				paneID, tabID = next.PaneID, next.TabID
-				swapped++
-				if err := g.protect(s.execUp(ctx, sqlRunPane, workspaceID, paneID, tabID, runID)); err != nil {
+				replacement := newPaneGuard(client, workspaceID, next.TabID, next.PaneID)
+				if err := replacement.protect(s.execUp(ctx, sqlRunPane, workspaceID, next.PaneID, next.TabID, runID)); err != nil {
+					g.cleanup()
 					return "", "", "", err
 				}
+				g.cleanup()
+				g, paneID, tabID = replacement, next.PaneID, next.TabID
+				swapped++
 				if err := prepare(); err != nil {
 					g.cleanup()
 					return "", "", "", up(err)
