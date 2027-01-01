@@ -14,7 +14,7 @@ export default {
   '專案設定': 'Project settings',
   '專案模式設定': 'Project mode settings',
   '專家模式': 'Expert mode',
-  'parent-child 模式': 'Parent-child mode',
+  '一般模式': 'Standard mode',
   '套用': 'Apply',
   '建議：管理者用 Opus、執行者用 Haiku、顧問用 Astra。': 'Suggested: Opus for the manager, Haiku for workers, Astra for advisors.',
   '全部加入建議': 'Fill in all suggestions',

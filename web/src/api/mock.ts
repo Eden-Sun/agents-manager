@@ -3114,6 +3114,7 @@ export class MockTransport implements Transport {
     }
     if (b.mode !== undefined) {
       p.mode = b.mode === 'expert' ? 'expert' : 'parent_child'
+      if (p.mode !== 'expert') p.work_mode = false
     }
     if (b.manager_bot_id !== undefined) {
       const managerId = String(b.manager_bot_id)

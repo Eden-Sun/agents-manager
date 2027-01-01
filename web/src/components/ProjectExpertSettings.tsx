@@ -41,7 +41,7 @@ export function ProjectExpertSettings({ projectId }: { projectId: string }) {
               {t('專家模式')}
             </button>
             <button type="button" role="radio" aria-checked={mode === 'parent_child'} className={`opt${mode === 'parent_child' ? ' on' : ''}`} onClick={() => setModeDraft('parent_child')}>
-              {t('parent-child 模式')}
+              {t('一般模式')}
             </button>
           </div>
           {mode === 'expert' ? (
@@ -65,7 +65,7 @@ export function ProjectExpertSettings({ projectId }: { projectId: string }) {
         </div>
         {mode === 'expert' ? <p className="hint">{t('建議：管理者用 Opus、執行者用 Haiku、顧問用 Astra。')}</p> : null}
 
-        <ProjectWorkModeSwitch project={project} />
+        {isExpert ? <ProjectWorkModeSwitch project={project} /> : null}
 
         {isExpert ? (
           <SaveGroupProvider value={group.value}>

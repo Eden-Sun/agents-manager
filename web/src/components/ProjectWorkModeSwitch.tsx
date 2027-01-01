@@ -5,7 +5,7 @@ import { useProjectWorkMode, WorkModeCompactAskDialog } from './useWorkModeSwitc
 export function ProjectWorkModeSwitch({ project }: { project: Project }) {
   const t = useT()
   const { saving, failed, pendingTargets, compacting, flip, compactAll, cancelCompact } = useProjectWorkMode(project.id)
-  if (project.work_mode === undefined) return null
+  if (project.work_mode === undefined || project.mode !== 'expert') return null
 
   return (
     <div className="project-work-mode">

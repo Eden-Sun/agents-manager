@@ -22,7 +22,7 @@ const run = (tokens: number | null, over: Record<string, unknown> = {}) => ({
   prompt_cache: { context_used_tokens: tokens, context_size: 1_000_000 },
   ...over,
 })
-const project = { id: 'p1', work_mode: true } as never
+const project = { id: 'p1', mode: 'expert', work_mode: true } as never
 
 function seed(bots: unknown[], runs: Record<string, unknown>) {
   return act(() => useStore.setState({ bots: bots as never, runs: runs as never }))
@@ -89,7 +89,7 @@ test('switch off without qualifying advisors: no dialog, no compact', async () =
 test('switch on never asks', async () => {
   await seed([bot('a')], { a: run(212_000) })
   const requests = stubFetch()
-  await mount(<ProjectWorkModeSwitch project={{ id: 'p1', work_mode: false } as never} />)
+  await mount(<ProjectWorkModeSwitch project={{ id: 'p1', mode: 'expert', work_mode: false } as never} />)
   await click(toggle())
   await until(() => workModeCalls(requests).length === 1, 'work mode on')
   assert.deepEqual(workModeCalls(requests)[0]!.body, { work_mode: true })
@@ -127,4 +127,9 @@ test('compact all: one failure does not block the other and is reported', async 
   assert.equal(errors.length, 1)
   assert.match(errors[0]!, /adv-two/)
   assert.doesNotMatch(errors[0]!, /adv-one/)
+})
+
+test('一般模式專案不顯示工作模式勾選框', async () => {
+  await mount(<ProjectWorkModeSwitch project={{ id: 'p1', mode: 'parent_child', work_mode: true } as never} />)
+  assert.equal(document.querySelector('input[role="switch"]'), null)
 })

@@ -41,3 +41,19 @@ test('套用模式失敗：保留使用者選的模式與管理者，「套用�
   assert.equal(document.querySelector<HTMLSelectElement>('.project-expert-settings-actions select')?.value, 'b1')
   assert.ok(applyBtn(), '「套用」還在')
 })
+
+test('模式選項顯示「一般模式」，不再顯示 parent-child 模式', async () => {
+  useStore.setState({ projects: [{ ...project, work_mode: false }], bots: [bot] } as never)
+  await mount(<ProjectExpertSettings projectId="p1" />)
+  assert.ok(radio('一般模式'), '有「一般模式」選項')
+  assert.equal(document.body.textContent?.includes('parent-child'), false)
+})
+
+test('工作模式勾選框：一般模式專案隱藏，專家模式專案顯示', async () => {
+  useStore.setState({ projects: [{ ...project, work_mode: false }], bots: [bot] } as never)
+  await mount(<ProjectExpertSettings projectId="p1" />)
+  assert.equal(document.querySelector('input[role="switch"]'), null)
+  await act(async () => useStore.setState({ projects: [{ ...project, mode: 'expert', work_mode: false }], bots: [bot] } as never))
+  await settle(50)
+  assert.ok(document.querySelector('input[role="switch"]'), '專家模式顯示工作模式')
+})
