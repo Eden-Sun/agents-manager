@@ -519,7 +519,7 @@ export default {
   '閒置時自動保溫': 'Keep warm when idle',
   '次數（1–12 次）': 'Rounds (1–12)',
   '目前只支援 claude 與 codex（其他種類不支援 cache 保溫）': 'Only claude and codex are supported (other kinds cannot keep the cache warm)',
-  '閒置後最多保溫這麼多輪，用完就停；有新的實際活動會重新計算。每一輪都會重讀整份 context，context 越大，每輪越貴。': 'After going idle, the daemon keeps the cache warm for at most this many rounds, then stops. Real new activity starts the count again. Each round re-reads the whole context, so the bigger the context, the more each round costs.',
+  '閒置後最多保溫這麼多輪，用完就回到原本的排程；有新的實際活動會重新計算。每一輪都會重讀整份 context，context 越大，每輪越貴。': 'After going idle, the daemon keeps the cache warm for at most this many rounds, then goes back to its usual schedule. Real new activity starts the count again. Each round re-reads the whole context, so the bigger the context, the more each round costs.',
   '這顆是主力：設定次數會取代主力預設的保溫排程，不會疊加。': 'This is the primary Bot: a rounds setting replaces the default primary keep-warm schedule instead of adding to it.',
   '次數請填 {min} 到 {max} 的整數': 'Enter a whole number from {min} to {max}',
   '目前剩餘 {left}/{max} 次': 'Rounds left: {left}/{max}',

@@ -64,7 +64,7 @@ export function KeepWarmRoundsField({
         </label>
       ) : null}
       {!supported ? <span className="hint">{t('目前只支援 claude 與 codex（其他種類不支援 cache 保溫）')}</span> : null}
-      {supported ? <span className="hint">{t('閒置後最多保溫這麼多輪，用完就停；有新的實際活動會重新計算。每一輪都會重讀整份 context，context 越大，每輪越貴。')}</span> : null}
+      {supported ? <span className="hint">{t('閒置後最多保溫這麼多輪，用完就回到原本的排程；有新的實際活動會重新計算。每一輪都會重讀整份 context，context 越大，每輪越貴。')}</span> : null}
       {supported && primary && value != null ? <span className="hint">{t('這顆是主力：設定次數會取代主力預設的保溫排程，不會疊加。')}</span> : null}
       {bad ? <span className="hint rp-err">{t('次數請填 {min} 到 {max} 的整數', { min: KEEP_WARM_ROUNDS_MIN, max: KEEP_WARM_ROUNDS_MAX })}</span> : null}
       {left != null && max != null ? <span className="hint">{t('目前剩餘 {left}/{max} 次', { left, max })}</span> : null}

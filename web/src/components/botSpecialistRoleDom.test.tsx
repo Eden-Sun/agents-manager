@@ -144,6 +144,11 @@ test('專家模式忽略自動保溫次數：非主力 codex 留有舊次數時�
   assert.match(document.querySelector('.rt-fields')?.textContent ?? '', /非主力的 codex 不保溫/)
 })
 
+test('自動保溫的說明寫明次數用完後回到原本的排程', async () => {
+  await setupStandard(mk('executor'))
+  assert.match(kwText(), /用完就回到原本的排程/)
+})
+
 test('專家模式專案不顯示自動保溫', async () => {
   await setup(mk('executor'))
   assert.equal(document.querySelector('.kw-rounds'), null)
