@@ -1053,8 +1053,8 @@
     margin-bottom: -14px;
   }
 
-  .main-head:has(.quota-pop) {
-    z-index: 1150;
+  body:has(.quota-pop) .notices {
+    z-index: 10;
   }
 
   .quota-pop {
@@ -1069,7 +1069,7 @@
     max-height: min(72dvh, 560px);
     border-radius: 0;
     padding: 12px 14px;
-    z-index: 1150;
+    z-index: 80;
   }
 
   .quota-pop .quota-pop-row {
@@ -1123,7 +1123,7 @@
   }
 
   .quota-pop .quota-pop-line {
-    grid-template-columns: 44px minmax(72px, 1fr) 36px 76px;
+    grid-template-columns: 44px minmax(72px, 1fr) 36px 7.8em;
     row-gap: 2px;
     column-gap: 8px;
     font-size: 12.5px;

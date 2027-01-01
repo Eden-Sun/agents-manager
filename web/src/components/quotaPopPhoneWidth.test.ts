@@ -17,7 +17,8 @@ test('手機斷點的額度 popover 寬度等於視窗（左右貼齊、扣 safe
   assert.doesNotMatch(phoneBody, /\bright:\s*8px;/, '不能再留 8px 邊')
   assert.match(phoneBody, /width:\s*auto;/)
   assert.match(phoneBody, /max-height:\s*min\(72dvh,\s*560px\);/, '內容超出時在 max-height 內捲動')
-  assert.match(phoneBody, /z-index:\s*1150;/, '手機額度彈窗高於 toast 層（1100）')
+  assert.match(phoneBody, /z-index:\s*80;/, '手機額度彈窗維持 z-index 80，不蓋住 confirm-backdrop（1000）')
+  assert.match(css, /body:has\(\.quota-pop\) \.notices \{\s*z-index:\s*10;\s*\}/, '手機開啟額度彈窗時壓低 toast 層')
 })
 
 test('手機斷點之後沒有頂層 .quota-pop 再寫死 width，蓋掉手機的等寬', () => {

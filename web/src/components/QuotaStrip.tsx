@@ -1,6 +1,6 @@
 import { useDismiss } from '../lib/useDismiss'
 import { AGY_DEFAULT_IDENTITY, quotaIdentityLabel } from '../lib/defaultIdentity'
-import { fmtDateTime } from '../lib/userTime'
+import { fmtDateTime, sameZonedDay } from '../lib/userTime'
 import { CodexResetHint } from './CodexResetHint'
 import { QuotaRowFoot } from './QuotaWeekRatio'
 import { useCodexReset } from '../store/codexReset'
@@ -236,6 +236,13 @@ function fmtClock(iso: string | null | undefined): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   return fmtDateTime(d, { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function fmtUpdatedAt(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return sameZonedDay(d, Date.now()) ? fmtClock(iso) : fmtTime(iso)
 }
 
 function displayPlan(plan: string | null | undefined): string | null {
@@ -1836,7 +1843,7 @@ export function QuotaStrip({
             <div className="quota-pop-title">{quotaTitle(host, t)}</div>
             {freshest ? (
               <span className="quota-pop-updated" title={t('更新於 {time}', { time: fmtTime(freshest) })}>
-                {t('更新於 {time}', { time: fmtClock(freshest) })}
+                {t('更新於 {time}', { time: fmtUpdatedAt(freshest) })}
               </span>
             ) : null}
           </div>

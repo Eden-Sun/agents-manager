@@ -116,13 +116,60 @@ test('popover omits ↻ icon when left is null or notStarted, removes aria-hidde
   assert.ok(updated)
   assert.match(updated?.textContent ?? '', /更新於 \d{2}:\d{2}/)
 
-  const pcts = [...pop.querySelectorAll('.quota-bar-pct')]
+  await unmountAll()
+  await openPop({
+    claude: {
+      five_hour: win(0, null),
+      seven_day: win(25, 100),
+      fable: null,
+      reset_credits: null,
+      limit_hit: null,
+      plan: 'Pro',
+      updated_at: new Date(now - 36 * HOUR).toISOString(),
+      stale: true,
+      host: 'local',
+    },
+  })
+  const oldUpdated = document.querySelector('.quota-pop .quota-pop-titlebar .quota-pop-updated')
+  assert.ok(oldUpdated)
+  assert.match(oldUpdated?.textContent ?? '', /更新於 \d{2}\/\d{2} \d{2}:\d{2}/)
+
+  await unmountAll()
+  await openPop({
+    claude: {
+      five_hour: win(0, null),
+      seven_day: win(25, 100),
+      fable: null,
+      reset_credits: null,
+      limit_hit: null,
+      plan: 'Pro',
+      updated_at: new Date(now).toISOString(),
+      stale: false,
+      host: 'local',
+    },
+    agy: {
+      five_hour: win(0, 5),
+      seven_day: win(10, 100),
+      fable: null,
+      argon_weekly: null,
+      claude_gpt_five_hour: win(0, null),
+      claude_gpt_weekly: win(0, null),
+      reset_credits: null,
+      limit_hit: null,
+      plan: null,
+      updated_at: new Date(now).toISOString(),
+      stale: false,
+      host: 'local',
+    },
+  })
+  const pop2 = document.querySelector('.quota-pop')!
+  const pcts = [...pop2.querySelectorAll('.quota-bar-pct')]
   assert.ok(pcts.length > 0)
   for (const pct of pcts) {
     assert.equal(pct.getAttribute('aria-hidden'), null)
   }
 
-  const claudeRow = [...pop.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.claude'))!
+  const claudeRow = [...pop2.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.claude'))!
   const [fiveLine, sevenLine] = [...claudeRow.querySelectorAll<HTMLElement>('.quota-pop-line')]
   const fiveReset = fiveLine.querySelector('.quota-reset')!
   assert.equal(fiveReset.querySelector('.quota-ico'), null)
@@ -132,7 +179,7 @@ test('popover omits ↻ icon when left is null or notStarted, removes aria-hidde
   assert.ok(sevenReset.querySelector('.quota-ico'))
   assert.equal(sevenReset.classList.contains('empty'), false)
 
-  const agyRow = [...pop.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
+  const agyRow = [...pop2.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
   const cReset = agyRow.querySelector('.quota-pool-line .quota-reset')!
   assert.equal(cReset.querySelector('.quota-ico'), null)
   assert.ok(cReset.classList.contains('empty'))
@@ -152,6 +199,7 @@ test('CSS rules cover uniform padding-left, grid spacing, contrast, phone 2-row 
   assert.match(worthCss, /grid-column:\s*1 \/ -1;/)
   assert.match(worthCss, /margin-top:\s*0;/)
   assert.match(worthCss, /color:\s*var\(--text-dim\);/)
-  assert.match(stripCss, /\.main-head:has\(\.quota-pop\) \{\s*z-index:\s*1150;\s*\}/, 'phone header stacking context raised above toast')
+  assert.match(stripCss, /body:has\(\.quota-pop\) \.notices \{\s*z-index:\s*10;\s*\}/, 'phone lowers toast layer below popover without covering confirm dialogs')
+  assert.doesNotMatch(stripCss, /\.main-head:has\(\.quota-pop\)/, 'header stacking context stays below confirm-backdrop')
   assert.match(stripCss, /\.quota-pop \.quota-phone-break \{\s*display:\s*block;\s*flex-basis:\s*100%;/, 'phone 2-row header break')
 })

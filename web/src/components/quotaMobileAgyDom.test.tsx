@@ -208,7 +208,7 @@ test('手機 ≤640px：popover 列使用固定 4 欄 CSS Grid，量表與 % 與
   const phoneIdx = css.indexOf('.quota-pop .quota-pop-line {', css.indexOf('.quota-pop {'))
   assert.ok(phoneIdx > 0, '手機 popover 規則在')
   const rule = css.slice(phoneIdx, css.indexOf('}', phoneIdx))
-  assert.match(rule, /grid-template-columns:\s*44px minmax\(72px,\s*1fr\) 36px 76px/, '手機 4 欄固定格線')
+  assert.match(rule, /grid-template-columns:\s*44px minmax\(72px,\s*1fr\) 36px 7\.8em/, '手機 4 欄固定格線')
   assert.match(css, /\.quota-pop-line \{[^}]*grid-template-columns:\s*46px minmax\(80px,\s*1fr\) 3\.4em 7\.4em/, '桌機 4 欄固定格線')
   assert.match(css, /\.quota-pop \.quota-bar-pct \{[^}]*text-align:\s*right/, '數字欄右對齊')
 })
