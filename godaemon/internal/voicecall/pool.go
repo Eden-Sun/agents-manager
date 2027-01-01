@@ -36,6 +36,7 @@ type Pool struct {
 	Audio    Audio
 	Talk     Talk
 	Greeting func() [][]byte
+	Language func() [][]byte
 	NewID    func() string
 	Timing   Timing
 	HostOf   func(ctx context.Context, botID string) (string, error)
@@ -87,6 +88,7 @@ func (p *Pool) forHost(host string) *Service {
 		Audio:      p.Audio,
 		Talk:       p.Talk,
 		Greeting:   p.Greeting,
+		Language:   p.Language,
 		NewID:      p.NewID,
 		Timing:     p.Timing,
 		records:    p.records,

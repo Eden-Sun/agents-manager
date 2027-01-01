@@ -1,6 +1,6 @@
 import { useDismiss } from '../lib/useDismiss'
 import { AGY_DEFAULT_IDENTITY, quotaIdentityLabel } from '../lib/defaultIdentity'
-import { fmtDateTime } from '../lib/userTime'
+import { fmtDateTime, sameZonedDay } from '../lib/userTime'
 import { CodexResetHint } from './CodexResetHint'
 import { QuotaRowFoot } from './QuotaWeekRatio'
 import { useCodexReset } from '../store/codexReset'
@@ -229,6 +229,26 @@ function fmtTime(iso: string | null | undefined): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   return fmtDateTime(d, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function fmtClock(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return fmtDateTime(d, { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function fmtUpdatedAt(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return sameZonedDay(d, Date.now()) ? fmtClock(iso) : fmtTime(iso)
+}
+
+function displayPlan(plan: string | null | undefined): string | null {
+  const trimmed = plan?.trim()
+  if (!trimmed || trimmed.toLowerCase() === 'other') return null
+  return trimmed
 }
 
 function staleAge(iso: string, now: number, t: ReturnType<typeof useT>): string {
@@ -485,7 +505,7 @@ function Bar({
         ) : null}
         <TimeMark at={pct === null || hit || pct === 0 ? null : mark} />
       </span>
-      <span className={`quota-bar-pct ${lv}${pct === null ? ' nodata' : ''}`} aria-hidden="true">
+      <span className={`quota-bar-pct ${lv}${pct === null ? ' nodata' : ''}`}>
         {pct === null ? '—' : leftText(pct)}
       </span>
     </span>
@@ -1234,10 +1254,7 @@ function PopPool({
           {label}
         </span>
         <Bar pct={hzFive ? 0 : pool.pct} hit={limitHitFor(qLike, pb.five)} />
-        <span className="quota-reset" title={zeroHitTitle(hzFive, null, limitHit?.message, t)}>
-          <span className="quota-ico" aria-hidden="true">
-            ↻
-          </span>
+        <span className="quota-reset empty" title={zeroHitTitle(hzFive, null, limitHit?.message, t)}>
           {t('尚未開始')}
         </span>
       </div>
@@ -1287,10 +1304,12 @@ function PopPool({
               resetsAt={effReset}
               now={now}
             />
-            <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
-              <span className="quota-ico" aria-hidden="true">
-                ↻
-              </span>
+            <span className={`quota-reset${notStarted || left === null ? ' empty' : ''}`} title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
+              {!notStarted && left !== null ? (
+                <span className="quota-ico" aria-hidden="true">
+                  ↻
+                </span>
+              ) : null}
               {notStarted ? t('尚未開始') : left === null ? '—' : fmtLeftLong(left)}
             </span>
             {ageText && ageText !== parentAgeText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
@@ -1365,10 +1384,12 @@ function PopWindow({
         now={now}
       />
       {}
-      <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
-        <span className="quota-ico" aria-hidden="true">
-          ↻
-        </span>
+      <span className={`quota-reset${left === null ? ' empty' : ''}`} title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
+        {left !== null ? (
+          <span className="quota-ico" aria-hidden="true">
+            ↻
+          </span>
+        ) : null}
         {left === null ? '—' : fmtLeftLong(left)}
       </span>
       <QuotaWorthText worth={worth} />
@@ -1391,6 +1412,8 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
   const claudeExpiry = useClaudeExpiry(entry, host, now)
   const loginExpired = entryLoginExpired(q, claudeExpiry)
   const staleNote = loginExpired ? '' : staleSuffix(q, now, t, entry.kind)
+  const staleTitle = staleNote ? t('{note}，新的探測回來後會更新', { note: staleNote }) : undefined
+  const shownPlan = displayPlan(q?.plan)
   const reason = useNoReadingReason(entry, host)
   const windowsLocal = useStore((s) => host === LOCAL_HOST && s.platform === 'windows')
   const agyMissing = useAgyMissing(host) && entry.kind === 'agy' && !entry.identity && !windowsLocal
@@ -1426,14 +1449,15 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
 
   return (
     <div className={`quota-pop-row${exhausted ? ' exhausted' : ''}${pinned ? ' pinned' : ''}`}>
-      <div className={`quota-pop-head${entry.kind === 'agy' && pool ? ' two-switch' : ''}`}>
+      <div className="quota-pop-head">
         <span className={`quota-kind ${entry.kind}`} aria-hidden="true">
           <KindIcon kind={entry.kind} />
         </span>
         <span className="quota-name">{entryLabel(entry)}</span>
         {limitAccountLevel(q) ? <LimitMark text={t('受限')} /> : null}
         {supported ? <RiskDot level={worst(q)} /> : null}
-        {q?.plan ? <span className="quota-plan">{q.plan}</span> : null}
+        {shownPlan ? <span className="quota-plan">{shownPlan}</span> : null}
+        <span className="quota-phone-break" aria-hidden="true" />
         <span className="quota-move">
           <button type="button" className="mini-btn quota-move-btn" disabled={moveLeftDisabled} aria-label={t('左移 {name}', { name: entryLabel(entry) })} onClick={() => onMove(-1)}>
             ←
@@ -1442,11 +1466,8 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
             →
           </button>
         </span>
-        {entry.kind === 'agy' && pool ? <span className="quota-head-break" aria-hidden="true" /> : null}
         <ExhaustedToggle on={exhausted} label={entryLabel(entry)} onToggle={toggle} />
-        {entry.kind === 'agy' && pool ? <ExhaustedToggle on={cExhausted} label="C" onToggle={cToggle} cPool /> : null}
       </div>
-      {staleNote ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleNote })}</p> : null}
       {!supported ? (
         <p className="quota-pop-note">{t('CLI 不支援額度查詢')}</p>
       ) : agyMissing ? (
@@ -1510,29 +1531,35 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
               </>
             ) : null}
             {pool ? (
-              <PopPool
-                icon="◆"
-                label="C"
-                pool={pool}
-                now={now}
-                limitHit={q?.limit_hit}
-                updatedAt={q?.updated_at}
-                parentAgeText={rowAgeText}
-                exhausted={cExhausted}
-                dailySamples={dailyHistory.claudeGptWeekly}
-                title={[
-                  t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
-                  poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, t),
-                  poolLine(t('Claude·GPT 每週'), q?.claude_gpt_weekly, t),
-                ].filter((x): x is string => x !== null).join('\n')}
-              />
+              <>
+                <div className="quota-pool-subhead">
+                  <span className="quota-pool-subhead-label">{t('C · Claude / GPT 池')}</span>
+                  <ExhaustedToggle on={cExhausted} label="C" onToggle={cToggle} cPool />
+                </div>
+                <PopPool
+                  icon="◆"
+                  label="C"
+                  pool={pool}
+                  now={now}
+                  limitHit={q?.limit_hit}
+                  updatedAt={q?.updated_at}
+                  parentAgeText={rowAgeText}
+                  exhausted={cExhausted}
+                  dailySamples={dailyHistory.claudeGptWeekly}
+                  title={[
+                    t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
+                    poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, t),
+                    poolLine(t('Claude·GPT 每週'), q?.claude_gpt_weekly, t),
+                  ].filter((x): x is string => x !== null).join('\n')}
+                />
+              </>
             ) : null}
             <PopLimitHit hit={hitZeroDrawn ? null : q?.limit_hit} />
           </>
         ) : (
         <>
           {noFiveHourCap(entry.kind, q) ? (
-            <div className="quota-pop-line">
+            <div className="quota-pop-line no-cap">
               <span className="quota-win">
                 <span className="quota-ico" aria-hidden="true">
                   ⏱
@@ -1552,7 +1579,9 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
         </>
         )
       )}
-      {hasReadings && rowAgeText ? <QuotaRowFoot quota={q} pools={pool !== null} ageText={t('{age}前更新', { age: rowAgeText })} /> : null}
+      {hasReadings && (rowAgeText || staleTitle) ? (
+        <QuotaRowFoot quota={q} pools={pool !== null} ageText={rowAgeText ? t('{age}前更新', { age: rowAgeText }) : ''} staleTitle={staleTitle} />
+      ) : null}
       {}
       {loggedOut && !loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
         <>
@@ -1810,7 +1839,14 @@ export function QuotaStrip({
       <ApiBalanceGroup />
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>
-          <div className="quota-pop-title">{quotaTitle(host, t)}</div>
+          <div className="quota-pop-titlebar">
+            <div className="quota-pop-title">{quotaTitle(host, t)}</div>
+            {freshest ? (
+              <span className="quota-pop-updated" title={t('更新於 {time}', { time: fmtTime(freshest) })}>
+                {t('更新於 {time}', { time: fmtUpdatedAt(freshest) })}
+              </span>
+            ) : null}
+          </div>
           {(only ? popEntries.filter((e) => entryReactKey(e) === only) : popEntries).map((entry) => {
             const idx = ordered.indexOf(entry)
             return (
@@ -1840,7 +1876,6 @@ export function QuotaStrip({
               <MuseClaudeChip variant="row" settings={museSettings} />
             </div>
           ) : null}
-          {freshest ? <p className="quota-pop-foot">{t('更新於 {time} · ↻ 是距離重置還有多久', { time: fmtTime(freshest) })}</p> : null}
         </div>
       ) : null}
     </div>

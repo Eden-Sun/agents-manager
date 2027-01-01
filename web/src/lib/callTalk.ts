@@ -9,6 +9,7 @@ export interface CallTalkLine {
   speaker?: string
   delivery?: CallDelivery
   deliveryReason?: string
+  live?: boolean
 }
 
 export type CallDelivery = 'played' | 'partly' | 'dropped'

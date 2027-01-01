@@ -235,8 +235,14 @@
   （`docs/screenshots/quota-popup/after-fits-one-view.png`）。內容再多還是會捲，這是上限不是保證。
 - **撞限窗口在彈出層顯示 0%（2026-12-26）**：CLI 回報的 used_pct 可達 98.78，但 `limit_hit` 已點名該窗口且 `until` 未到時，該窗口實際上用不了——彈出層該列顯示 0%（空條、紅字），倒數只留一行（`until` 與重置時刻不同或重置時刻不明時，列上的 ↻ 與「重置時刻」tooltip 改用 `until`），不再多一行「用完 …」；彈出層下方的撞限明細行（被擋／恢復時刻）也只在該窗口沒有實際畫出的列時才出現（整帳號受限、bucket 不認得、Opus／Sonnet、`until` 已過、被點名的窗缺讀數沒有列），該列 ↻ 的「重置時刻」tooltip 後接 CLI 原文（`limitHitMessage`）。`limit_hit` 無 bucket 且分不出窗（整帳號受限；分得出時進網頁時已補上 bucket，照點名窗處理）、`until` 已過、Opus／Sonnet 單模型註記都不變；格子 tooltip（`label()` 與組別標題）同規則寫 0%。規則集中在 `hitZeroWindow` 一個 helper。
 - **手機的額度彈出層全寬**（2026-10-09 使用者：「按下額度的 pop up 要全螢幕寬度」）：≤640px 的 `.quota-pop` 是 `position: fixed`，
-  左右貼齊視窗、只讓出 `env(safe-area-inset-*)`，圓角拿掉（貼螢幕邊的圓角會露出底色）；超過 `min(60dvh, 480px)` 在彈層內捲。
-  舊版留 8px 邊，使用者看起來不是全寬。桌機 336px 不變。`web/src/components/quotaPopPhoneWidth.test.ts` 鎖住這條規則。
+  左右貼齊視窗、只讓出 `env(safe-area-inset-*)`，圓角拿掉（貼螢幕邊的圓角會露出底色）；超過 `min(72dvh, 560px)` 在彈層內捲，維持 `z-index: 80`（低於 `.confirm-backdrop` 1000，不蓋住確認對話框），開啟時以 `body:has(.quota-pop) .notices { z-index: 10 }` 壓低 toast 層避免重疊。
+  舊版留 8px 邊，使用者看起來不是全寬。`web/src/components/quotaPopPhoneWidth.test.ts` 鎖住這條規則。
+- **額度彈出層排版與視覺統一（2027-01-01，NN UI review）**：
+  - **桌機寬度與對齊**：桌機（`>640px`）`.quota-pop` 加寬至 `392px`；所有 `.quota-pop-row` 統一 `padding-left: 10px`，置頂藍條用 `::before` 畫在左緣 3px 不推移欄位，所有區塊的標籤／條／%／重置時間完全對齊。
+  - **手機雙列標頭**：`≤640px` 的 `.quota-pop-head` 固定兩列（第一列：圖示＋完整帳號名 `flex: 0 0 auto`＋方案膠囊；第二列：左對齊 `←`/`→`＋右對齊「標記已用盡」），360px 與 390px 均不截斷帳號名與方案。
+  - **列格線與間距**：`.quota-pop-line` 改 4 欄 CSS Grid（桌機 `46px minmax(80px,1fr) 3.4em 7.4em`、手機 `44px minmax(72px,1fr) 36px 7.8em`，`row-gap: 2px; column-gap: 8px`），`.quota-worth` 占第 2 列（`grid-column: 1 / -1; margin-top: 0`）；`.has-daily` 上下間距收為 `12px 0 11px`，`.quota-pool-group` 行距拉高到 `8px`（與列間距一致、明顯區隔列內 2px）。
+  - **AGY 標頭與 C 池開關**：AGY 標頭與其他帳號一致（單列右對齊「標記已用盡」，移除 `two-switch`／`.quota-head-break`）；C 池開關移至 C 池明細正上方的虛線子標頭（`C · Claude / GPT 池`＋`ExhaustedToggle`）。
+  - **降噪與對比／無障礙**：UI 顯示層隱藏原始 `plan === 'other'`（不區分大小寫，`quotaBarWorth.ts` 比對邏輯不動），其餘方案改緊湊膠囊；頂部 `.quota-stale-note` 整段文字改為頁尾更新時間旁的琥珀小徽章「舊讀數」（完整說明留 `title`）；「更新於 HH:MM」移進彈窗標題列右側並移除桌機頁尾「↻ 是距離重置還有多久」；無重置時間或尚未開始時省略 `↻`（不再出現 `↻—`）；日用量標記改 `9.5px` `font-weight: 600` `--q-bad`（亮暗主題皆達 WCAG AA）；`.quota-reset` 與 `.quota-worth` 升至 `--text-dim`（空值 `—`／「尚未開始」與頁尾維持 `--text-faint`）；移除 `.quota-bar-pct` 的 `aria-hidden="true"`。
 
 ## 對話
 
@@ -2285,6 +2291,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 通話中攤開並跟著最新一句；結束後自動收成標題＋最後一句（最多兩行），點標題攤開。攤開的內容在區塊裡捲動，高度最多半個畫面；一次只畫最後 60 句，按「更早的 N 句」往前補，長通話不拖慢對話。
 - 使用者往上捲在看舊句子時，新句子或晚到的句子不會把畫面拉走，也不會擠掉最上面的句子；捲回最下面才繼續跟。
 - 通話列在狀態旁加一行最新一句，放不下就省略，**高度仍是 46px**；寬度 ≤640px 時第二行整行給這句話，狀態文字與「已靜音」「需確認」標記只留給螢幕閱讀器（符號、顏色、「取消靜音」與「去看畫面」鈕已經說明），時間與按鈕都留著。寬 ≤340px 又要確認時放不下約 8 個字，就不顯示這句話、改回顯示狀態。對話、終端、預覽都是同一條，所以都看得到。鍵盤與橫向的規則不變。螢幕閱讀器不逐句唸（避免被麥克風收回去）。
+- **Live lines (user, 2027-01-01: the lines came 3 to 5 s late)**: the call page and the call bar show a line as soon as it is on the bot's screen. Until the stored line replaces it, it has a thin dashed outline, with no label and no change of size or place. The call page no longer says that lines come later while the bot works; the block in the chat still does, because it shows the stored lines only.
 - 全頁通話有內容後，圓形圖示縮小，中間改成可捲動的對話，最新的在最下面；高 ≤500px 時沒有圖示。平板與桌機的視窗加高到最多 620px。結束畫面保留同一份內容。
 - 通話中收到新圖片（2026-12-28）：通話進行中每隔約 8 秒重讀通話那顆 bot 的 outbox（分頁隱藏時暫停）；通話開始後新進來的圖片在全頁字幕下方以完整縮圖卡片呈現（最多約 40% 高、多張附「另有 N 張」按鈕），縮小通話時在通話列上方顯示約 96px 高縮圖卡片與 × 關閉鈕（看過或關閉的不再彈出，有更新的才再出現），點圖在通話頁上方開現有檢視器、Esc／返回先關檢視器，非圖片忽略、掛斷後收起。
 - 區塊標題放不下時，時間與長度分兩行，箭頭不超出卡片。
@@ -2446,6 +2453,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 一般通話接通就由 AG Man 播固定的一句「主人你好，有什麼可以幫你的嗎？」，不再請 bot 打招呼：原本塞進 bot 麥克風的提示句常被手機的聲音蓋掉或切掉。
 - 使用者這邊的聲音或說話不打斷這句；bot 自己出聲、保留、掛斷、頁面離線才停，停了不重播。
 - 沒有音檔時照舊播接通提示音；這句不算 bot 說話。
+- **語言規則（2027-01-01，使用者回報第一句偶爾是英文）**：接通時 daemon 只對 bot 那一側播「請用台灣的中文回答。」，手機照舊只聽到開場白。bot 對這句的應答不播到手機、通話畫面維持「聆聽中」，通話紀錄裡標「未播出」。使用者在這句播放時開口：不中斷這句（中斷就等於沒有規則），先留住使用者的聲音、接在後面完整送出。可用 `[voice_call] language_rule = false` 關掉。
 
 ## 桌機額度列：橫捲（使用者 2027-01-01）
 

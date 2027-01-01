@@ -106,12 +106,14 @@ type Call struct {
 	cue         *cue
 	cueLines    []*cueLine
 	line        openingLine
+	rule        languageRule
 	notes       noteQueue
 	hungUp      atomic.Bool
 	played      bool
 	timing      greetTiming
 	result      string
 	trace       trace
+	talk        liveTalk
 }
 
 func (c *Call) attach() *Link {
@@ -130,7 +132,7 @@ func (c *Call) attachLocked(now time.Time) *Link {
 		close(old.Closed)
 	}
 	c.link, c.lostAt = l, time.Time{}
-	c.mic.clear()
+	c.clearMicLocked()
 	c.speaker.clear()
 	c.switches++
 	l.Events <- c.view
@@ -145,7 +147,7 @@ func (c *Call) Detach(l *Link) {
 	defer c.mu.Unlock()
 	if c.link == l {
 		c.link = nil
-		c.mic.clear()
+		c.clearMicLocked()
 		c.detachedLocked(time.Now())
 	}
 }
@@ -205,7 +207,7 @@ func (c *Call) Mute(ctx context.Context, l *Link, on bool) {
 	c.phoneMuted = on
 	release := !on && c.screenMuted
 	if on {
-		c.mic.clear()
+		c.clearMicLocked()
 	}
 	c.changeLocked(func(v *View) {})
 	c.mu.Unlock()
@@ -250,7 +252,7 @@ func (c *Call) sendLocked(event any) {
 		c.link.final = NewEnded(EndPhoneLost, "")
 		close(c.link.Closed)
 		c.link = nil
-		c.mic.clear()
+		c.clearMicLocked()
 		c.detachedLocked(time.Now())
 	}
 }
@@ -268,6 +270,7 @@ func (c *Call) finish(end ending) {
 	c.cancel()
 	c.mu.Lock()
 	c.stopLineLocked()
+	c.cutRuleLocked()
 	c.mu.Unlock()
 	c.logConnect()
 	c.s.release(c)
@@ -353,6 +356,7 @@ func (c *Call) live(ctx context.Context) (end ending) {
 		spawn("voice call screen", func() { c.followScreen(ctx, heard) })
 	}
 	c.prepareGreeting()
+	c.prepareLanguage()
 	var ok bool
 	end, ok = c.dial(ctx, dev)
 	c.connected(end, ok)
@@ -442,7 +446,7 @@ func (c *Call) gone(now time.Time) (ending, bool) {
 func (c *Call) connected(end ending, ok bool) {
 	result, later := end.reason, false
 	if ok {
-		result, later = "connected", c.line.frames != nil
+		result, later = "connected", c.line.frames != nil || c.rule.frames != nil
 		c.trace.mark(stepListening)
 	}
 	c.mu.Lock()
@@ -477,12 +481,17 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 			return
 		case <-t.C:
 		}
-		frame, ok := c.introFrame()
+		frame, ok := c.ruleFrame()
+		if !ok {
+			frame, ok = c.introFrame()
+		}
 		if !ok {
 			frame, ok = c.cueFrame()
 		}
 		if !ok {
-			frame, ok = c.mic.pop()
+			if frame, ok = c.mic.pop(); ok {
+				c.hearUser(frame)
+			}
 		}
 		if !ok {
 			frame = silence
@@ -622,6 +631,9 @@ func (c *Call) typeStart(ctx context.Context, dev Device) (ending, bool) {
 		return end, false
 	}
 	c.before, c.beforeEnded, c.typed = startAnswer(screen), endedText(screen), true
+	if c.meeting == nil {
+		c.talk.skip(screen, time.Now())
+	}
 	sent := false
 	defer func() {
 		if !sent {
@@ -720,6 +732,9 @@ func (c *Call) show(call screenCall) {
 	defer c.mu.Unlock()
 	if call.shown {
 		c.screenMuted = call.muted
+		if c.rule.muting && !c.rule.spoke {
+			call.state = StateListening
+		}
 		if call.state == StateSpeaking {
 			c.trace.mark(stepSpeaking)
 		}
@@ -786,15 +801,18 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})
 			c.mu.Unlock()
 		}
+		at := time.Now()
 		screen, _, end, ok := c.look(ctx)
 		if !ok {
 			return end
 		}
+		c.caption(screen, at)
 		call := readCall(screen)
 		if call.shown {
 			missing = 0
 			c.show(call)
 		}
+		c.readUser(screen)
 		c.logLate()
 		c.greetLater(ctx)
 		if call.shown {

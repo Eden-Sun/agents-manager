@@ -186,13 +186,18 @@ it('claude 列點列空白與標題不切已用盡，只有點勾選框或其標
   await until(() => Object.keys(disk()).some((k) => k.startsWith('local|claude|')), '點標籤才切換已用盡')
 })
 
-it('popover 兩顆開關的列：head 換行，兩顆開關一起在第二列', async () => {
+it('popover AGY 標頭只放整格開關，C 池開關移至 C 池正上方的虛線子標頭', async () => {
   await mountAgy()
   const row = await openAgyPop()
   const head = row.querySelector('.quota-pop-head')!
-  assert.ok(head.classList.contains('two-switch'), 'AGY 兩顆開關的列帶 two-switch')
-  assert.ok(head.querySelector('.quota-head-break'), '兩顆開關前有換行元素')
-  assert.equal(head.querySelectorAll('.quota-disable').length, 2)
+  assert.equal(head.classList.contains('two-switch'), false)
+  assert.equal(head.querySelector('.quota-head-break'), null)
+  assert.equal(head.querySelectorAll('.quota-disable').length, 1)
+  const subhead = row.querySelector('.quota-pool-subhead')!
+  assert.ok(subhead, 'AGY 有 C 池虛線子標頭')
+  assert.match(subhead.textContent ?? '', /C · Claude \/ GPT 池/)
+  assert.equal(subhead.querySelectorAll('.quota-disable').length, 1)
+  assert.ok(subhead.nextElementSibling?.classList.contains('quota-pool-group'), '子標頭緊鄰 C 池明細')
 })
 
 it('popover 單顆開關的列：head 不換行', async () => {

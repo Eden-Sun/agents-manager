@@ -13,6 +13,7 @@ import (
 var _ interface {
 	voicecall.Talk
 	voicecall.Liner
+	voicecall.LanguageTracker
 	voicecall.Introducer
 	voicecall.SpeakerTracker
 	voicecall.RepeatTracker

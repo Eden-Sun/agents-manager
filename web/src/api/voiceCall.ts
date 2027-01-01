@@ -27,9 +27,19 @@ export interface VoiceCallEndedMsg {
   input?: 'other' | 'none'
 }
 
+export interface VoiceCallSaidMsg {
+  call_id: string
+  seq: number
+  who: 'user' | 'claude'
+  text: string
+  after: string
+  at: string
+}
+
 export interface VoiceCallCallbacks {
   onState: (msg: VoiceCallStateMsg) => void
   onNotice: (msg: VoiceCallNoticeMsg) => void
+  onSaid?: (msg: VoiceCallSaidMsg) => void
   onEnded: (msg: VoiceCallEndedMsg) => void
   onStillRecording?: () => void
   onDetached: () => void
@@ -138,6 +148,7 @@ const VALID_STATES = new Set<VoiceCallServerState>(['connecting', 'listening', '
 function parseServerMessage(raw: string):
   | { type: 'state'; data: VoiceCallStateMsg }
   | { type: 'notice'; data: VoiceCallNoticeMsg }
+  | { type: 'said'; data: VoiceCallSaidMsg }
   | { type: 'ended'; data: VoiceCallEndedMsg }
   | null {
   try {
@@ -162,6 +173,13 @@ function parseServerMessage(raw: string):
         return { type: 'notice', data: { code: msg.code, seconds: msg.seconds } }
       }
       return { type: 'notice', data: { code: msg.code } }
+    }
+    if (msg.type === 'said') {
+      const { call_id, seq, who, text, after, at } = msg
+      if (typeof call_id !== 'string' || !call_id || typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1) return null
+      if ((who !== 'user' && who !== 'claude') || typeof text !== 'string' || !text) return null
+      if (typeof after !== 'string' || typeof at !== 'string' || !Number.isFinite(Date.parse(after)) || !Number.isFinite(Date.parse(at))) return null
+      return { type: 'said', data: { call_id, seq, who, text, after, at } }
     }
     if (msg.type === 'ended') {
       const reason = typeof msg.reason === 'string' && msg.reason.trim() ? msg.reason.trim() : 'call_lost'
@@ -190,7 +208,7 @@ function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks, resume?: Vo
   const t2 = setTimeout(() => {
     if (closed) return
     state = 'listening'
-    stopTalk = startMockCallTalk(botId, callId)
+    stopTalk = startMockCallTalk(botId, callId, cb.onSaid)
     cb.onState({ call_id: callId, state, muted, attention: false })
     cb.onNotice({ code: 'tools_blocked' })
   }, 450)
@@ -414,6 +432,10 @@ export function connectVoiceCall(
         }
         if (parsed.type === 'notice') {
           cb.onNotice(parsed.data)
+          return
+        }
+        if (parsed.type === 'said') {
+          cb.onSaid?.(parsed.data)
           return
         }
         if (parsed.type === 'ended') {
