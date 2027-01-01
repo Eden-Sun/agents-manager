@@ -3,11 +3,17 @@ package killguard
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"os"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf16"
 )
+
+func TestMain(m *testing.M) {
+	hostOS = "linux"
+	os.Exit(m.Run())
+}
 
 func encodePSCommand(s string) string {
 	u16 := utf16.Encode([]rune(s))

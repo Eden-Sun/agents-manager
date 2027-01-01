@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -83,5 +84,19 @@ func TestLocalClaudeSettingsUseExecFormAndPowerShellGuardOnWindows(t *testing.T)
 	}
 	if !reflect.DeepEqual(matchers, []string{"Bash", "PowerShell", "AskUserQuestion"}) {
 		t.Errorf("PostToolUse matchers = %v", matchers)
+	}
+}
+
+func TestWindowsRefusesClaudeTooOldForExecHooks(t *testing.T) {
+	old, oldVersion := isWindows, windowsClaudeVersion
+	isWindows = true
+	defer func() { isWindows, windowsClaudeVersion = old, oldVersion }()
+	for version, refused := range map[string]bool{"2.1.138 (Claude Code)": true, "2.1.139 (Claude Code)": false, "2.1.294 (Claude Code)": false, "": false} {
+		windowsClaudeVersion = func(context.Context) string { return version }
+		h := newHarness(t, "")
+		_, err := h.InjectedArgs(t.Context(), testBot("claude"), localProject(), map[string]string{})
+		if (err != nil) != refused || refused && !strings.Contains(err.Error(), "update Claude Code") {
+			t.Errorf("%q: %v", version, err)
+		}
 	}
 }

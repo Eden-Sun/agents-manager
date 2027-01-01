@@ -173,7 +173,19 @@ func versionNumbers(line string) ([3]uint64, bool) {
 	return out, true
 }
 
-var claudeGuardMin = [3]uint64{2, 1, 295}
+var (
+	claudeExecHookMin = [3]uint64{2, 1, 139}
+	claudeGuardMin    = [3]uint64{2, 1, 295}
+)
+
+func claudeGuardSafe(version string) bool {
+	_, known := versionNumbers(version)
+	return known && !olderThan(version, claudeGuardMin)
+}
+
+func ClaudeHooksCannotRun(version string) bool {
+	return olderThan(version, claudeExecHookMin)
+}
 
 func olderThan(version string, minimum [3]uint64) bool {
 	v, ok := versionNumbers(version)
@@ -218,8 +230,8 @@ func Report(programs []Program, herdrErr string) string {
 			}
 		case program.Path == "":
 			line = "[警告] 找不到 " + program.Name + "：" + program.Name + " 的 bot 不能啟動。\n         安裝：" + install
-		case program.Name == "claude" && olderThan(program.Version, claudeGuardMin):
-			line = "[警告] claude " + version + " 太舊：低於 2.1.139 時 AG Man 的 hook 完全不會執行；低於 2.1.295 時守門 hook 起不來會放行。\n         更新：" + install
+		case program.Name == "claude" && !claudeGuardSafe(program.Version):
+			line = "[警告] claude " + version + "：低於 2.1.139 時 AG Man 不啟動 claude bot；低於 2.1.295 時守門 hook 起不來會放行。\n         更新：" + install
 		default:
 			line = "[正常] " + program.Name + " " + version
 		}

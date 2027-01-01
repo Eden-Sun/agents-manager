@@ -527,7 +527,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版�
 - 主機 shell 打字前的複查在 Windows 以 Toolhelp 行程表與 `GetExtendedTcpTable`（`internal/memproc/native_windows.go`）取得行程樹與 listen port，「有 listen port 就唯讀」的規則不變。
 - Windows 上 daemon 不跑安裝程式：本機的 CLI 安裝（`hostlogin`）回 `unsupported_on_windows`，網頁只給可複製的指令。
 - Windows 的 bot 沒有 POSIX shim（`herdr`／`agm`／`cargo`，由 `herdrshim` 在 Windows 略過），不能開受管的 child agent；Claude 不設 `statusLine`（`statusline` 子命令在 Windows 印 `unsupported_on_windows` 並回 0）；grok／agy 的 hook 裝不了，仍啟動、回覆走終端。
-- Windows 本機 Claude 的 `--settings` hook 一律用 exec form（`command` 放執行檔路徑、`args` 放引數陣列，不經過 shell，需 Claude Code ≥ 2.1.139；`PreToolUse` 另帶 `"onFailure": "block"` 需 ≥ 2.1.295），執行檔或資料目錄含空白時在有裝或未裝 Git Bash 的環境皆可執行；`PreToolUse` 的 matcher 為 `Bash|PowerShell`，`PostToolUse` 亦含 `PowerShell`。Linux、macOS 與遠端主機的 Claude 設定維持原樣（位元組一致）。
+- Windows 本機 Claude 的 `--settings` hook 一律用 exec form（`command` 放執行檔路徑、`args` 放引數陣列，不經過 shell，需 Claude Code ≥ 2.1.139；`PreToolUse` 另帶 `"onFailure": "block"` 需 ≥ 2.1.295；低於 2.1.139 拒絕啟動，2.1.139–2.1.294 與版本讀不到時照常啟動、啟動檢查印一行警告；bot pane 內（有 `AM_BOT_ID`）不帶參數執行 exe 退出碼 2，不走雙擊啟動），執行檔或資料目錄含空白時在有裝或未裝 Git Bash 的環境皆可執行；`PreToolUse` 的 matcher 為 `Bash|PowerShell`，`PostToolUse` 亦含 `PowerShell`。Linux、macOS 與遠端主機的 Claude 設定維持原樣（位元組一致）。
 - Windows 本機啟動 Claude 前依 CLI 的斜線格式登錄工作目錄，並建立帳號的 `projects` 目錄，供首次 SessionStart 驗證。Claude／Codex session log 可從磁碟機絕對路徑讀取。daemon 驗證已開啟檔案的實際路徑與單一連結，僅讀取通過來源檢查的 `projects`／`sessions` JSONL。
 - Windows 以磁碟區序號與 64 位元檔案索引辨識已開啟的檔案，以路徑查詢時用同一組識別，才能分辨原檔與被換掉的檔案。
 - Windows 的 Codex 原生 Stop 與觀測 hook 經使用者信任後，以 PowerShell 呼叫 daemon。預設仍透過 Codex notify 回傳回合結果。

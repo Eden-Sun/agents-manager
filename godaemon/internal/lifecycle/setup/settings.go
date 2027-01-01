@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,8 @@ import (
 const RemoteTokenSlot = "-"
 
 var isWindows = runtime.GOOS == "windows"
+
+var windowsClaudeVersion = func(context.Context) string { return "" }
 
 func HookCmdParts(exe string, port uint16, botID, provider, dataDir string) []string {
 	return []string{exe, "hook", provider, "--bot", botID, "--port", strconv.Itoa(int(port)), "--data-dir", dataDir}

@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/winenv"
 )
 
 const (
@@ -424,6 +425,9 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 		timeZone := d.agentsConfig(ctx).TimeZone()
 		var settings map[string]any
 		if isWindows {
+			if v := windowsClaudeVersion(ctx); winenv.ClaudeHooksCannotRun(v) {
+				return nil, fmt.Errorf("claude %s is too old for the Windows hooks and kill guard: update Claude Code to 2.1.139 or newer (winget upgrade --id Anthropic.ClaudeCode -e)", v)
+			}
 			settings = claudeSettingsWindows(hookParts, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
 			withRoleConnectors(settings, bot)
 			withAcceptEditsMvAllow(settings, bot)

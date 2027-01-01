@@ -109,10 +109,10 @@ func prog(name, version string) Program {
 }
 
 func TestReportWarnsAboutAnOldClaude(t *testing.T) {
-	for version, old := range map[string]bool{"2.1.138 (Claude Code)": true, "2.1.294 (Claude Code)": true, "2.1.295 (Claude Code)": false, "3.0.0": false} {
+	for version, old := range map[string]bool{"2.1.138 (Claude Code)": true, "2.1.294 (Claude Code)": true, "2.1.295 (Claude Code)": false, "3.0.0": false, "": true, "dev build": true} {
 		p := prog("claude", version)
 		p.Path = "claude.exe"
-		if got := Report([]Program{p}, ""); strings.Contains(got, "太舊") != old {
+		if got := Report([]Program{p}, ""); strings.Contains(got, "[警告] claude") != old {
 			t.Errorf("%s: %s", version, got)
 		}
 	}
