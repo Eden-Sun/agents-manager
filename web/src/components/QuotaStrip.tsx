@@ -1543,10 +1543,10 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
               <span className="quota-reset">{t('這個方案沒有 5 小時上限，只看週額度')}</span>
             </div>
           ) : (
-            <PopWindow icon="⏱" name="5h" worth={quotaBarWorth(entry.kind, q?.plan, 'five_hour')} win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
+            <PopWindow icon="⏱" name="5h" worth={quotaBarWorth(entry.kind, q?.plan, 'five_hour', entry.identity)} win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
           )}
-          <PopWindow icon="📅" name={weekLabel(entry.kind)} worth={quotaBarWorth(entry.kind, q?.plan, 'seven_day')} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} />
-          <PopWindow icon="✦" name="Fable" worth={quotaBarWorth(entry.kind, q?.plan, 'fable')} win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.fable} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
+          <PopWindow icon="📅" name={weekLabel(entry.kind)} worth={quotaBarWorth(entry.kind, q?.plan, 'seven_day', entry.identity)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} />
+          <PopWindow icon="✦" name="Fable" worth={quotaBarWorth(entry.kind, q?.plan, 'fable', entry.identity)} win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.fable} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
           <PopLimitHit hit={hitZeroDrawn ? null : q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>

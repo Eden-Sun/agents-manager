@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { click, fakeApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { resetQuotaHistoryCache } from '../api/quotaHistory'
-import { quotaBarWorth } from '../lib/quotaBarWorth'
+import { cc1WeekFromUltra, quotaBarWorth } from '../lib/quotaBarWorth'
 import { QuotaStrip } from './QuotaStrip'
 import { QuotaWorthText } from './QuotaWorthText'
 
@@ -63,6 +63,13 @@ test('codex plus：5h 只寫金額、7d 加倍數，tooltip 只有量測日', as
   const title = lines[1].querySelector('.quota-worth')?.getAttribute('title') ?? ''
   assert.match(title, /2027-01-01/)
   assert.doesNotMatch(title, /調降|null/)
+})
+
+test('cc1 推估：可見文字同一格式，tooltip 寫依 Ultra 比例推估', async () => {
+  await mount(<QuotaWorthText worth={cc1WeekFromUltra(20)[0]} />)
+  const el = document.querySelector('.quota-worth')
+  assert.equal(el?.textContent, '約 450 美元（96.4 倍）')
+  assert.match(el?.getAttribute('title') ?? '', /依 Claude Ultra 的比例推估，不是實測/)
 })
 
 test('月費未填：只寫金額', async () => {
