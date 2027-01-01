@@ -31,7 +31,7 @@ var afterBuild func(*core)
 func main() {
 	args := os.Args[1:]
 	if len(args) == 0 && doubleClick != nil {
-		os.Exit(doubleClick())
+		os.Exit(bareStart(os.Getenv("AM_BOT_ID"), os.Stderr, doubleClick))
 	}
 	if versionRequested(args) {
 		printVersion(os.Stdout)
@@ -43,6 +43,14 @@ func main() {
 	if err := run(args); err != nil {
 		os.Exit(report(os.Stderr, err))
 	}
+}
+
+func bareStart(botID string, stderr io.Writer, start func() int) int {
+	if botID != "" {
+		fmt.Fprintln(stderr, "agents-managerd without arguments does not start inside a bot pane")
+		return 2
+	}
+	return start()
 }
 
 func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
