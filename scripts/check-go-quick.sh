@@ -2,11 +2,6 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-if ! command -v go >/dev/null 2>&1; then
-    for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
-        [ -d "$d" ] && PATH="$d:$PATH"
-    done
-fi
 cd "$root/godaemon"
 
 files=()
