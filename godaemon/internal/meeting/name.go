@@ -858,12 +858,8 @@ var quietTagEndings = []string{"好嗎", "好吗", "可以嗎", "可以吗", "�
 func addressesOrAsks(right []rune) bool {
 	isGap := func(r rune) bool { return isCallPunct(r) || unicode.IsSpace(r) }
 	tail := strings.TrimLeftFunc(string(right), isGap)
-	bare := strings.TrimRightFunc(tail, isGap)
-	for _, tag := range quietTagEndings {
-		if rest, ok := strings.CutSuffix(bare, tag); ok {
-			tail = strings.TrimRightFunc(rest, isGap)
-			break
-		}
+	if slices.Contains(quietTagEndings, strings.TrimRightFunc(tail, isGap)) {
+		return false
 	}
 	return hasAnyPrefix(tail, []string{"你", "妳", "您", "請", "请"}) || asks(tail)
 }
