@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -253,6 +254,12 @@ func TestShareLocalPortalNamesTheMissingBotLinksAndPromptSources(t *testing.T) {
 		t.Fatalf("info with bot links: %d %s", code, body)
 	}
 	send := `{"text":"hi","client_request_id":"c1"}`
+	if runtime.GOOS == "windows" {
+		if code, body := portalDo(c, http.MethodPost, "/s/"+tok+"/api/messages", send); code != http.StatusServiceUnavailable || !strings.Contains(body, "storage_unmeasured") {
+			t.Fatalf("a sandbox that cannot be measured must refuse the send: %d %s", code, body)
+		}
+		t.Skip("share sandbox measurement does not exist on Windows, so no send can be accepted")
+	}
 	c.share.sources.prompts = nil
 	if code, body := portalDo(c, http.MethodPost, "/s/"+tok+"/api/messages", send); code != http.StatusServiceUnavailable || !notWiredBody(body, "share prompts") {
 		t.Fatalf("send without a prompt source: %d %s", code, body)
