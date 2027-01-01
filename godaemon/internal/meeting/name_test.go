@@ -843,3 +843,19 @@ func TestAstraRound3WholeClauseQuiet(t *testing.T) {
 		}
 	}
 }
+
+func TestQuietPhraseBeforeTheName(t *testing.T) {
+	m := newNameMatcher("弱雞", nil)
+	for text, want := range map[string]matchKind{
+		"先停一下，弱雞，你覺得呢？": matchCall,
+		"不用說了，弱雞，請整理重點": matchCall,
+		"安靜，弱雞，你說":      matchCall,
+		"先停一下，弱雞。":      matchQuiet,
+		"不用講話，弱雞":       matchQuiet,
+		"安靜，弱雞！ ":       matchQuiet,
+	} {
+		if got := m.judge(text, nil); got != want {
+			t.Errorf("%q: got %v, want %v", text, got, want)
+		}
+	}
+}
