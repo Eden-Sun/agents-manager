@@ -6,6 +6,9 @@ export type RuntimeRole = (typeof RUNTIME_ROLES)[number]
 export const CONTEXT_TICKS = [200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000] as const
 export const KEEP_WARM_MIN = 5
 export const KEEP_WARM_MAX = 59
+export const KEEP_WARM_ROUNDS_MIN = 1
+export const KEEP_WARM_ROUNDS_MAX = 12
+export const KEEP_WARM_ROUNDS_DEFAULT = 3
 export const HOT_COMPACT_MIN = 5
 export const HOT_COMPACT_MAX = 119
 export const HOT_PCT_MAX = 100
@@ -45,6 +48,7 @@ export function numberOrNull(raw: string): number | null {
 export function firstRangeError(s: RuntimeSettings): keyof RuntimeSettings | null {
   const inRange = (v: number | null | undefined, lo: number, hi: number) => v === null || v === undefined || (v >= lo && v <= hi)
   if (!inRange(s.keep_warm_after_min, KEEP_WARM_MIN, KEEP_WARM_MAX)) return 'keep_warm_after_min'
+  if (s.keep_warm_rounds != null && !(Number.isInteger(s.keep_warm_rounds) && inRange(s.keep_warm_rounds, KEEP_WARM_ROUNDS_MIN, KEEP_WARM_ROUNDS_MAX))) return 'keep_warm_rounds'
   if (!inRange(s.hot_compact_after_min, HOT_COMPACT_MIN, HOT_COMPACT_MAX)) return 'hot_compact_after_min'
   if (!inRange(s.hot_compact_min_pct, 0, HOT_PCT_MAX)) return 'hot_compact_min_pct'
   if (s.keep_warm_after_min != null && s.hot_compact_after_min != null && s.hot_compact_after_min <= s.keep_warm_after_min) {

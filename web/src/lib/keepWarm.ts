@@ -8,13 +8,18 @@ export function isKeepWarmRequestId(clientRequestId: string | null | undefined):
   return Boolean(clientRequestId) && KEEP_WARM_REQUEST_PREFIXES.some((p) => clientRequestId!.startsWith(p))
 }
 
+export function keepWarmRoundsSupported(kind: Bot['kind'] | null | undefined): boolean {
+  return isClaudeHarness(kind) || kind === 'codex'
+}
+
 export function keepWarmSkippable(
-  bot: Pick<Bot, 'primary' | 'kind' | 'role' | 'runtime_override'> | undefined,
+  bot: Pick<Bot, 'primary' | 'kind' | 'role' | 'runtime_override' | 'keep_warm_rounds_max'> | undefined,
   project?: Pick<Project, 'work_mode' | 'role_policy'>,
   run?: Partial<Pick<Run, 'state'>> | null,
 ): boolean {
   if (!bot) return false
   if (bot.primary) return isClaudeHarness(bot.kind) || bot.kind === 'codex'
+  if (bot.keep_warm_rounds_max != null && bot.runtime_override?.keep_warm !== false) return keepWarmRoundsSupported(bot.kind) && run?.state === 'running'
   if ((bot.runtime_override?.keep_warm ?? project?.role_policy?.advisor?.keep_warm) === false) return false
   return bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') && project?.work_mode === true && run?.state === 'running'
 }

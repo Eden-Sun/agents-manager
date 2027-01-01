@@ -361,3 +361,19 @@
   line-height: 1.4;
 }
 
+
+.kw-rounds-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kw-rounds-count > span:first-child {
+  white-space: nowrap;
+}
+
+.bot-settings .kw-rounds .kw-rounds-count input {
+  width: 72px;
+  min-width: 0;
+  flex: 0 0 auto;
+}

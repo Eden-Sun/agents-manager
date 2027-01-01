@@ -95,3 +95,17 @@ test('run：新欄位 cache_kept_warm_at／keep_warm_skip／keep_warm_replied_at
   assert.equal(old.keep_warm_replied_at, null)
   assert.equal(old.cache_kept_warm_at, null)
 })
+
+test('自動保溫次數：非釘選的 claude、codex 在執行中才可「不用保溫」；其他種類與明確關閉保溫不畫', () => {
+  const rounds = { primary: false, role: 'executor' as const, keep_warm_rounds_max: 3, runtime_override: { keep_warm_rounds: 3 } }
+  const project = { work_mode: false }
+  const running = { state: 'running' as const }
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude' }, project, running), true)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'codex' }, project, running), true)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude' }, project, { state: 'stopped' }), false)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'grok' }, project, running), false)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'agy' }, project, running), false)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude-api' }, project, running), false)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', runtime_override: { keep_warm: false, keep_warm_rounds: 3 } }, project, running), false)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', keep_warm_rounds_max: null }, project, running), false)
+})

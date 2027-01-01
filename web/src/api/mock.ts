@@ -3021,6 +3021,8 @@ export class MockTransport implements Transport {
               role: b.role ?? null,
               track: b.track ?? null,
               runtime_override: b.runtime_override ?? null,
+              keep_warm_rounds_max: this.keepWarmRoundsOf(b),
+              keep_warm_rounds_left: this.keepWarmRoundsOf(b),
               role_pending: b.role_pending ?? false,
               daemon_url_pending: b.daemon_url_pending ?? false,
               manager_use: b.manager_use ?? true,
@@ -4581,12 +4583,21 @@ export class MockTransport implements Transport {
     return { ok: true, keys }
   }
 
+  private keepWarmRoundsOf(bot: { project_id: string; kind: BotKind; runtime_override?: RuntimeSettings | null }): number | null {
+    const project = this.projects.find((p) => p.id === bot.project_id)
+    const rounds = bot.runtime_override?.keep_warm_rounds
+    if (rounds == null || project?.mode === 'expert' || !(isClaudeHarness(bot.kind) || bot.kind === 'codex')) return null
+    return rounds
+  }
+
   private setKeepWarmSkip(botId: string, b: Rec) {
     const bot = this.bots.find((x) => x.id === botId)
     if (!bot) throw new ApiError(404, { error: 'not_found', what: 'bot' }, 'not found')
     const project = this.projects.find((p) => p.id === bot.project_id)
-    const warmedAdvisor = bot.is_primary !== 1 && bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') &&
-      (bot.runtime_override?.keep_warm ?? project?.role_policy?.advisor?.keep_warm) !== false && project?.work_mode === true && this.activeRun(botId)?.state === 'running'
+    const warmedAdvisor = bot.is_primary !== 1 && ((this.keepWarmRoundsOf(bot) !== null && bot.runtime_override?.keep_warm !== false && (bot.kind === 'claude' || bot.kind === 'codex')) ||
+      (bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') &&
+      (bot.runtime_override?.keep_warm ?? project?.role_policy?.advisor?.keep_warm) !== false && project?.work_mode === true)) &&
+      this.activeRun(botId)?.state === 'running'
     if (!warmedAdvisor && (bot.is_primary !== 1 || !(isClaudeHarness(bot.kind) || bot.kind === 'codex'))) {
       throw new ApiError(400, { error: 'not_primary' }, 'bad request')
     }

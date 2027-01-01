@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toBot, toIssueDetail, toIssues, toKindQuota, toRun, toState, toTurn } from './normalize.ts'
+import { mergeBotPatch, toBot, toIssueDetail, toIssues, toKindQuota, toRun, toState, toTurn } from './normalize.ts'
 
 const reading = (stale?: boolean) => toKindQuota({
   five_hour: { used_pct: 41, resets_at: '2099-01-01T00:00:00Z', low: false, critical: false },
@@ -152,4 +152,14 @@ test('重置券：credits 逐張解析，舊 daemon 沒有這欄就是空陣列'
   const old = toKindQuota({ ...base, reset_credits: { available: 1, title: 'x', expires_at: '2026-12-01T03:56:00.000Z' } })?.reset_credits
   assert.deepEqual(old?.credits, [])
   assert.equal(old?.available, 1)
+})
+
+test('自動保溫次數：toBot 與 bot_changed 的 patch 都帶 keep_warm_rounds_max / _left，沒給＝null', () => {
+  const bot = toBot({ id: 'b1', project_id: 'p1', name: 'one', kind: 'claude', keep_warm_rounds_max: 3, keep_warm_rounds_left: 2 }, 'p1')!
+  assert.equal(bot.keep_warm_rounds_max, 3)
+  assert.equal(bot.keep_warm_rounds_left, 2)
+  assert.equal(toBot({ id: 'b2', project_id: 'p1', name: 'two', kind: 'claude' }, 'p1')!.keep_warm_rounds_max, null)
+  const next = mergeBotPatch(bot, { keep_warm_rounds_left: 1 })
+  assert.equal(next.keep_warm_rounds_left, 1)
+  assert.equal(next.keep_warm_rounds_max, 3)
 })

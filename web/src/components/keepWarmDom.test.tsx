@@ -1,6 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import type { FakeRequest } from '../testing/domHarness'
+import type { Bot, Project } from '../api/types'
 import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { advanceMockTime, sharedMock, virtualMockTime } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
@@ -228,3 +229,16 @@ test('手機版：context popup 裡主力也有「不用保溫」', async () => 
   }
 })
 
+
+test('自動保溫次數：非釘選執行中的 claude 顯示「保溫剩 x/y 次」與「不用保溫」；停止後都不畫', async () => {
+  const bot = { id: 'kwb', name: 'kw-rounds', project_id: 'kwp', kind: 'claude', role: 'executor', primary: false, managed_by: 'user', runtime_override: { keep_warm_rounds: 3 }, keep_warm_rounds_max: 3, keep_warm_rounds_left: 2 } as unknown as Bot
+  const project = { id: 'kwp', label: 'p', path: '/p', host: 'local', mode: 'parent_child', work_mode: false, role_policy: {}, workspace_id: null, github: null, created_at: '' } as unknown as Project
+  useStore.setState({ bots: [bot], projects: [project], runs: { kwb: { id: 'r', bot_id: 'kwb', state: 'running', keep_warm_skip: false } as never } } as never)
+  await mount(<KeepWarmSkipButton botId="kwb" />)
+  assert.equal(document.querySelector('.keep-warm-rounds-left')?.textContent, '保溫剩 2/3 次')
+  assert.ok(btn())
+  await act(async () => useStore.setState({ runs: { kwb: { id: 'r', bot_id: 'kwb', state: 'stopped', keep_warm_skip: false } as never } } as never))
+  await act(async () => {})
+  assert.equal(btn(), null)
+  assert.equal(document.querySelector('.keep-warm-rounds-left'), null)
+})

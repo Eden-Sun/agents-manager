@@ -27,3 +27,13 @@ test('sameSettings 不看 null 與順序', () => {
   assert.equal(sameSettings({ keep_warm: true, context_tokens: null }, { keep_warm: true }), true)
   assert.equal(sameSettings({ keep_warm: true }, { keep_warm: false }), false)
 })
+
+test('firstRangeError：自動保溫次數只收 1 到 12 的整數，沒設＝關', () => {
+  assert.equal(firstRangeError({ keep_warm_rounds: null }), null)
+  assert.equal(firstRangeError({ keep_warm_rounds: 1 }), null)
+  assert.equal(firstRangeError({ keep_warm_rounds: 12 }), null)
+  assert.equal(firstRangeError({ keep_warm_rounds: 0 }), 'keep_warm_rounds')
+  assert.equal(firstRangeError({ keep_warm_rounds: 13 }), 'keep_warm_rounds')
+  assert.equal(firstRangeError({ keep_warm_rounds: 2.5 }), 'keep_warm_rounds')
+  assert.equal(firstRangeError({ keep_warm_rounds: Number.NaN }), 'keep_warm_rounds')
+})

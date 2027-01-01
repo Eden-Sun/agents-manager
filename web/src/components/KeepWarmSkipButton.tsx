@@ -84,6 +84,9 @@ export function KeepWarmSkipButton({ botId, touch = false }: { botId: string; to
   const belowThreshold = askTokens !== null && askTokens < threshold
   return (
     <>
+    {bot?.keep_warm_rounds_left != null && bot.keep_warm_rounds_max != null ? (
+      <span className="keep-warm-rounds-left">{t('保溫剩 {left}/{max} 次', { left: bot.keep_warm_rounds_left, max: bot.keep_warm_rounds_max })}</span>
+    ) : null}
     <button
       type="button"
       className={`compact-btn keep-warm-skip-btn${touch ? ' touch' : ''}${skipping ? ' on' : ''}`}

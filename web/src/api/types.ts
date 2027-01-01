@@ -252,6 +252,7 @@ export interface RuntimeSettings {
   context_tokens?: number | null
   keep_warm?: boolean | null
   keep_warm_after_min?: number | null
+  keep_warm_rounds?: number | null
   hot_compact_after_min?: number | null
   hot_compact_min_pct?: number | null
 }
@@ -261,6 +262,8 @@ export interface Bot {
   role?: 'manager' | 'executor' | 'advisor' | 'specialist' | 'scheduler' | null
   track?: string | null
   runtime_override?: RuntimeSettings | null
+  keep_warm_rounds_max?: number | null
+  keep_warm_rounds_left?: number | null
   role_pending?: boolean
   policy_pending?: boolean
   daemon_url_pending?: boolean

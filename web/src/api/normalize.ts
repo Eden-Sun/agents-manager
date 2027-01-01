@@ -348,6 +348,8 @@ export function toBot(v: unknown, projectId?: string): Bot | null {
     scheduled: v.scheduled === true,
     track: optStr(v.track),
     runtime_override: isRec(v.runtime_override) ? (v.runtime_override as RuntimeSettings) : null,
+    keep_warm_rounds_max: numOrNull(v.keep_warm_rounds_max),
+    keep_warm_rounds_left: numOrNull(v.keep_warm_rounds_left),
     manager_use: v.manager_use === undefined ? true : Boolean(v.manager_use),
     cluster: optStr(v.cluster),
     role_pending: bool(v.role_pending),
@@ -422,6 +424,8 @@ export function mergeBotPatch(bot: Bot, v: Record<string, unknown>): Bot {
   }
   if ('track' in v) next.track = optStr(v.track)
   if ('runtime_override' in v) next.runtime_override = isRec(v.runtime_override) ? (v.runtime_override as RuntimeSettings) : null
+  if ('keep_warm_rounds_max' in v) next.keep_warm_rounds_max = numOrNull(v.keep_warm_rounds_max)
+  if ('keep_warm_rounds_left' in v) next.keep_warm_rounds_left = numOrNull(v.keep_warm_rounds_left)
   if ('manager_use' in v) next.manager_use = v.manager_use === undefined ? true : Boolean(v.manager_use)
   if ('cluster' in v) next.cluster = optStr(v.cluster)
   if ('role_pending' in v) next.role_pending = bool(v.role_pending)

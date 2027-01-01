@@ -25,6 +25,7 @@ import { requestBotDelete } from '../lib/requestBotDelete'
 import { KindTag } from './KindTag'
 import { ApiModelFields } from './ModelPicker'
 import { RuntimeSettingsFields } from './RuntimeSettingsFields'
+import { KeepWarmRoundsField } from './KeepWarmRoundsField'
 import { cleanSettings, firstRangeError, sameSettings } from '../lib/runtimePolicy'
 import type { RuntimeSettings } from '../api/types'
 import { computeBotPatch, effectiveForm, pruneSaved, settledKeys, type BotFormKey, type BotFormValues } from './botSettingsForm'
@@ -463,6 +464,17 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
             />
             {overrideRangeBad ? <span className="hint rp-err">{t('數值超出範圍，請修正後再儲存')}</span> : null}
           </div>}
+          {project?.mode !== 'expert' ? (
+            <KeepWarmRoundsField
+              value={overrideValue.keep_warm_rounds ?? null}
+              onChange={(next) => setOverrideDraft({ ...overrideValue, keep_warm_rounds: next })}
+              kind={bot.kind}
+              primary={bot.primary}
+              left={bot.keep_warm_rounds_left ?? null}
+              max={bot.keep_warm_rounds_max ?? null}
+              disabled={saving}
+            />
+          ) : null}
           <IdentityOptions
             kind={bot.kind}
             host={host}

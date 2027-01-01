@@ -80,3 +80,72 @@ test('錯誤碼 track_required 與 user_only 顯示成人話', async () => {
   assert.match(errTextForTest(new ApiError(400, { error: 'track_required' }, 'bad request')), /負責任務/)
   assert.match(errTextForTest(new ApiError(403, { error: 'forbidden', reason: 'user_only' }, 'forbidden')), /只有使用者能改/)
 })
+
+const standard = { id: 'p1', label: 'proj', path: '/p1', host: 'local', mode: 'parent_child', workspace_id: null, github: null, created_at: '' } as unknown as Project
+const kwCheck = () => document.querySelector<HTMLInputElement>('.kw-rounds input[type="checkbox"]')
+const kwNumber = () => document.querySelector<HTMLInputElement>('.kw-rounds-count input')
+const kwText = () => document.querySelector('.kw-rounds')?.textContent ?? ''
+
+async function setupStandard(bot: Bot) {
+  const sent: PatchBotInput[] = []
+  useStore.setState({
+    bots: [bot],
+    projects: [standard],
+    runs: {},
+    busy: {},
+    selectedBotId: 'b1',
+    settingsBotId: 'b1',
+    refreshState: async () => {},
+    patchBot: async (_id: string, input: PatchBotInput) => {
+      sent.push(input)
+      return { needsRestart: false, deferred: false, remappedModel: null }
+    },
+  } as never)
+  await mount(<Harness />)
+  return sent
+}
+
+test('一般模式：自動保溫開關預設 3 次、範圍 1–12，存成 runtime_override.keep_warm_rounds', async () => {
+  const sent = await setupStandard(mk('executor'))
+  assert.equal(kwCheck()!.checked, false)
+  assert.equal(kwNumber(), null)
+  await act(async () => kwCheck()!.click())
+  assert.equal(kwCheck()!.checked, true)
+  assert.equal(kwNumber()!.value, '3')
+  assert.equal(kwNumber()!.min, '1')
+  assert.equal(kwNumber()!.max, '12')
+  await typeInto(kwNumber()!, '7')
+  await act(async () => {})
+  await click(saveButton())
+  assert.deepEqual(sent, [{ runtime_override: { keep_warm_rounds: 7 } }])
+})
+
+test('一般模式的子 Bot（managed_by=child）也能設自動保溫並儲存', async () => {
+  const sent = await setupStandard({ ...mk('executor'), managed_by: 'child' } as Bot)
+  assert.equal(kwCheck()!.disabled, false)
+  await act(async () => kwCheck()!.click())
+  await act(async () => {})
+  await click(saveButton())
+  assert.deepEqual(sent, [{ runtime_override: { keep_warm_rounds: 3 } }])
+})
+
+test('非 claude、codex 的種類：自動保溫停用並寫明原因', async () => {
+  await setupStandard({ ...mk('executor'), kind: 'grok' } as Bot)
+  assert.equal(kwCheck()!.disabled, true)
+  assert.match(kwText(), /目前只支援 claude 與 codex/)
+})
+
+test('專家模式專案不顯示自動保溫', async () => {
+  await setup(mk('executor'))
+  assert.equal(document.querySelector('.kw-rounds'), null)
+})
+
+test('釘成主力：顯示剩餘次數與取代主力保溫排程的提示；超出 1–12 時儲存停用', async () => {
+  await setupStandard({ ...mk('executor'), primary: true, runtime_override: { keep_warm_rounds: 3 }, keep_warm_rounds_max: 3, keep_warm_rounds_left: 2 } as Bot)
+  assert.match(kwText(), /目前剩餘 2\/3 次/)
+  assert.match(kwText(), /取代主力預設的保溫排程/)
+  await typeInto(kwNumber()!, '13')
+  await act(async () => {})
+  assert.equal(saveButton().disabled, true)
+  assert.match(kwText(), /次數請填 1 到 12 的整數/)
+})

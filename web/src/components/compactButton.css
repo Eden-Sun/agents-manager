@@ -46,3 +46,9 @@
 @media (width <= 640px) {
   .compact-btn:not(.keep-warm-skip-btn) { min-height: 40px; min-width: 40px; }
 }
+
+.keep-warm-rounds-left {
+  font-size: 11px;
+  opacity: 0.8;
+  white-space: nowrap;
+}
