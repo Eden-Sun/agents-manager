@@ -882,7 +882,7 @@ func TestQuietPhraseBeforeTheName(t *testing.T) {
 		"安靜，弱雞，好嗎，你說":         matchCall,
 		"安靜，弱雞，好不好用":          matchCall,
 		"安靜，弱雞，等一下可以幫我查嗎":     matchCall,
-		"安靜，弱雞，等一下要講什麼可以嗎":    matchCall,
+		"安靜，弱雞，等一下要報什麼可以嗎":    matchCall,
 		"安靜，弱雞，聽到了嗎":          matchQuiet,
 		"安静，弱雞，听到了吗？":         matchQuiet,
 		"安靜，弱雞，知道嗎":           matchQuiet,
@@ -919,5 +919,42 @@ func TestQuietPhraseBeforeTheName(t *testing.T) {
 		if got := m.judge(text, nil); got != want {
 			t.Errorf("%q: got %v, want %v", text, got, want)
 		}
+	}
+}
+
+func TestOnlyASignToSpeakCancelsTheQuietOrderBeforeTheName(t *testing.T) {
+	m := newNameMatcher("弱雞", nil)
+	check := func(text string, want matchKind) {
+		t.Helper()
+		if got := m.judge(text, nil); got != want {
+			t.Errorf("%q: got %v, want %v", text, got, want)
+		}
+	}
+	for _, rest := range []string{
+		"你太吵了", "你吵死了", "你很吵", "你不要插嘴", "你別吵", "你不要再說了",
+		"你先聽我說", "請稍等", "請保持安靜", "請不要打斷我", "你辛苦了", "你先靜音",
+		"你说完了", "請繼續安靜", "給我安靜", "給我聽好", "給我三分鐘", "繼續",
+		"拜託好嗎", "不要吵好不好", "別鬧了好嗎", "不要再講了好嗎", "别吵好吗", "夠了好嗎",
+		"先聽我說好嗎", "聽我說完好嗎", "我先講完好嗎", "小聲一點好嗎", "可不可以安靜一點", "可不可以不要插話",
+		"明白嗎", "了解嗎", "清楚嗎", "聽見了嗎", "有聽到嗎", "沒聽到嗎",
+		"聽不懂嗎", "好不好啦", "好不好嘛", "行不行啊", "吵什麼吵", "煩不煩啊",
+		"說完了嗎", "誰問你了", "怎麼還在講", "不是說了不要講話嗎", "你怎麼又來了", "大家還有問題嗎？",
+		"小明你覺得呢？", "小明，你覺得呢？", "我們看下一頁好嗎？", "下一位是誰？", "can you be quiet?", "請問你可以安靜嗎",
+	} {
+		check("安靜，弱雞，"+rest, matchQuiet)
+		check("先停一下，弱雞，"+rest, matchQuiet)
+	}
+	for _, text := range []string{
+		"安靜，弱雞。大家還有問題嗎？", "不用說了，弱雞。大家有沒有問題？", "不用說了，弱雞。下一位是誰？", "先停一下，弱雞。我們看下一頁好嗎？", "安靜，弱雞。那我們繼續，剛剛講到哪裡？", "安靜，弱雞。小明，你覺得呢？",
+		"安靜，弱雞！預算是多少？", "安靜，弱雞，我還沒講完。預算是多少？",
+	} {
+		check(text, matchQuiet)
+	}
+	for _, rest := range []string{
+		"請說明風險", "請說", "你來說", "你講吧", "幫我整理重點", "你可以幫我查嗎",
+		"為什麼會延後？", "預算要不要加", "麻煩你翻譯這段", "你覺得怎麼樣", "what about the budget?",
+	} {
+		check("安靜，弱雞，"+rest, matchCall)
+		check("不用說了，弱雞，"+rest, matchCall)
 	}
 }
