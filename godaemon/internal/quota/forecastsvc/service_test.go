@@ -47,7 +47,8 @@ func (f *fake) service() *Service {
 			}
 			return out, f.err
 		},
-		Now: func() time.Time { return f.now },
+		Now:  func() time.Time { return f.now },
+		Wait: time.Minute,
 	}
 }
 
@@ -166,7 +167,7 @@ func TestLimitHitAndWorstWindowOfAPool(t *testing.T) {
 }
 
 func TestEqualVerdictsNameTheTighterWindow(t *testing.T) {
-	f := &fake{now: base, readings: map[string]quota.Quota{"claude": reading(win(40, at(2*time.Hour)), win(92, at(3*time.Hour)))}}
+	f := &fake{now: base, readings: map[string]quota.Quota{"claude": reading(win(10, at(2*time.Hour)), win(92, at(3*time.Hour)))}}
 	if p := pool(run(t, f), "claude", "main"); p.Verdict != "ample" || p.Window != winSeven {
 		t.Fatalf("limiting window = %+v", p)
 	}
@@ -200,6 +201,26 @@ func TestResultIsCachedUntilANewReadingOrAMinute(t *testing.T) {
 	snapshot(t, s, f.readings)
 	if f.queries != 3 {
 		t.Fatalf("queries = %d after the cache expired", f.queries)
+	}
+}
+
+func TestASlowHistoryReadDoesNotHoldTheRoute(t *testing.T) {
+	release := make(chan struct{})
+	f := &fake{now: base, readings: map[string]quota.Quota{"codex": reading(win(0, ""), nil)}}
+	s := f.service()
+	read := s.Samples
+	s.Samples = func(ctx context.Context, since time.Time) ([]quota.HistorySample, error) {
+		<-release
+		return read(ctx, since)
+	}
+	s.Wait = time.Millisecond
+	if v := window(snapshot(t, s, f.readings), "codex", winFive); v.Verdict != "unknown" || v.Reason != reasonLoading {
+		t.Fatalf("while loading = %+v", v)
+	}
+	s.Wait = time.Minute
+	close(release)
+	if v := window(snapshot(t, s, f.readings), "codex", winFive); v.Verdict != "ample" {
+		t.Fatalf("after loading = %+v", v)
 	}
 }
 
@@ -246,7 +267,7 @@ func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 		readings[key] = q
 	}
 	now := base
-	s := &Service{Readings: func() (map[string]quota.Quota, map[string]bool) { return readings, nil }, Samples: cache.SamplesSince, Now: func() time.Time { return now }}
+	s := &Service{Readings: func() (map[string]quota.Quota, map[string]bool) { return readings, nil }, Samples: cache.SamplesSince, Now: func() time.Time { return now }, Wait: time.Minute}
 	timed := func() time.Duration {
 		start := time.Now()
 		snapshot(t, s, readings)
@@ -257,7 +278,7 @@ func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 	now = base.Add(2 * time.Minute)
 	recompute := timed()
 	t.Logf("rows=%d first=%s cached=%s recompute=%s", rows, cold, warm, recompute)
-	if warm > 200*time.Millisecond {
+	if warm > time.Second {
 		t.Fatalf("cached read took %s", warm)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota/forecast"
 )
@@ -19,10 +20,12 @@ const (
 	historyShort   = forecast.DefaultLookback + 2*quota.FiveHourLen
 	historyLong    = 3 * quota.SevenDayLen
 	refetchOverlap = time.Hour
-	queryWait      = 2 * time.Second
+	routeWait      = 15 * time.Millisecond
+	queryTimeout   = 30 * time.Second
 	sampleLayout   = "2006-01-02T15:04:05.000Z"
 
 	reasonHistory = "history_unavailable"
+	reasonLoading = "history_loading"
 	reasonLimit   = "limit_hit"
 )
 
@@ -85,11 +88,14 @@ type Service struct {
 	Readings func() (map[string]quota.Quota, map[string]bool)
 	Samples  func(ctx context.Context, since time.Time) ([]quota.HistorySample, error)
 	Now      func() time.Time
+	Wait     time.Duration
 
 	mu      sync.Mutex
 	rows    map[string]map[rowID]quota.HistorySample
 	streams map[string]map[string]*forecast.LogicalStream
 	fetched time.Time
+	loading chan struct{}
+	failed  bool
 	results map[string]cached
 }
 
@@ -109,29 +115,39 @@ func (s *Service) Annotate(ctx context.Context, snap map[string]any) {
 		s.results = map[string]cached{}
 		s.streams = map[string]map[string]*forecast.LogicalStream{}
 	}
-	var due []string
 	prints := map[string]string{}
 	for id, keys := range groups {
 		prints[id] = fingerprint(keys, readings, now)
-		old, ok := s.results[id]
-		if !ok || old.print != prints[id] || now.Sub(old.at) >= CacheTTL || now.Before(old.at) {
-			due = append(due, id)
+	}
+	due := func() []string {
+		var out []string
+		for id := range groups {
+			old, ok := s.results[id]
+			if !ok || old.print != prints[id] || now.Sub(old.at) >= CacheTTL || now.Before(old.at) {
+				out = append(out, id)
+			}
 		}
+		return out
 	}
-	var err error
-	if len(due) > 0 {
-		err = s.load(ctx, now)
+	if len(due()) > 0 {
+		done := s.startLoad(ctx, now)
+		s.mu.Unlock()
+		s.await(done)
+		s.mu.Lock()
 	}
-	if err != nil {
-		slog.Warn("quota forecast: cannot read the samples", "error", err)
+	noHistory := ""
+	switch {
+	case s.failed:
+		noHistory = reasonHistory
+	case s.fetched.IsZero():
+		noHistory = reasonLoading
 	}
-	for _, id := range due {
-		s.results[id] = cached{print: prints[id], at: now, views: s.evaluate(groups[id], readings, now, err != nil)}
-		if err != nil {
-			c := s.results[id]
-			c.print = ""
-			s.results[id] = c
+	for _, id := range due() {
+		res := cached{print: prints[id], at: now, views: s.evaluate(groups[id], readings, now, noHistory)}
+		if noHistory != "" {
+			res.print = ""
 		}
+		s.results[id] = res
 	}
 	for id, keys := range groups {
 		res := s.results[id]
@@ -233,18 +249,50 @@ func fingerprint(keys []string, readings map[string]quota.Quota, now time.Time) 
 	return b.String()
 }
 
-func (s *Service) load(ctx context.Context, now time.Time) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queryWait)
-	defer cancel()
+func (s *Service) startLoad(ctx context.Context, now time.Time) <-chan struct{} {
+	if s.loading != nil {
+		return s.loading
+	}
+	done := make(chan struct{})
+	s.loading = done
 	horizon := now.Add(-historyLong)
 	since := horizon
 	if !s.fetched.IsZero() && s.fetched.Add(-refetchOverlap).After(horizon) {
 		since = s.fetched.Add(-refetchOverlap)
 	}
-	rows, err := s.Samples(ctx, since)
-	if err != nil {
-		return err
+	go func() {
+		defer gosafe.Recover("forecastsvc.Service.startLoad")
+		defer close(done)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queryTimeout)
+		defer cancel()
+		rows, err := s.Samples(ctx, since)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.loading = nil
+		s.failed = err != nil
+		if err != nil {
+			slog.Warn("quota forecast: cannot read the samples", "error", err)
+			return
+		}
+		s.merge(rows, horizon, now)
+	}()
+	return done
+}
+
+func (s *Service) await(done <-chan struct{}) {
+	wait := s.Wait
+	if wait <= 0 {
+		wait = routeWait
 	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
+}
+
+func (s *Service) merge(rows []quota.HistorySample, horizon, now time.Time) {
 	changed := map[string]bool{}
 	for _, r := range rows {
 		if s.rows[r.Key] == nil {
@@ -260,7 +308,6 @@ func (s *Service) load(ctx context.Context, now time.Time) error {
 		s.parse(key, horizon)
 	}
 	s.fetched = now
-	return nil
 }
 
 func (s *Service) parse(key string, horizon time.Time) {
@@ -277,7 +324,7 @@ func (s *Service) parse(key string, horizon time.Time) {
 	s.streams[key] = forecast.ExtractHistorySamples(rows)
 }
 
-func (s *Service) evaluate(keys []string, readings map[string]quota.Quota, now time.Time, noHistory bool) map[string]View {
+func (s *Service) evaluate(keys []string, readings map[string]quota.Quota, now time.Time, noHistory string) map[string]View {
 	out := map[string]View{}
 	for _, w := range windows {
 		var live []forecast.Sample
@@ -372,7 +419,7 @@ func round(v float64) *float64 {
 	return &x
 }
 
-func view(r forecast.Reading, noHistory bool) View {
+func view(r forecast.Reading, noHistory string) View {
 	v := View{Verdict: r.Verdict, Reason: r.Reason, LimitHit: r.LimitHit, Provisional: r.Provisional}
 	if r.Reason == "no_samples" {
 		return v
@@ -386,9 +433,9 @@ func view(r forecast.Reading, noHistory bool) View {
 	if r.HoursToReset > 0 {
 		v.HoursToReset = round(r.HoursToReset)
 	}
-	if noHistory {
+	if noHistory != "" {
 		if !v.LimitHit {
-			v.Verdict, v.Reason = forecast.VerdictUnknown, reasonHistory
+			v.Verdict, v.Reason = forecast.VerdictUnknown, noHistory
 		}
 		return v
 	}

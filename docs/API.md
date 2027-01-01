@@ -2476,13 +2476,13 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
 | 欄位 | 意思 |
 |---|---|
 | `verdict` | `ample`／`watch`／`short`／`unknown` |
-| `reason` | 不是照公式算出時的原因：`limit_hit`、`stale`、`no_samples`、`unstarted`、`missing_reset`、`anomaly`、`old_reading`、`remaining_under_2`、`no_active_window`、`no_clock`、`history_unavailable` |
+| `reason` | 不是照公式算出時的原因：`limit_hit`、`stale`、`no_samples`、`unstarted`、`missing_reset`、`anomaly`、`old_reading`、`remaining_under_2`、`no_active_window`、`no_clock`、`history_unavailable`、`history_loading` |
 | `limit_hit` | 已記錄的撞限（與預測的 `short` 不同） |
 | `provisional` | 週窗還沒看過兩個完整週期 |
 | `left_pct`、`hours_to_reset`、`need_pct`、`cover`、`runout_hours` | 剩餘 %、距重置小時、預估到重置前再用 %、覆蓋倍數、預估幾小時後用完 |
 | `history_hours`、`closed_windows`、`reading_age_secs` | 依據的樣本時數、已結束的窗數、讀數年齡（秒） |
 
-不知道的欄位省略，不會有 `NaN`／`Infinity`。每個 key 另有 `forecast`：`{"main"|"fable"|"argon"|"claude_gpt": {verdict, window, limit_hit?, provisional?}}`，取該池最差的窗（撞限 > `short` > `watch` > `unknown` > `ample`），`window` 是限制它的窗名；撞限的窗沒有讀數時 `window` 仍指向它。同一帳號（讀數的 `account` 相同）的各主機 key 合併樣本與讀數，沒有 `account` 的不合併。樣本來自 `quota_samples` 加目前讀數（同時刻以目前讀數為準），往回看 5h 窗 34 小時、週窗 21 天；`argon_weekly` 沒有歷史樣本。結果最多快取 60 秒，有新讀數就重算；讀樣本失敗時一律 `unknown`（撞限仍是 `short`），路由照常 200。`quota_updated` 事件不帶 `forecast`。
+不知道的欄位省略，不會有 `NaN`／`Infinity`。每個 key 另有 `forecast`：`{"main"|"fable"|"argon"|"claude_gpt": {verdict, window, limit_hit?, provisional?}}`，取該池最差的窗（撞限 > `short` > `watch` > `unknown` > `ample`），`window` 是限制它的窗名；撞限的窗沒有讀數時 `window` 仍指向它。同一帳號（讀數的 `account` 相同）的各主機 key 合併樣本與讀數，沒有 `account` 的不合併。樣本來自 `quota_samples` 加目前讀數（同時刻以目前讀數為準），往回看 5h 窗 34 小時、週窗 21 天；`argon_weekly` 沒有歷史樣本。結果最多快取 60 秒，有新讀數就重算；讀樣本在背景做，路由最多等 15 毫秒：重啟後還沒載入完是 `unknown`（`history_loading`），讀失敗是 `unknown`（`history_unavailable`），撞限仍是 `short`，路由照常 200。`quota_updated` 事件不帶 `forecast`。
 
 ### 12.4 額度 `GET /api/quota?refresh=1&host=<name>`
 
