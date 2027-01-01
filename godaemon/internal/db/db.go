@@ -63,25 +63,3 @@ func Open(dataDir string) (*sql.DB, error) {
 	}
 	return db, nil
 }
-
-func OpenReadOnlyPath(path string) (*sql.DB, error) {
-	if _, err := os.Stat(path); err != nil {
-		return nil, fmt.Errorf("open read-only db: %w", err)
-	}
-	dsn, err := DSN(path)
-	if err != nil {
-		return nil, err
-	}
-	conn, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("open read-only db: %w", err)
-	}
-	conn.SetMaxOpenConns(maxOpenConns)
-	ctx, cancel := openContext()
-	defer cancel()
-	if err := conn.PingContext(ctx); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("ping read-only db %s: %w", path, err)
-	}
-	return conn, nil
-}

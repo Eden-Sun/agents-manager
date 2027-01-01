@@ -6,6 +6,40 @@ import (
 	"time"
 )
 
+func effectiveLatest(clean []Sample, now time.Time, staleAfter time.Duration) Sample {
+	latest := clean[len(clean)-1]
+	if !latest.ResetsAt.IsZero() || latest.Used > 0 || latest.Source == "" {
+		return latest
+	}
+	for i := len(clean) - 2; i >= 0; i-- {
+		s := clean[i]
+		if now.Sub(s.At) > staleAfter {
+			break
+		}
+		if s.Source != latest.Source && (!s.ResetsAt.IsZero() && s.ResetsAt.After(now) || s.Used > 0) {
+			return s
+		}
+	}
+	return latest
+}
+
+func coveredHistoryHours(clean []Sample, now time.Time, staleAfter time.Duration) float64 {
+	if len(clean) == 0 {
+		return 0
+	}
+	var covered time.Duration
+	for i := 1; i < len(clean); i++ {
+		dt := clean[i].At.Sub(clean[i-1].At)
+		if dt > 0 && dt <= staleAfter {
+			covered += dt
+		}
+	}
+	if tail := now.Sub(clean[len(clean)-1].At); tail > 0 && tail <= staleAfter {
+		covered += tail
+	}
+	return covered.Hours()
+}
+
 func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) Reading {
 	cfg = fillConfigDefaults(cfg)
 	if now.IsZero() {
@@ -22,15 +56,12 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 		return sanitizeReading(r)
 	}
 
-	latest := clean[len(clean)-1]
+	latest := effectiveLatest(clean, now, cfg.StaleAfter)
 	age := now.Sub(latest.At)
 	if age < 0 {
 		age = 0
 	}
-	historyHours := now.Sub(clean[0].At).Hours()
-	if historyHours < 0 {
-		historyHours = 0
-	}
+	historyHours := coveredHistoryHours(clean, now, cfg.StaleAfter)
 
 	wins := CleanWindows(clean, cfg, now)
 	closedCount := 0
@@ -80,6 +111,18 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 		return sanitizeReading(base)
 	}
 
+	if cfg.Class == Pool5h && isIdleSlidingSample(latest, cfg.Class.DefaultLen()) {
+		base.Verdict = VerdictAmple
+		base.Unstarted = true
+		base.Reason = "unstarted"
+		base.RemainingPct = 100.0
+		base.WindowLenHours = cfg.Class.DefaultLen().Hours()
+		base.HoursToReset = latest.ResetsAt.Sub(now).Hours()
+		base.Cover = MaxCover
+		base.SparePct = 100.0
+		return sanitizeReading(base)
+	}
+
 	var curWin *Window
 	for i := len(wins) - 1; i >= 0; i-- {
 		if !wins[i].Closed && isSameResetWindow(wins[i].ResetsAt, latest.ResetsAt) {
@@ -111,12 +154,6 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 	}
 	base.ElapsedHours = elapsed.Hours()
 
-	if !curWin.AnomalyUntil.IsZero() && now.Before(curWin.AnomalyUntil) {
-		base.Verdict = VerdictUnknown
-		base.Reason = "anomaly"
-		return sanitizeReading(base)
-	}
-
 	curUsed := curWin.EndUsed
 	base.RemainingPct = max(0.0, 100.0-curUsed)
 
@@ -127,24 +164,20 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 		return sanitizeReading(base)
 	}
 
-	if cfg.Class == Pool5h && curUsed == 0 && tLeft >= winLen-time.Minute {
-		base.Verdict = VerdictAmple
-		base.Unstarted = true
-		base.Reason = "unstarted"
-		base.RemainingPct = 100.0
-		base.Cover = MaxCover
-		base.SparePct = 100.0
+	if !curWin.AnomalyUntil.IsZero() && now.Before(curWin.AnomalyUntil) {
+		base.Verdict = VerdictUnknown
+		base.Reason = "anomaly"
 		return sanitizeReading(base)
 	}
 
-	avg24h := recentAvgRate(wins, now, cfg.Lookback)
+	avg24h := recentAvgRate(wins, now, cfg.Lookback, cfg.Class)
 	base.Avg24hPerHour = avg24h
 
 	var winAvg float64
 	if elapsed >= cfg.MinElapsed {
 		winAvg = curUsed / elapsed.Hours()
 	} else {
-		winAvg = preResetRate(wins, curWin, avg24h)
+		winAvg = max(preResetRate(wins, curWin, avg24h), curUsed/cfg.MinElapsed.Hours())
 	}
 	base.WinAvgPerHour = winAvg
 
@@ -154,7 +187,7 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 		if cfg.Method == MethodBurstP75 {
 			q = 0.75
 		}
-		burstRate = hourlyBurstQuantile(wins, now, cfg.Lookback, q)
+		burstRate = hourlyBurstQuantile(wins, now, cfg.Lookback, q, cfg.Class)
 	}
 	base.BurstPerHour = burstRate
 
@@ -241,7 +274,16 @@ func preResetRate(wins []Window, cur *Window, fallback float64) float64 {
 	return fallback
 }
 
-func recentAvgRate(wins []Window, now time.Time, lookback time.Duration) float64 {
+func windowStartedInLookback(w Window, since time.Time, class PoolClass) bool {
+	winLen := w.ObservedLen
+	if winLen <= 0 {
+		winLen = class.DefaultLen()
+	}
+	winStart := w.ResetsAt.Add(-winLen)
+	return !winStart.Before(since)
+}
+
+func recentAvgRate(wins []Window, now time.Time, lookback time.Duration, class PoolClass) float64 {
 	since := now.Add(-lookback)
 	var totalDelta float64
 	var earliest time.Time
@@ -249,6 +291,7 @@ func recentAvgRate(wins []Window, now time.Time, lookback time.Duration) float64
 		if len(w.Samples) == 0 || w.LastAt.Before(since) {
 			continue
 		}
+		beganInLookback := windowStartedInLookback(w, since, class)
 		var prev *Sample
 		for i := range w.Samples {
 			s := &w.Samples[i]
@@ -263,7 +306,7 @@ func recentAvgRate(wins []Window, now time.Time, lookback time.Duration) float64
 				if d := s.Used - prev.Used; d > 0 {
 					totalDelta += d
 				}
-			} else if s.Used > 0 && w.FirstAt.After(since) {
+			} else if s.Used > 0 && beganInLookback {
 				totalDelta += s.Used
 			}
 			prev = s
@@ -282,7 +325,7 @@ func recentAvgRate(wins []Window, now time.Time, lookback time.Duration) float64
 	return totalDelta / span.Hours()
 }
 
-func hourlyBurstQuantile(wins []Window, now time.Time, lookback time.Duration, q float64) float64 {
+func hourlyBurstQuantile(wins []Window, now time.Time, lookback time.Duration, q float64, class PoolClass) float64 {
 	hours := int(lookback / time.Hour)
 	if hours <= 0 {
 		return 0
@@ -295,6 +338,7 @@ func hourlyBurstQuantile(wins []Window, now time.Time, lookback time.Duration, q
 		if len(w.Samples) == 0 || w.LastAt.Before(since) {
 			continue
 		}
+		beganInLookback := windowStartedInLookback(w, since, class)
 		var prev *Sample
 		for i := range w.Samples {
 			s := &w.Samples[i]
@@ -314,7 +358,7 @@ func hourlyBurstQuantile(wins []Window, now time.Time, lookback time.Duration, q
 				if d := s.Used - prev.Used; d > 0 {
 					buckets[idx] += d
 				}
-			} else if s.Used > 0 && w.FirstAt.After(since) {
+			} else if s.Used > 0 && beganInLookback {
 				buckets[idx] += s.Used
 			}
 			prev = s

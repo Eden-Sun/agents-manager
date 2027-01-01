@@ -44,21 +44,12 @@ func isSameResetWindow(prev, cur time.Time) bool {
 	return cur.Sub(prev).Abs() <= ResetStepJitter
 }
 
-func isSlidingIdleReset(prev, cur Sample, defaultLen time.Duration) bool {
-	if prev.Used > 0 || cur.Used > 0 {
+func isIdleSlidingSample(s Sample, defaultLen time.Duration) bool {
+	if s.Used > 0 || s.ResetsAt.IsZero() {
 		return false
 	}
-	if prev.ResetsAt.IsZero() || cur.ResetsAt.IsZero() {
-		return false
-	}
-	dr := cur.ResetsAt.Sub(prev.ResetsAt)
-	if dr <= 0 {
-		return false
-	}
-	remCur := cur.ResetsAt.Sub(cur.At)
-	remPrev := prev.ResetsAt.Sub(prev.At)
-	tol := max(quotaratio.Slack, defaultLen/20)
-	return (remCur-defaultLen).Abs() <= tol && (remPrev-defaultLen).Abs() <= tol
+	rem := s.ResetsAt.Sub(s.At)
+	return rem >= defaultLen-quotaratio.Slack
 }
 
 func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
@@ -73,14 +64,10 @@ func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
 	}
 
 	type winState struct {
-		w             Window
-		highWater     float64
-		highWaterAt   time.Time
-		highWaterSrc  string
-		lastValidUsed float64
-		lastValidSrc  string
-		lastValidAt   time.Time
-		prevRaw       Sample
+		w            Window
+		highWater    float64
+		highWaterAt  time.Time
+		highWaterSrc string
 	}
 
 	var states []*winState
@@ -89,7 +76,10 @@ func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
 			continue
 		}
 		if len(states) == 0 {
-			st := &winState{
+			if isIdleSlidingSample(s, defaultLen) {
+				continue
+			}
+			states = append(states, &winState{
 				w: Window{
 					ResetsAt:  s.ResetsAt,
 					FirstAt:   s.At,
@@ -99,30 +89,20 @@ func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
 					EndUsed:   s.Used,
 					Samples:   []Sample{s},
 				},
-				highWater:     s.Used,
-				highWaterAt:   s.At,
-				highWaterSrc:  s.Source,
-				lastValidUsed: s.Used,
-				lastValidSrc:  s.Source,
-				lastValidAt:   s.At,
-				prevRaw:       s,
-			}
-			states = append(states, st)
+				highWater:    s.Used,
+				highWaterAt:  s.At,
+				highWaterSrc: s.Source,
+			})
 			continue
 		}
 
 		cur := states[len(states)-1]
 		sameWin := isSameResetWindow(cur.w.ResetsAt, s.ResetsAt)
-		if !sameWin && isSlidingIdleReset(cur.prevRaw, s, defaultLen) {
-			cur.w.ResetsAt = s.ResetsAt
-			cur.w.LastAt = s.At
-			cur.w.Samples = append(cur.w.Samples, s)
-			cur.prevRaw = s
-			continue
-		}
-
 		if !sameWin {
-			st := &winState{
+			if isIdleSlidingSample(s, defaultLen) {
+				continue
+			}
+			states = append(states, &winState{
 				w: Window{
 					ResetsAt:  s.ResetsAt,
 					FirstAt:   s.At,
@@ -132,21 +112,15 @@ func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
 					EndUsed:   s.Used,
 					Samples:   []Sample{s},
 				},
-				highWater:     s.Used,
-				highWaterAt:   s.At,
-				highWaterSrc:  s.Source,
-				lastValidUsed: s.Used,
-				lastValidSrc:  s.Source,
-				lastValidAt:   s.At,
-				prevRaw:       s,
-			}
-			states = append(states, st)
+				highWater:    s.Used,
+				highWaterAt:  s.At,
+				highWaterSrc: s.Source,
+			})
 			continue
 		}
 
 		cur.w.ResetsAt = s.ResetsAt
 		cur.w.LastAt = s.At
-		cur.prevRaw = s
 
 		crossHostLag := s.Source != "" && cur.highWaterSrc != "" &&
 			s.Source != cur.highWaterSrc &&
@@ -162,6 +136,12 @@ func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
 				if until.After(cur.w.AnomalyUntil) {
 					cur.w.AnomalyUntil = until
 				}
+				cur.highWater = s.Used
+				cur.highWaterAt = s.At
+				cur.highWaterSrc = s.Source
+				cur.w.EndUsed = s.Used
+				cur.w.Samples = append(cur.w.Samples, s)
+				continue
 			}
 			cur.w.Samples = append(cur.w.Samples, Sample{
 				At:       s.At,
@@ -183,9 +163,6 @@ func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
 		cur.highWater = s.Used
 		cur.highWaterAt = s.At
 		cur.highWaterSrc = s.Source
-		cur.lastValidUsed = s.Used
-		cur.lastValidSrc = s.Source
-		cur.lastValidAt = s.At
 		if s.Used > cur.w.MaxUsed {
 			cur.w.MaxUsed = s.Used
 		}
@@ -202,53 +179,34 @@ func CleanWindows(samples []Sample, cfg Config, now time.Time) []Window {
 		out[i] = w
 	}
 
-	inferredLen := inferWindowLength(out, defaultLen)
+	inferredLen := inferWindowLength(out, cfg.Class)
 	for i := range out {
 		out[i].ObservedLen = inferredLen
 	}
 	return out
 }
 
-func inferWindowLength(wins []Window, defaultLen time.Duration) time.Duration {
-	if len(wins) == 0 {
+func inferWindowLength(wins []Window, class PoolClass) time.Duration {
+	if class == Pool5h {
+		return quota.FiveHourLen
+	}
+	defaultLen := quota.SevenDayLen
+	var maxRem time.Duration
+	for _, w := range wins {
+		for _, s := range w.Samples {
+			if s.ResetsAt.IsZero() {
+				continue
+			}
+			if rem := s.ResetsAt.Sub(s.At); rem > maxRem {
+				maxRem = rem
+			}
+		}
+	}
+	if maxRem <= 0 {
 		return defaultLen
 	}
-	var maxSpan time.Duration
-	for _, w := range wins {
-		if len(w.Samples) == 0 {
-			continue
-		}
-		if span := w.ResetsAt.Sub(w.FirstAt); span > maxSpan {
-			maxSpan = span
-		}
-	}
-
-	var backToBack []time.Duration
-	for i := 1; i < len(wins); i++ {
-		prev := wins[i-1]
-		cur := wins[i]
-		if cur.MaxUsed == 0 && prev.MaxUsed == 0 {
-			continue
-		}
-		gap := cur.ResetsAt.Sub(prev.ResetsAt)
-		if gap < 30*time.Minute {
-			continue
-		}
-		if cur.FirstAt.Sub(prev.ResetsAt) <= max(2*time.Hour, gap/4) {
-			backToBack = append(backToBack, gap)
-		}
-	}
-
-	if len(backToBack) > 0 {
-		slices.Sort(backToBack)
-		q := backToBack[len(backToBack)/4]
-		if q < maxSpan {
-			q = maxSpan
-		}
-		return roundWindowLen(q)
-	}
-	if maxSpan > defaultLen+quotaratio.Slack {
-		return roundWindowLen(maxSpan)
+	if len(wins) >= 2 || maxRem > defaultLen {
+		return roundWindowLen(maxRem)
 	}
 	return defaultLen
 }
@@ -258,7 +216,7 @@ func roundWindowLen(d time.Duration) time.Duration {
 		return quota.FiveHourLen
 	}
 	if d < 2*time.Hour {
-		return d.Round(15 * time.Minute)
+		return max(time.Hour, d.Round(15*time.Minute))
 	}
 	return d.Round(time.Hour)
 }

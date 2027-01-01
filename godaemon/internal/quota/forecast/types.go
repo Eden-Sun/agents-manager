@@ -43,7 +43,7 @@ const (
 	JumpAnomalyPct    = 20.0
 	HostLagSlack      = 10 * time.Minute
 	ResetStepJitter   = 10 * time.Minute
-	DefaultStale5h    = quota.StaleAfter
+	DefaultStale5h    = 45 * time.Minute
 	DefaultStaleWeek  = 60 * time.Minute
 	DefaultAnomaly5h  = 30 * time.Minute
 	DefaultAnomalyWk  = 2 * time.Hour

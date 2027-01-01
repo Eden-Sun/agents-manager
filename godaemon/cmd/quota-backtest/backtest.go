@@ -13,9 +13,11 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota/forecast"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaratio"
 )
 
 type limitHitEvent struct {
+	ID     int
 	Base   string
 	At     time.Time
 	Until  time.Time
@@ -24,25 +26,30 @@ type limitHitEvent struct {
 }
 
 type evalStats struct {
-	Series         string  `json:"series"`
-	Pool           string  `json:"pool"`
-	ClosedWindows  int     `json:"closed_windows"`
-	StartExhausted int     `json:"start_exhausted"`
-	Unfinished     int     `json:"unfinished"`
-	RanOut99       int     `json:"ran_out_99"`
-	RealLimitHits  int     `json:"real_limit_hits"`
-	RanOutAny      int     `json:"ran_out_any"`
-	Evals          int     `json:"evals"`
-	Ample          int     `json:"ample"`
-	Watch          int     `json:"watch"`
-	Short          int     `json:"short"`
-	Unknown        int     `json:"unknown"`
-	AmpleRanOut    int     `json:"ample_ran_out"`
-	ShortDidNot    int     `json:"short_did_not"`
-	AmpleFailLo    float64 `json:"ample_fail_ci95_lo"`
-	AmpleFailHi    float64 `json:"ample_fail_ci95_hi"`
-	ShortFalseLo   float64 `json:"short_false_ci95_lo"`
-	ShortFalseHi   float64 `json:"short_false_ci95_hi"`
+	Series           string  `json:"series"`
+	Pool             string  `json:"pool"`
+	ClosedWindows    int     `json:"closed_windows"`
+	CutShort         int     `json:"cut_short"`
+	StartExhausted   int     `json:"start_exhausted"`
+	Unfinished       int     `json:"unfinished"`
+	Scored           int     `json:"scored"`
+	OutcomeUncertain int     `json:"outcome_uncertain"`
+	FirstAfterPoint  int     `json:"first_after_point"`
+	WrongWindow      int     `json:"wrong_window"`
+	AlreadyExhausted int     `json:"already_exhausted"`
+	RanOut99         int     `json:"ran_out_99"`
+	RealLimitHits    int     `json:"real_limit_hits"`
+	RanOutAny        int     `json:"ran_out_any"`
+	Ample            int     `json:"ample"`
+	Watch            int     `json:"watch"`
+	Short            int     `json:"short"`
+	Unknown          int     `json:"unknown"`
+	AmpleRanOut      int     `json:"ample_ran_out"`
+	ShortDidNot      int     `json:"short_did_not"`
+	AmpleFailLo      float64 `json:"ample_fail_ci95_lo"`
+	AmpleFailHi      float64 `json:"ample_fail_ci95_hi"`
+	ShortFalseLo     float64 `json:"short_false_ci95_lo"`
+	ShortFalseHi     float64 `json:"short_false_ci95_hi"`
 }
 
 type methodSummary struct {
@@ -55,11 +62,12 @@ type methodSummary struct {
 }
 
 type holdoutFold struct {
-	TrainAccounts []string  `json:"train_accounts"`
-	TestAccounts  []string  `json:"test_accounts"`
-	ChosenMethod  string    `json:"chosen_method"`
-	Point         string    `json:"point"`
-	TestTotal     evalStats `json:"test_total"`
+	TrainAccounts    []string  `json:"train_accounts"`
+	TestAccounts     []string  `json:"test_accounts"`
+	ChosenMethod     string    `json:"chosen_method"`
+	TooSmallToChoose bool      `json:"too_small_to_choose"`
+	Point            string    `json:"point"`
+	TestTotal        evalStats `json:"test_total"`
 }
 
 type backtestReport struct {
@@ -81,12 +89,18 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	msgHits, err := loadLimitHitMessages(ctx, conn, minAt)
+	msgHits, err := loadLimitHitMessages(ctx, conn, minAt, cacheHits)
 	if err != nil {
 		return nil, err
 	}
 
-	allHits := append(cacheHits, msgHits...)
+	allHits := make([]limitHitEvent, 0, len(cacheHits)+len(msgHits))
+	allHits = append(allHits, cacheHits...)
+	allHits = append(allHits, msgHits...)
+	for i := range allHits {
+		allHits[i].ID = i + 1
+	}
+
 	canonicalBase := func(key string) string {
 		_, base := forecast.AccountBase(key)
 		if mapped, ok := accAlias[base]; ok && mapped != "" {
@@ -160,8 +174,13 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		wins := forecast.CleanWindows(sd.stream, cfg, maxAt)
 		st := evalStats{Series: sd.masked, Pool: sd.pool}
 		hits := hitsByBase[sd.base]
+		usedHits := map[int]bool{}
 
-		for _, w := range wins {
+		for i, w := range wins {
+			if i+1 < len(wins) && wins[i+1].FirstAt.Before(w.ResetsAt.Add(-forecast.ResetStepJitter)) {
+				st.CutShort++
+				continue
+			}
 			if !w.Closed {
 				st.Unfinished++
 				continue
@@ -174,8 +193,23 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 				continue
 			}
 			st.ClosedWindows++
+
+			winLen := sd.class.DefaultLen()
+			if sd.class == forecast.PoolWeekly {
+				knownWins := forecast.CleanWindows(samplesUpTo(sd.stream, w.FirstAt), cfg, w.FirstAt)
+				if len(knownWins) > 0 && knownWins[len(knownWins)-1].ObservedLen > 0 {
+					winLen = knownWins[len(knownWins)-1].ObservedLen
+				}
+			}
+
 			ranOut99 := w.MaxUsed >= 99.0
-			realHit := windowHasLimitHit(hits, w, sd.pool)
+			realHit, hitUncertain := matchWindowHitOnce(hits, usedHits, w, sd.pool, winLen)
+			lastGapUncertain := !ranOut99 && !realHit && w.ResetsAt.Sub(w.LastAt) > time.Hour
+			if hitUncertain || lastGapUncertain {
+				st.OutcomeUncertain++
+				continue
+			}
+
 			ranOut := ranOut99 || realHit
 			if ranOut99 {
 				st.RanOut99++
@@ -187,18 +221,24 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 				st.RanOutAny++
 			}
 
-			winLen := w.ObservedLen
-			if winLen <= 0 {
-				winLen = sd.class.DefaultLen()
-			}
 			tScore := w.ResetsAt.Add(-time.Duration(float64(winLen) * (1.0 - frac)))
-			if tScore.Before(sd.stream[0].At) || tScore.After(maxAt) {
+			if w.FirstAt.After(tScore) {
+				st.FirstAfterPoint++
 				continue
 			}
 			prefix := samplesUpTo(sd.stream, tScore)
-			hitActive := limitHitActiveAt(hits, tScore, sd.pool)
-			r := forecast.Evaluate(prefix, tScore, cfg, hitActive)
-			st.Evals++
+			latest, ok := latestSampleForTarget(prefix, tScore, w.ResetsAt, cfg.StaleAfter)
+			if !ok {
+				st.WrongWindow++
+				continue
+			}
+			if latest.Used >= 98.0 || limitHitActiveAt(hits, tScore, sd.pool) {
+				st.AlreadyExhausted++
+				continue
+			}
+
+			r := forecast.Evaluate(prefix, tScore, cfg, false)
+			st.Scored++
 			switch r.Verdict {
 			case forecast.VerdictAmple:
 				st.Ample++
@@ -236,7 +276,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		frac  float64
 	}{{"50%", 0.50}, {"80%", 0.80}}
 
-	methods5h := []forecast.Method{forecast.MethodHand, forecast.MethodBurstP90, forecast.MethodBurstP75}
+	methods5h := []forecast.Method{forecast.MethodHand, forecast.MethodBurstP75, forecast.MethodBurstP90}
 	for _, pt := range points {
 		for _, m := range methods5h {
 			sum := methodSummary{Method: string(m), Point: pt.label, Class: "5h"}
@@ -245,7 +285,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 					continue
 				}
 				st := evalSeries(sd, m, pt.frac)
-				if st.ClosedWindows > 0 || st.Unfinished > 0 || st.StartExhausted > 0 {
+				if st.ClosedWindows > 0 || st.Unfinished > 0 || st.StartExhausted > 0 || st.CutShort > 0 {
 					sum.Rows = append(sum.Rows, st)
 					addStats(&sum.Total, st)
 				}
@@ -263,7 +303,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 				continue
 			}
 			st := evalSeries(sd, forecast.MethodHand, pt.frac)
-			if st.ClosedWindows > 0 || st.Unfinished > 0 || st.StartExhausted > 0 {
+			if st.ClosedWindows > 0 || st.Unfinished > 0 || st.StartExhausted > 0 || st.CutShort > 0 {
 				sumW.Rows = append(sumW.Rows, st)
 				addStats(&sumW.Total, st)
 			}
@@ -302,8 +342,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		for _, a := range test {
 			testSet[a] = true
 		}
-		bestMethod := forecast.MethodHand
-		bestScore := math.Inf(1)
+		totals := make(map[forecast.Method]evalStats, len(methods5h))
 		for _, m := range methods5h {
 			var tot evalStats
 			for _, sd := range allSeries {
@@ -311,20 +350,10 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 					addStats(&tot, evalSeries(sd, m, frac))
 				}
 			}
-			ampleFailRate := 0.0
-			if tot.Ample > 0 {
-				ampleFailRate = float64(tot.AmpleRanOut) / float64(tot.Ample)
-			}
-			shortFalseRate := 0.0
-			if tot.Short > 0 {
-				shortFalseRate = float64(tot.ShortDidNot) / float64(tot.Short)
-			}
-			score := ampleFailRate*10.0 + shortFalseRate
-			if score < bestScore {
-				bestScore = score
-				bestMethod = m
-			}
+			finalizeTotal(&tot)
+			totals[m] = tot
 		}
+		bestMethod, tooSmall := chooseHoldoutMethod(methods5h, totals)
 		var testTot evalStats
 		for _, sd := range allSeries {
 			if sd.class == forecast.Pool5h && testSet[sd.masked] {
@@ -332,12 +361,16 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 			}
 		}
 		finalizeTotal(&testTot)
+		if testTot.Ample < 30 {
+			tooSmall = true
+		}
 		return holdoutFold{
-			TrainAccounts: train,
-			TestAccounts:  test,
-			ChosenMethod:  string(bestMethod),
-			Point:         ptLabel,
-			TestTotal:     testTot,
+			TrainAccounts:    train,
+			TestAccounts:     test,
+			ChosenMethod:     string(bestMethod),
+			TooSmallToChoose: tooSmall,
+			Point:            ptLabel,
+			TestTotal:        testTot,
 		}
 	}
 
@@ -349,6 +382,54 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 	}
 
 	return rep, nil
+}
+
+func methodSimplicityRank(m forecast.Method) int {
+	switch m {
+	case forecast.MethodHand:
+		return 0
+	case forecast.MethodBurstP75:
+		return 1
+	case forecast.MethodBurstP90:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func chooseHoldoutMethod(methods []forecast.Method, totals map[forecast.Method]evalStats) (forecast.Method, bool) {
+	best := methods[0]
+	for _, m := range methods[1:] {
+		a := totals[m]
+		b := totals[best]
+		better := false
+		switch {
+		case a.AmpleRanOut != b.AmpleRanOut:
+			better = a.AmpleRanOut < b.AmpleRanOut
+		case a.ShortDidNot != b.ShortDidNot:
+			better = a.ShortDidNot < b.ShortDidNot
+		default:
+			better = methodSimplicityRank(m) < methodSimplicityRank(best)
+		}
+		if better {
+			best = m
+		}
+	}
+	bestTot := totals[best]
+	tooSmall := bestTot.Ample < 30
+	if !tooSmall {
+		for _, m := range methods {
+			if m == best {
+				continue
+			}
+			other := totals[m]
+			if other.AmpleFailLo <= bestTot.AmpleFailHi && bestTot.AmpleFailLo <= other.AmpleFailHi {
+				tooSmall = true
+				break
+			}
+		}
+	}
+	return best, tooSmall
 }
 
 func loadQuotaCache(ctx context.Context, conn *sql.DB) (map[string]string, []limitHitEvent, error) {
@@ -434,16 +515,27 @@ func loadSamples(ctx context.Context, conn *sql.DB) ([]quota.HistorySample, int,
 	return out, len(keys), minAt, maxAt, rows.Err()
 }
 
-func loadLimitHitMessages(ctx context.Context, conn *sql.DB, since time.Time) ([]limitHitEvent, error) {
+func loadLimitHitMessages(ctx context.Context, conn *sql.DB, since time.Time, cacheHits []limitHitEvent) ([]limitHitEvent, error) {
 	sinceStr := ""
 	if !since.IsZero() {
 		sinceStr = since.UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 	rows, err := conn.QueryContext(ctx, `
-		SELECT m.created_at, b.kind, b.identity, m.content
+		SELECT m.created_at, b.kind,
+			COALESCE(
+				r.runtime_identity,
+				(SELECT r2.runtime_identity FROM runs r2
+				 WHERE r2.bot_id = b.id AND r2.started_at <= m.created_at
+				   AND (r2.ended_at IS NULL OR r2.ended_at >= m.created_at)
+				 ORDER BY r2.started_at DESC LIMIT 1),
+				b.identity
+			) AS eff_identity,
+			m.content
 		FROM messages m
 		JOIN conversations c ON m.conversation_id = c.id
 		JOIN bots b ON c.bot_id = b.id
+		LEFT JOIN turns t ON m.turn_id = t.id
+		LEFT JOIN runs r ON t.run_id = r.id
 		WHERE m.source IN ('hook', 'system')
 		  AND m.created_at >= ?
 		  AND (m.content LIKE '%You''ve hit your limit%'
@@ -477,14 +569,24 @@ func loadLimitHitMessages(ctx context.Context, conn *sql.DB, since time.Time) ([
 			}
 		}
 		base := quota.QuotaBase(kind, idPtr)
-		hits = append(hits, limitHitEvent{Base: base, At: at, Source: "messages"})
+		bucket := inferBucketFromCache(base, at, cacheHits)
+		hits = append(hits, limitHitEvent{Base: base, At: at, Bucket: bucket, Source: "messages"})
 	}
 	return hits, rows.Err()
 }
 
+func inferBucketFromCache(base string, at time.Time, cacheHits []limitHitEvent) string {
+	for _, ch := range cacheHits {
+		if ch.Base == base && ch.Bucket != "" && ch.At.Sub(at).Abs() <= 30*time.Minute {
+			return ch.Bucket
+		}
+	}
+	return ""
+}
+
 func bucketMatchesPool(bucket, pool string) bool {
 	if bucket == "" {
-		return true
+		return false
 	}
 	switch bucket {
 	case "five_hour", quota.AgyGeminiBucket:
@@ -498,22 +600,31 @@ func bucketMatchesPool(bucket, pool string) bool {
 	case "fable":
 		return pool == forecast.LogicalFable
 	default:
-		return true
+		return false
 	}
 }
 
-func windowHasLimitHit(hits []limitHitEvent, w forecast.Window, pool string) bool {
-	start := w.FirstAt.Add(-5 * time.Minute)
-	end := w.ResetsAt.Add(5 * time.Minute)
+func matchWindowHitOnce(hits []limitHitEvent, used map[int]bool, w forecast.Window, pool string, winLen time.Duration) (confirmed bool, uncertain bool) {
+	winStart := w.ResetsAt.Add(-winLen)
 	for _, h := range hits {
-		if !bucketMatchesPool(h.Bucket, pool) {
+		if used[h.ID] {
 			continue
 		}
-		if !h.At.Before(start) && !h.At.After(end) {
-			return true
+		if h.At.Before(winStart) || h.At.After(w.ResetsAt) {
+			continue
+		}
+		if h.Bucket == "" {
+			if w.MaxUsed < 99.0 {
+				uncertain = true
+			}
+			continue
+		}
+		if bucketMatchesPool(h.Bucket, pool) {
+			used[h.ID] = true
+			confirmed = true
 		}
 	}
-	return false
+	return confirmed, uncertain
 }
 
 func limitHitActiveAt(hits []limitHitEvent, t time.Time, pool string) bool {
@@ -535,6 +646,36 @@ func limitHitActiveAt(hits []limitHitEvent, t time.Time, pool string) bool {
 	return false
 }
 
+func latestSampleForTarget(prefix []forecast.Sample, tScore, targetReset time.Time, staleAfter time.Duration) (forecast.Sample, bool) {
+	if len(prefix) == 0 {
+		return forecast.Sample{}, false
+	}
+	var latest forecast.Sample
+	found := false
+	for i := len(prefix) - 1; i >= 0; i-- {
+		s := prefix[i]
+		if tScore.Sub(s.At) > staleAfter {
+			break
+		}
+		if s.ResetsAt.IsZero() && s.Used == 0 && s.Source != "" {
+			continue
+		}
+		latest = s
+		found = true
+		break
+	}
+	if !found {
+		return forecast.Sample{}, false
+	}
+	if latest.ResetsAt.IsZero() {
+		return forecast.Sample{}, false
+	}
+	if !quotaratio.SameWindow(latest.ResetsAt, targetReset) && latest.ResetsAt.Sub(targetReset).Abs() > forecast.ResetStepJitter {
+		return forecast.Sample{}, false
+	}
+	return latest, true
+}
+
 func samplesUpTo(all []forecast.Sample, t time.Time) []forecast.Sample {
 	idx, _ := slices.BinarySearchFunc(all, t.Add(time.Nanosecond), func(s forecast.Sample, target time.Time) int {
 		return s.At.Compare(target)
@@ -544,12 +685,17 @@ func samplesUpTo(all []forecast.Sample, t time.Time) []forecast.Sample {
 
 func addStats(dst *evalStats, src evalStats) {
 	dst.ClosedWindows += src.ClosedWindows
+	dst.CutShort += src.CutShort
 	dst.StartExhausted += src.StartExhausted
 	dst.Unfinished += src.Unfinished
+	dst.Scored += src.Scored
+	dst.OutcomeUncertain += src.OutcomeUncertain
+	dst.FirstAfterPoint += src.FirstAfterPoint
+	dst.WrongWindow += src.WrongWindow
+	dst.AlreadyExhausted += src.AlreadyExhausted
 	dst.RanOut99 += src.RanOut99
 	dst.RealLimitHits += src.RealLimitHits
 	dst.RanOutAny += src.RanOutAny
-	dst.Evals += src.Evals
 	dst.Ample += src.Ample
 	dst.Watch += src.Watch
 	dst.Short += src.Short
@@ -584,9 +730,9 @@ func formatReport(rep *backtestReport) string {
 		rep.SpanDays, rep.RawKeys, rep.MergedAccounts, rep.LimitHitCacheCnt, rep.LimitHitMsgCnt)
 	for _, s := range rep.Summaries {
 		fmt.Fprintf(&b, "=== %s | %s | %s ===\n", s.Class, s.Method, s.Point)
-		fmt.Fprintf(&b, "%-10s %-18s %4s %4s %4s %4s %4s | %4s %4s %4s %4s | %7s %15s | %7s %15s\n",
-			"Series", "Pool", "Clsd", "Exh0", "Unfn", "R99", "Hit", "Ampl", "Wtch", "Shrt", "Unkn",
-			"AmpFail", "AmpFail95%CI", "ShtFals", "ShtFals95%CI")
+		fmt.Fprintf(&b, "%-10s %-18s %4s %3s %3s %3s | %4s %3s %3s %3s %3s | %3s %3s | %4s %4s %4s %4s | %7s %15s | %7s %15s\n",
+			"Series", "Pool", "Clsd", "Cut", "Ex0", "Unf", "Scrd", "Unc", "Aft", "Wrg", "A98", "R99", "Hit",
+			"Ampl", "Wtch", "Shrt", "Unkn", "AmpFail", "AmpFail95%CI", "ShtFals", "ShtFals95%CI")
 		for _, r := range s.Rows {
 			writeRow(&b, r)
 		}
@@ -599,9 +745,13 @@ func formatReport(rep *backtestReport) string {
 	}
 	fmt.Fprintf(&b, "=== Hold-out (5h) ===\n")
 	for _, h := range rep.Holdout {
-		fmt.Fprintf(&b, "Point=%s Train=%v -> Chosen=%s | Test=%v: clsd=%d ranOut=%d ampl=%d (fail=%d [%.1f%%-%.1f%%]) wtch=%d shrt=%d (false=%d [%.1f%%-%.1f%%]) unkn=%d\n",
-			h.Point, h.TrainAccounts, h.ChosenMethod, h.TestAccounts,
-			h.TestTotal.ClosedWindows, h.TestTotal.RanOutAny,
+		note := ""
+		if h.TooSmallToChoose {
+			note = " (too small to choose)"
+		}
+		fmt.Fprintf(&b, "Point=%s Train=%v -> Chosen=%s%s | Test=%v: clsd=%d scrd=%d ranOut=%d ampl=%d (fail=%d [%.1f%%-%.1f%%]) wtch=%d shrt=%d (false=%d [%.1f%%-%.1f%%]) unkn=%d\n",
+			h.Point, h.TrainAccounts, h.ChosenMethod, note, h.TestAccounts,
+			h.TestTotal.ClosedWindows, h.TestTotal.Scored, h.TestTotal.RanOutAny,
 			h.TestTotal.Ample, h.TestTotal.AmpleRanOut, h.TestTotal.AmpleFailLo*100, h.TestTotal.AmpleFailHi*100,
 			h.TestTotal.Watch,
 			h.TestTotal.Short, h.TestTotal.ShortDidNot, h.TestTotal.ShortFalseLo*100, h.TestTotal.ShortFalseHi*100,
@@ -611,8 +761,10 @@ func formatReport(rep *backtestReport) string {
 }
 
 func writeRow(b *strings.Builder, r evalStats) {
-	fmt.Fprintf(b, "%-10s %-18s %4d %4d %4d %4d %4d | %4d %4d %4d %4d | %3d/%-3d [%5.1f%%,%5.1f%%] | %3d/%-3d [%5.1f%%,%5.1f%%]\n",
-		r.Series, r.Pool, r.ClosedWindows, r.StartExhausted, r.Unfinished, r.RanOut99, r.RealLimitHits,
+	fmt.Fprintf(b, "%-10s %-18s %4d %3d %3d %3d | %4d %3d %3d %3d %3d | %3d %3d | %4d %4d %4d %4d | %3d/%-3d [%5.1f%%,%5.1f%%] | %3d/%-3d [%5.1f%%,%5.1f%%]\n",
+		r.Series, r.Pool, r.ClosedWindows, r.CutShort, r.StartExhausted, r.Unfinished,
+		r.Scored, r.OutcomeUncertain, r.FirstAfterPoint, r.WrongWindow, r.AlreadyExhausted,
+		r.RanOut99, r.RealLimitHits,
 		r.Ample, r.Watch, r.Short, r.Unknown,
 		r.AmpleRanOut, r.Ample, r.AmpleFailLo*100, r.AmpleFailHi*100,
 		r.ShortDidNot, r.Short, r.ShortFalseLo*100, r.ShortFalseHi*100)

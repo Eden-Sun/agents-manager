@@ -123,7 +123,7 @@ func TestDropJumpAnomalyAndCrossHostEcho(t *testing.T) {
 	}
 
 	sameHostDropRecovered := append(sameHostDrop,
-		Sample{At: base.Add(40 * time.Minute), Used: 52, ResetsAt: reset, Source: "local"},
+		Sample{At: base.Add(40 * time.Minute), Used: 22, ResetsAt: reset, Source: "local"},
 	)
 	rRec := Evaluate(sameHostDropRecovered, base.Add(41*time.Minute), cfg, false)
 	assertFiniteReading(t, rRec)
@@ -145,11 +145,11 @@ func TestDropJumpAnomalyAndCrossHostEcho(t *testing.T) {
 func TestObservedWindowLengthAndResetJitter(t *testing.T) {
 	t0 := mustTime(t, "2026-12-27T00:00:00.000Z")
 	samples := []Sample{
-		{At: t0.Add(1 * time.Hour), Used: 10, ResetsAt: t0.Add(24 * time.Hour)},
+		{At: t0.Add(10 * time.Minute), Used: 10, ResetsAt: t0.Add(24 * time.Hour)},
 		{At: t0.Add(12 * time.Hour), Used: 40, ResetsAt: t0.Add(24*time.Hour + 2*time.Minute)},
-		{At: t0.Add(25 * time.Hour), Used: 15, ResetsAt: t0.Add(48 * time.Hour)},
+		{At: t0.Add(24*time.Hour + 10*time.Minute), Used: 15, ResetsAt: t0.Add(48 * time.Hour)},
 		{At: t0.Add(36 * time.Hour), Used: 30, ResetsAt: t0.Add(48*time.Hour - 90*time.Second)},
-		{At: t0.Add(49 * time.Hour), Used: 10, ResetsAt: t0.Add(72 * time.Hour)},
+		{At: t0.Add(48*time.Hour + 10*time.Minute), Used: 10, ResetsAt: t0.Add(72 * time.Hour)},
 	}
 	cfg := DefaultConfig(PoolWeekly)
 	wins := CleanWindows(samples, cfg, t0.Add(50*time.Hour))
@@ -184,10 +184,16 @@ func TestMissingResetStaleAndZeroEdgeCases(t *testing.T) {
 		t.Fatalf("expected missing reset on weekly = unknown, got %+v", rMissingWeek)
 	}
 
-	rStale := Evaluate([]Sample{{At: now.Add(-45 * time.Minute), Used: 10, ResetsAt: now.Add(3 * time.Hour)}}, now, cfg5, false)
+	rFresh35 := Evaluate([]Sample{{At: now.Add(-35 * time.Minute), Used: 10, ResetsAt: now.Add(3 * time.Hour)}}, now, cfg5, false)
+	assertFiniteReading(t, rFresh35)
+	if rFresh35.Verdict == VerdictUnknown {
+		t.Fatalf("expected 35m 5h reading to be fresh (<45m stale limit), got %+v", rFresh35)
+	}
+
+	rStale := Evaluate([]Sample{{At: now.Add(-46 * time.Minute), Used: 10, ResetsAt: now.Add(3 * time.Hour)}}, now, cfg5, false)
 	assertFiniteReading(t, rStale)
 	if rStale.Verdict != VerdictUnknown || rStale.Reason != "stale" {
-		t.Fatalf("expected stale = unknown, got %+v", rStale)
+		t.Fatalf("expected 46m 5h reading to be stale, got %+v", rStale)
 	}
 
 	rZeroRate := Evaluate([]Sample{
@@ -300,5 +306,178 @@ func TestPropertyAnyOrderOddInputFinite(t *testing.T) {
 		}
 		r := Evaluate(samples, now, cfg, rng.IntN(10) == 0)
 		assertFiniteReading(t, r)
+	}
+}
+
+func TestFiveHourFixedLengthAndIdleSlidingExcluded(t *testing.T) {
+	t0 := mustTime(t, "2026-12-27T00:00:00.000Z")
+	var samples []Sample
+	for h := 0; h < 8; h++ {
+		at := t0.Add(time.Duration(h) * time.Hour)
+		samples = append(samples, Sample{At: at, Used: 0, ResetsAt: at.Add(5 * time.Hour), Source: "local"})
+	}
+	winReset := t0.Add(13 * time.Hour)
+	now := winReset.Add(-2*time.Hour - 24*time.Minute)
+	samples = append(samples,
+		Sample{At: winReset.Add(-4*time.Hour - 50*time.Minute), Used: 5, ResetsAt: winReset, Source: "local"},
+		Sample{At: winReset.Add(-3*time.Hour - 50*time.Minute), Used: 20, ResetsAt: winReset, Source: "local"},
+		Sample{At: winReset.Add(-3 * time.Hour), Used: 34, ResetsAt: winReset, Source: "local"},
+		Sample{At: now.Add(-5 * time.Minute), Used: 42, ResetsAt: winReset, Source: "local"},
+	)
+
+	cfg := DefaultConfig(Pool5h)
+	wins := CleanWindows(samples, cfg, now)
+	if len(wins) != 1 {
+		t.Fatalf("expected 1 active window (idle sliding excluded), got %d", len(wins))
+	}
+	if len(wins[0].Samples) != 4 {
+		t.Fatalf("expected only 4 active samples in window, got %d", len(wins[0].Samples))
+	}
+	r := Evaluate(samples, now, cfg, false)
+	assertFiniteReading(t, r)
+	if r.WindowLenHours != 5.0 {
+		t.Fatalf("expected fixed 5h window length, got %v", r.WindowLenHours)
+	}
+	if r.WinAvgPerHour < 15.5 || r.WinAvgPerHour > 16.8 {
+		t.Fatalf("expected ~16.15%%/h rate for 42%% in 2.6h, got %v", r.WinAvgPerHour)
+	}
+	if r.Verdict != VerdictWatch {
+		t.Fatalf("expected watch for 58%% left with 2.4h to go at ~16%%/h, got %+v", r)
+	}
+}
+
+func TestMidWindowFirstReadingNotRecentBurn(t *testing.T) {
+	now := mustTime(t, "2027-01-01T02:30:00.000Z")
+	cfgW := DefaultConfig(PoolWeekly)
+
+	rFable := Evaluate([]Sample{
+		{At: now.Add(-5 * time.Minute), Used: 92, ResetsAt: now.Add(3*time.Hour + 30*time.Minute)},
+	}, now, cfgW, false)
+	assertFiniteReading(t, rFable)
+	if rFable.Verdict != VerdictAmple || !rFable.Provisional {
+		t.Fatalf("fixed acceptance case failed: expected ample+provisional, got %+v", rFable)
+	}
+	if rFable.Avg24hPerHour != 0 {
+		t.Fatalf("mid-window first reading must not count as 24h burn, got avg24h=%v", rFable.Avg24hPerHour)
+	}
+
+	resetFlat := now.Add(100 * time.Hour)
+	rFlat := Evaluate([]Sample{
+		{At: now.Add(-6 * time.Hour), Used: 60, ResetsAt: resetFlat},
+		{At: now.Add(-3 * time.Hour), Used: 60, ResetsAt: resetFlat},
+		{At: now.Add(-5 * time.Minute), Used: 60, ResetsAt: resetFlat},
+	}, now, cfgW, false)
+	assertFiniteReading(t, rFlat)
+	if rFlat.Avg24hPerHour != 0 {
+		t.Fatalf("flat 60%% for 6h must have avg24h=0, got %v", rFlat.Avg24hPerHour)
+	}
+	if rFlat.RatePerHour >= 2.0 {
+		t.Fatalf("flat 60%% for 6h must not be 10%%/h, got %v", rFlat.RatePerHour)
+	}
+}
+
+func TestFallAcceptsNewLevelAfterCooldownNoEndlessRenewal(t *testing.T) {
+	t0 := mustTime(t, "2026-12-28T00:00:00.000Z")
+	reset := t0.Add(168 * time.Hour)
+	samples := []Sample{
+		{At: t0, Used: 57, ResetsAt: reset, Source: "local"},
+		{At: t0.Add(30 * time.Minute), Used: 45, ResetsAt: reset, Source: "local"},
+	}
+	for h := 1; h <= 77; h++ {
+		samples = append(samples, Sample{At: t0.Add(time.Duration(h)*time.Hour + 30*time.Minute), Used: 45, ResetsAt: reset, Source: "local"})
+	}
+	cfg := DefaultConfig(PoolWeekly)
+
+	rDuring := Evaluate(samples, t0.Add(90*time.Minute), cfg, false)
+	assertFiniteReading(t, rDuring)
+	if rDuring.Verdict != VerdictUnknown || rDuring.Reason != "anomaly" {
+		t.Fatalf("expected unknown/anomaly during cooldown, got %+v", rDuring)
+	}
+
+	rAfter := Evaluate(samples, t0.Add(77*time.Hour+35*time.Minute), cfg, false)
+	assertFiniteReading(t, rAfter)
+	if rAfter.Verdict == VerdictUnknown {
+		t.Fatalf("expected recovery after cooldown without endless renewal, got %+v", rAfter)
+	}
+	if rAfter.RemainingPct != 55.0 {
+		t.Fatalf("expected accepted level 45%% (55%% left), got remaining=%v", rAfter.RemainingPct)
+	}
+}
+
+func TestRemainingUnder2AndLimitHitBeforeAnomaly(t *testing.T) {
+	t0 := mustTime(t, "2026-12-29T10:00:00.000Z")
+	reset := t0.Add(3 * time.Hour)
+	samples := []Sample{
+		{At: t0, Used: 19, ResetsAt: reset, Source: "local"},
+		{At: t0.Add(5 * time.Minute), Used: 100, ResetsAt: reset, Source: "local"},
+	}
+	cfg := DefaultConfig(Pool5h)
+	r := Evaluate(samples, t0.Add(6*time.Minute), cfg, false)
+	assertFiniteReading(t, r)
+	if r.Verdict != VerdictShort || r.Reason != "remaining_under_2" {
+		t.Fatalf("19->100 in one step must be short (remaining_under_2), not anomaly unknown: %+v", r)
+	}
+
+	samplesJump := []Sample{
+		{At: t0, Used: 10, ResetsAt: reset, Source: "local"},
+		{At: t0.Add(5 * time.Minute), Used: 45, ResetsAt: reset, Source: "local"},
+	}
+	rHit := Evaluate(samplesJump, t0.Add(6*time.Minute), cfg, true)
+	assertFiniteReading(t, rHit)
+	if rHit.Verdict != VerdictShort || !rHit.LimitHit {
+		t.Fatalf("limit_hit must override anomaly cooldown: %+v", rHit)
+	}
+}
+
+func TestJustAfterResetUsesMaxPreResetOrMinElapsedRate(t *testing.T) {
+	t0 := mustTime(t, "2026-12-28T00:00:00.000Z")
+	r1 := t0.Add(5 * time.Hour)
+	r2 := t0.Add(10 * time.Hour)
+	samples := []Sample{
+		{At: t0.Add(30 * time.Minute), Used: 5, ResetsAt: r1},
+		{At: t0.Add(4*time.Hour + 30*time.Minute), Used: 25, ResetsAt: r1},
+		{At: r1.Add(28 * time.Minute), Used: 45, ResetsAt: r2},
+	}
+	now := r1.Add(29 * time.Minute)
+	r := Evaluate(samples, now, DefaultConfig(Pool5h), false)
+	assertFiniteReading(t, r)
+	if r.Verdict == VerdictAmple {
+		t.Fatalf("45%% used in 29m must not be ample, got %+v", r)
+	}
+	if r.WinAvgPerHour < 89.0 {
+		t.Fatalf("expected winAvg >= 45/0.5 = 90%%/h, got %v", r.WinAvgPerHour)
+	}
+}
+
+func TestZeroNoResetHostNeverOverridesLiveHost(t *testing.T) {
+	now := mustTime(t, "2026-12-30T12:00:00.000Z")
+	reset := now.Add(2 * time.Hour)
+	samples := []Sample{
+		{At: now.Add(-3 * time.Minute), Used: 40, ResetsAt: reset, Source: "local"},
+		{At: now.Add(-1 * time.Minute), Used: 0, ResetsAt: time.Time{}, Source: "remote"},
+	}
+	r := Evaluate(samples, now, DefaultConfig(Pool5h), false)
+	assertFiniteReading(t, r)
+	if r.Unstarted || r.RemainingPct != 60.0 {
+		t.Fatalf("0%% no-reset from other host must not override live reading: %+v", r)
+	}
+}
+
+func TestHistoryHoursMeasuresCoveredSpanNotFirstToLast(t *testing.T) {
+	t0 := mustTime(t, "2026-12-27T00:00:00.000Z")
+	reset := t0.Add(76 * time.Hour)
+	var samples []Sample
+	for m := 0; m <= 120; m += 15 {
+		samples = append(samples, Sample{At: t0.Add(time.Duration(m) * time.Minute), Used: 10, ResetsAt: t0.Add(5 * time.Hour)})
+	}
+	t1 := t0.Add(72 * time.Hour)
+	for m := 0; m <= 120; m += 15 {
+		samples = append(samples, Sample{At: t1.Add(time.Duration(m) * time.Minute), Used: 20, ResetsAt: reset})
+	}
+	now := t1.Add(2 * time.Hour)
+	r := Evaluate(samples, now, DefaultConfig(Pool5h), false)
+	assertFiniteReading(t, r)
+	if r.HistoryHours < 3.9 || r.HistoryHours > 4.2 {
+		t.Fatalf("expected ~4h covered history (not 74h first-to-last), got %v", r.HistoryHours)
 	}
 }
