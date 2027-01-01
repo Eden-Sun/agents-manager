@@ -1588,6 +1588,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const runningIdentity = runtimeIdentity(run)
   const headUnread = useStore((s) => (s.selectedBotId ? (s.botUnread[s.selectedBotId] ?? 0) : 0))
   const phone = useMediaQuery(PHONE_QUERY)
+  const phoneChat = usePhoneChat()
   const portrait = usePhonePortrait()
   const { lamp, background: bgJobs, label: stateLabel, kids: kidsRunning } = useBotLamp(botId)
   const hostName = useStore((s) => projectHostName(s, s.bots.find((b) => b.id === s.selectedBotId)?.project_id ?? null))
@@ -2078,7 +2079,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             />
           ) : null}
           <MessageList botId={botId} askHost={askHost} />
-          <div className="notices-slot" ref={setNoticeSlot} />
+          <div className="notices-slot" ref={phoneChat ? null : setNoticeSlot} />
           {!active && !waitingForStart && !isApiKind(bot.kind) ? (
             <div className="bot-stopped-bar" role="status">
               <span>{composerReason || t('Bot 未在執行中，無法送出訊息')}</span>

@@ -2225,6 +2225,10 @@ button.pane-toggle:hover:not(:disabled) {
   }
 }
 
+.notices-host {
+  display: contents;
+}
+
 .notices-slot {
   display: flex;
   flex: 0 1 auto;
@@ -2235,7 +2239,7 @@ button.pane-toggle:hover:not(:disabled) {
 }
 
 @media (width >= 641px) {
-  .notices-slot > .notices {
+  .notices-slot .notices {
     position: static;
     flex-flow: row wrap;
     align-content: flex-start;
@@ -2246,16 +2250,16 @@ button.pane-toggle:hover:not(:disabled) {
     pointer-events: auto;
   }
 
-  .notices-slot > .notices:not(:empty) {
+  .notices-slot .notices:not(:empty) {
     padding: 4px 16px 6px;
   }
 
-  .notices-slot > .notices > .notice {
+  .notices-slot .notices > .notice {
     max-width: min(420px, 100%);
     box-shadow: none;
   }
 
-  body:has(.modal-backdrop, .confirm-backdrop, .bot-settings) .notices-slot > .notices {
+  body:has(.modal-backdrop, .confirm-backdrop, .bot-settings) .notices-slot .notices {
     position: fixed;
     flex-flow: column;
     flex-wrap: nowrap;
@@ -3910,11 +3914,11 @@ button.model-tag:hover:not(:disabled) {
 .bot-state-reason { display: block; margin-top: 1px; font-size: 11px; line-height: 14px; font-weight: 400; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
 @media (width <= 1366px) {
-  .app:has(> .preview-col.rail) > .notices {
+  .app:has(> .preview-col.rail) > .notices-host .notices {
     right: calc(max(12px, env(safe-area-inset-right)) + 40px);
   }
 
-  .app:has(> .preview-col.rail):has(> .shelf:not(.open)) > .notices {
+  .app:has(> .preview-col.rail):has(> .shelf:not(.open)) > .notices-host .notices {
     right: calc(max(12px, env(safe-area-inset-right)) + 80px);
   }
 }
