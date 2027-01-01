@@ -1066,3 +1066,29 @@ func TestAnIdleCompactionDoesNotHideAnUnreportedTurn(t *testing.T) {
 		t.Fatal(f.all(), c)
 	}
 }
+
+func TestChildDoneKeepWarmPingsNeverNotifyTheParent(t *testing.T) {
+	t.Parallel()
+	f := newCD(t, "hook", "completed")
+	f.notify(f.cturn)
+	if f.all() != 1 {
+		t.Fatal(f.all())
+	}
+	f.exec("UPDATE turns SET status='in_flight' WHERE conversation_id=? AND client_request_id=?", f.parentConv, f.base())
+	f.exec("UPDATE turns SET status='completed',delivery='ok',delivery_verified=1,completed_at=? WHERE conversation_id=? AND client_request_id=?", db.Now(), f.parentConv, f.base())
+	f.sweep()
+	for i, crid := range []string{"keep-warm:a", "keep-warm:a:1", "keep-warm:a:2"} {
+		ping := f.addTurn("pong")
+		f.exec("UPDATE turns SET queue_class='daemon',client_request_id=? WHERE id=?", crid, ping)
+		f.notify(ping)
+		f.sweep()
+		if f.all() != 1 {
+			t.Fatalf("after ping %d: %d notices", i+1, f.all())
+		}
+	}
+	f.addTurn("second real result")
+	f.sweep()
+	if f.all() != 2 || strings.Contains(f.lastNotice(), "pong") {
+		t.Fatal(f.all(), f.lastNotice())
+	}
+}
