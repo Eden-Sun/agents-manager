@@ -145,18 +145,30 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body struct {
-			Command string `json:"command"`
-			Label   string `json:"label"`
+			Command string          `json:"command"`
+			Label   string          `json:"label"`
+			Page    json.RawMessage `json:"page"`
+			Index   json.RawMessage `json:"index"`
+			Mark    json.RawMessage `json:"mark"`
 		}
 		if !decode(w, r, &body) {
-			return
+			err = ErrInvalid
+			break
 		}
 		meetingID, deck, ok := slidesQuery(r)
 		if !ok {
 			err = ErrInvalid
 			break
 		}
-		result, slideErr := s.Slides(r.Context(), body.Command, body.Label, meetingID, deck)
+		var result any
+		var slideErr error
+		if body.Command != "mark" {
+			result, slideErr = s.Slides(r.Context(), body.Command, body.Label, meetingID, deck)
+		} else if mark, valid := parseSlideMark(body.Page, body.Index, body.Mark); valid {
+			result, slideErr = s.MarkSlide(r.Context(), meetingID, deck, mark)
+		} else {
+			slideErr = ErrInvalid
+		}
 		if slideErr != nil {
 			if slidesRefused(w, slideErr) {
 				return

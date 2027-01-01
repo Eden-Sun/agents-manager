@@ -97,6 +97,15 @@ type fake struct {
 	slideStopFails   bool
 	slideWriteFails  int
 	slideFailPage    int
+	slideMarkReply   any
+	slideMarkErr     error
+	slideClearErr    error
+	slideOnMark      func()
+	slideOnClear     func()
+	slideMarkSent    []string
+	slideShown       []*SlideMark
+	slideDecks       []int
+	slideMarkQueue   []any
 	alone            time.Time
 	reading, setting atomic.Pointer[func()]
 	closings         atomic.Uint64
@@ -174,6 +183,29 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 		}
 		return m, nil
 	}
+	if cmd == "mark" {
+		f.slideMarkSent = append(f.slideMarkSent, label)
+		if f.slideOnMark != nil {
+			f.slideOnMark()
+		}
+		if len(f.slideMarkQueue) > 0 {
+			next := f.slideMarkQueue[0]
+			f.slideMarkQueue = f.slideMarkQueue[1:]
+			if err, failed := next.(error); failed {
+				return nil, err
+			}
+			return next, nil
+		}
+		if f.slideMarkReply != nil || f.slideMarkErr != nil {
+			return f.slideMarkReply, f.slideMarkErr
+		}
+	}
+	if cmd == "clear_mark" && f.slideOnClear != nil {
+		f.slideOnClear()
+	}
+	if cmd == "clear_mark" && f.slideClearErr != nil {
+		return nil, f.slideClearErr
+	}
 	if cmd == "stop" && f.slideStopFails {
 		return false, nil
 	}
@@ -195,7 +227,7 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 	}
 	return true, nil
 }
-func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []byte) (bool, error) {
+func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []byte, show ...SlideShow) (bool, error) {
 	f.slideMeetingID = meetingID
 	if f.joinerMeeting != "" && f.joinerMeeting != meetingID {
 		return false, &joiner.Error{Code: joiner.CodeMeetingChanged, Message: "meeting changed"}
@@ -204,6 +236,12 @@ func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []b
 	if f.slideShowFail || page == f.slideFailPage {
 		return false, nil
 	}
+	var shown SlideShow
+	if len(show) > 0 {
+		shown = show[0]
+	}
+	f.slideShown = append(f.slideShown, shown.Mark)
+	f.slideDecks = append(f.slideDecks, shown.Deck)
 	f.slideSharing = true
 	return true, nil
 }

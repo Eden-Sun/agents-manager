@@ -265,7 +265,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       let slideCanvas = null, sg = null;
       let slideNo = 1, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
       let slideWriter = null, slideTs = 0, blanking = false, pageSeq = 0, held = false, turnBase = -1, turnSent = false, running = null;
-      let slideBitmap = null, slideLoadError = false;
+      let slideBitmap = null, slideLoadError = false, slideMark = null, slideDeck = 0;
       const slideTracks = new N.Set();
       const pumpBusy = new N.WeakSet();
       let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false;
@@ -274,7 +274,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
       let pendingEnd = null, pendingStopByPage = false, pendingStopAt = 0;
       const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
-      const markEnded = reason => { lastEnd = reason; endedSinceGrant = true };
+      const markEnded = reason => { lastEnd = reason; endedSinceGrant = true; slideMark = null };
       const errName = err => String(err && err.name ? err.name : 'Error').slice(0, 40);
       const senderOf = () => {
         let best = null, bestScore = -1;
@@ -542,6 +542,18 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           const dw = Math.max(1, Math.round(slideBitmap.width * scale)), dh = Math.max(1, Math.round(slideBitmap.height * scale));
           sg.drawImage(slideBitmap, Math.round((1280 - dw) / 2), Math.round((720 - dh) / 2), dw, dh);
         }
+        if (slideMark && slideMark.page !== slideNo) slideMark = null;
+        if (slideMark) drawMark(slideMark);
+      };
+      const drawMark = m => {
+        const left = Math.round(m.x * 1280), top = Math.round(m.y * 720);
+        const width = Math.round((m.x + m.w) * 1280) - left, height = Math.round((m.y + m.h) * 720) - top;
+        const stroke = Math.max(1, Math.min(6, Math.floor(Math.min(width, height) / 3)));
+        sg.fillStyle = '#E5202B';
+        sg.fillRect(left, top, width, stroke);
+        sg.fillRect(left, top + height - stroke, width, stroke);
+        sg.fillRect(left, top, stroke, height);
+        sg.fillRect(left + width - stroke, top, stroke, height);
       };
       const writeFrame = writer => {
         pumpBusy.add(writer);
@@ -604,7 +616,13 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         lastSentBytes = 0;
         lastRiseAt = 0;
         lastSendAt = 0;
+        slideMark = null;
         if (sg) sg.clearRect(0, 0, 1280, 720);
+      };
+      const repaint = () => {
+        if (blanking || !slideCanvas) return;
+        drawSlide();
+        void pumpFrame();
       };
       const registerOurClones = (before, c) => {
         const after = c.getTracks();
@@ -640,6 +658,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         endedSinceGrant = false;
         seenAttached = false;
         lastEnd = null;
+        slideMark = null;
         shareNo++;
         slideEvent('asked', { result: 'granted', share: shareNo });
         watchGrant();
@@ -728,6 +747,17 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (cmd === 'written') return writePage(Number(label) || 0);
         if (cmd === 'invalidate') { pageSeq++; held = true; return true }
         if (cmd === 'share') return sharePress(label);
+        if (cmd === 'mark') {
+          let next = null;
+          try { next = N.ParseJSON(label || ''); } catch { return false }
+          if (!next) return false;
+          if (!slideTimer || endedSinceGrant) return 'not_sharing';
+          if (held || !slideBitmap || next.deck !== slideDeck || next.page !== slideNo) return 'page_changed';
+          slideMark = next;
+          repaint();
+          return true;
+        }
+        if (cmd === 'clear_mark') { slideMark = null; repaint(); return true }
         if (cmd === 'buttons') return [];
         if (cmd === 'page') {
           let parsed = null;
@@ -739,13 +769,15 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             if (seq !== pageSeq) return false;
             slideBitmap = bmp;
             slideNo = parsed.n || slideNo;
+            slideDeck = parsed.deck || 0;
+            slideMark = parsed.mark || null;
             slideLoadError = false;
             held = false;
             drawSlide();
             return true;
           }).catch(() => { slideLoadError = true; return false });
         }
-        if (cmd === 'state') return (async () => { const st = await collectStats(); noteStats(st, N.now()); if (turnBase >= 0 && st && st.frames > turnBase) turnSent = true; const phase = computePhase(); return { sharing: phase === 'sharing' || phase === 'unknown', phase, slide: slideNo, error: slideLoadError, ended: lastEnd, turn_sent: turnSent } })();
+        if (cmd === 'state') return (async () => { const st = await collectStats(); noteStats(st, N.now()); if (turnBase >= 0 && st && st.frames > turnBase) turnSent = true; const phase = computePhase(); if (phase === 'idle' || phase === 'lost') slideMark = null; return { sharing: phase === 'sharing' || phase === 'unknown', phase, slide: slideNo, error: slideLoadError, ended: lastEnd, turn_sent: turnSent } })();
         return false;
       };
     })();

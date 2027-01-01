@@ -120,6 +120,7 @@ func TestSlidesFivePageDeckReachesTheSecondPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := svc.Current().ID
+	newestDeck := 0
 	upload := func() int {
 		deck, err := svc.BeginSlidesPages(id)
 		if err != nil {
@@ -133,6 +134,7 @@ func TestSlidesFivePageDeckReachesTheSecondPeer(t *testing.T) {
 		if _, err := svc.FinishSlidesPages(context.Background(), id, deck); err != nil {
 			t.Fatal(err)
 		}
+		newestDeck = deck
 		return deck
 	}
 	oldDeck := upload()
@@ -251,6 +253,15 @@ func TestSlidesFivePageDeckReachesTheSecondPeer(t *testing.T) {
 	}
 	lastAsked := time.Now()
 	page = 3
+	framedPixel := func() []float64 { return sampleAt(t, r, 640, 579) }
+	if out, err := svc.MarkSlide(context.Background(), id, newestDeck, meeting.SlideMark{Page: 3, X: 0.25, Y: 0.8, W: 0.5, H: 0.1}); err != nil || out != true {
+		t.Fatalf("mark after the burst: %v %v", out, err)
+	}
+	waitFor(t, 20*time.Second, "the mark placed after the burst", func() bool { return near(framedPixel(), 229, 32, 43) && receivedPage(t, r) == 3 })
+	if out, err := slides("clear_mark"); err != nil || out != true {
+		t.Fatalf("clear: %v %v", out, err)
+	}
+	waitFor(t, 20*time.Second, "the mark gone", func() bool { return !near(framedPixel(), 229, 32, 43) })
 	awaitPage(t, r, 3)
 	t.Logf("10 sequential turns: calls %v, last received %v after the last answer", lastAsked.Sub(started), time.Since(lastAsked))
 	holdPage(t, r, 3)
@@ -286,7 +297,8 @@ func TestSlidesFivePageDeckReachesTheSecondPeer(t *testing.T) {
 	if state()["screen_unknown"] != true {
 		t.Fatalf("state: %v", state())
 	}
-	evalSession("let fail = true; WritableStreamDefaultWriter.prototype.write = function (f) { if (fail) { fail = false; return Promise.reject(new Error('x')) } return window.__write.call(this, f) }")
+	target := deckColors[2]
+	evalSession(fmt.Sprintf("const probe = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }); WritableStreamDefaultWriter.prototype.write = function (f) { probe.drawImage(f, 20, 20, 1, 1, 0, 0, 1, 1); const d = probe.getImageData(0, 0, 1, 1).data; return Math.abs(d[0] - %d) < 40 && Math.abs(d[1] - %d) < 40 && Math.abs(d[2] - %d) < 40 ? Promise.reject(new Error('x')) : window.__write.call(this, f) }", target.R, target.G, target.B))
 	refused("previous", "write_failed")
 	evalSession("WritableStreamDefaultWriter.prototype.write = window.__write")
 	page = 4

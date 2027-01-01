@@ -497,6 +497,9 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	}
 	logGate(r, before, "leave", false)
 	r.cancel()
+	if r.slides != nil {
+		r.slides.dropMark()
+	}
 	s.publish(r)
 }
 
