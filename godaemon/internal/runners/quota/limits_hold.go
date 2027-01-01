@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo/turbostate"
@@ -83,7 +84,11 @@ type Account struct {
 	Hit   *qm.LimitHit
 }
 
-func AccountForBot(ctx context.Context, d HoldDeps, bot db.Bot) (Account, error) {
+func AccountForPick(ctx context.Context, d HoldDeps, bot db.Bot) (Account, error) {
+	return accountForBot(ctx, d, bot, d.Owed.OwedLimitHitThrottled, museAPIBot(bot) || kinds.IsAPI(bot.Kind))
+}
+
+func accountForBot(ctx context.Context, d HoldDeps, bot db.Bot, owed func(context.Context, db.Bot, *string) *qm.LimitHit, exempt bool) (Account, error) {
 	var identity *string
 	var host string
 	if err := d.DB.Read(func(q db.CoreConn) (err error) {
@@ -96,10 +101,10 @@ func AccountForBot(ctx context.Context, d HoldDeps, bot db.Bot) (Account, error)
 		return Account{}, err
 	}
 	out := Account{Key: KeyForBot(d.Ids, host, bot, identity), Model: RunningModel(ctx, d.DB, bot)}
-	if museAPIBot(bot) {
+	if exempt {
 		return out, nil
 	}
-	if out.Hit = d.Owed.OwedLimitHit(ctx, bot, identity); out.Hit == nil {
+	if out.Hit = owed(ctx, bot, identity); out.Hit == nil {
 		out.Hit = d.pick(out.Key, nil, out.Model)
 	}
 	return out, nil
@@ -109,7 +114,7 @@ func TryLimitHitForBot(ctx context.Context, d HoldDeps, bot db.Bot) (*qm.LimitHi
 	if museAPIBot(bot) {
 		return nil, nil
 	}
-	account, err := AccountForBot(ctx, d, bot)
+	account, err := accountForBot(ctx, d, bot, d.Owed.OwedLimitHit, false)
 	return account.Hit, err
 }
 

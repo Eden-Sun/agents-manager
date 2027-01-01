@@ -19,8 +19,8 @@ func (c *core) wirePickerBlock(deps *expertcluster.Deps) {
 			deps.NoteTurn(context.Background(), string(event.TurnID))
 		}
 	})
-	c.lcSend.send.Guards.SetLoginRefused(deps.NoteRefused)
-	c.lcRun.start.SetLoginRefused(deps.NoteRefused)
+	c.lcSend.send.Guards.SetLoginRefused(deps.NoteLoginScreen)
+	c.lcRun.start.SetLoginRefused(deps.NoteRefusedStart)
 }
 
 func (c *core) executorRules(ctx context.Context) []config.ExecutorRuleCfg {

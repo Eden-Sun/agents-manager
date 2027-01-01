@@ -41,6 +41,10 @@ func NewSafetyStore(dataDir string) *SafetyStore {
 
 func safetyKey(key, pool string) string { return key + "|" + pool }
 
+const loginPool = "login"
+
+func botSafetyKey(botID string) string { return "bot:" + botID }
+
 type safetyEntries map[string]safetyEntry
 
 func (s *SafetyStore) load() safetyEntries {
@@ -100,6 +104,13 @@ func (entries safetyEntries) until(key, pool string) time.Time {
 
 func (s *SafetyStore) Until(key, pool string) time.Time { return s.snapshot().until(key, pool) }
 
+func (s *SafetyStore) Refused(key, pool string, at time.Time) {
+	if at.Before(s.Until(key, pool)) {
+		return
+	}
+	s.Note(key, pool, "refused:"+db.NewULID(), at, true)
+}
+
 func (s *SafetyStore) Note(key, pool, turn string, at time.Time, failed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,7 +120,7 @@ func (s *SafetyStore) Note(key, pool, turn string, at time.Time, failed bool) {
 	if seen && (e.Turn == turn || at.Before(e.At)) {
 		return
 	}
-	if !seen && !failed {
+	if !failed && e.Failures == 0 {
 		return
 	}
 	next := safetyEntry{At: at.UTC(), Turn: turn}
@@ -178,9 +189,18 @@ func (d *Deps) NoteTurn(ctx context.Context, turn string) {
 	}
 	key := qm.QuotaKey(host, qm.QuotaBaseForHost(d.Identities, host, bot.Kind, rq.IdentityForRun(*bot, run)))
 	d.Safety.Note(key, pickrules.PoolFor(bot.Kind, deref(rq.ModelOfRun(*bot, run))), turn, at, failed)
+	if succeeded {
+		d.Safety.Note(botSafetyKey(bot.ID), loginPool, turn, at, false)
+	}
 }
 
-func (d *Deps) NoteRefused(ctx context.Context, bot db.Bot, run *db.Run) {
+func (d *Deps) NoteLoginScreen(ctx context.Context, bot db.Bot, run *db.Run) {
+	if d.Safety != nil {
+		d.Safety.Refused(botSafetyKey(bot.ID), loginPool, d.now())
+	}
+}
+
+func (d *Deps) NoteRefusedStart(ctx context.Context, bot db.Bot, run *db.Run) {
 	if d.Safety == nil || d.ready() != nil {
 		return
 	}
@@ -192,10 +212,6 @@ func (d *Deps) NoteRefused(ctx context.Context, bot db.Bot, run *db.Run) {
 		slog.Warn("cannot read the host of a refused bot for the safety stop", "bot", bot.ID, "error", err)
 		return
 	}
-	model := rq.ModelOfRun(bot, run)
-	if run == nil {
-		model = rq.RunningModel(ctx, d.Store, bot)
-	}
 	key := qm.QuotaKey(host, qm.QuotaBaseForHost(d.Identities, host, bot.Kind, rq.IdentityForRun(bot, run)))
-	d.Safety.Note(key, pickrules.PoolFor(bot.Kind, deref(model)), "refused:"+db.NewULID(), d.now(), true)
+	d.Safety.Refused(key, pickrules.PoolFor(bot.Kind, deref(rq.RunningModel(ctx, d.Store, bot))), d.now())
 }

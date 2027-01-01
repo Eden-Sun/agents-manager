@@ -315,7 +315,7 @@ func TestARefusedLoginStopsAFirstPoolThatStillHasQuota(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.deps.NoteRefused(e.ctx, *bot, nil)
+	e.deps.NoteRefusedStart(e.ctx, *bot, nil)
 	e.expect(id, pickrules.DropSafetyStop)
 }
 
@@ -424,5 +424,101 @@ func TestASelectionReadsTheSafetyFileOnce(t *testing.T) {
 	}
 	if got := e.deps.Safety.reads - before; got != 1 {
 		t.Fatalf("reads %d", got)
+	}
+}
+
+type countingOwed struct {
+	noOwed
+	unthrottled int
+}
+
+func (c *countingOwed) OwedLimitHit(context.Context, db.Bot, *string) *qm.LimitHit {
+	c.unthrottled++
+	return nil
+}
+
+func TestAPickNeverRetriesAnOwedHitUnthrottled(t *testing.T) {
+	e := newBlockEnv(t)
+	owed := &countingOwed{}
+	hold := e.deps.Hold
+	e.deps.Hold = func() (rq.HoldDeps, error) {
+		h, err := hold()
+		h.Owed = owed
+		return h, err
+	}
+	e.executor("claude-haiku-5-5")
+	if _, err := e.deps.ProjectExecutors(e.ctx, e.pid); err != nil || owed.unthrottled != 0 {
+		t.Fatalf("unthrottled %d %v", owed.unthrottled, err)
+	}
+}
+
+func TestAnAPIKindBotIsExemptFromHitsAsInTheQueue(t *testing.T) {
+	e := newBlockEnv(t)
+	id := e.executor("claude-haiku-5-5")
+	e.exec("UPDATE bots SET kind='claude-api' WHERE id=?", id)
+	e.owed = &qm.LimitHit{Message: "owed"}
+	bot, err := e.deps.bot(e.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := e.deps.account(e.ctx, judgeInput{host: "local", bot: *bot})
+	if err != nil || account.Hit != nil {
+		t.Fatalf("%+v %v", account.Hit, err)
+	}
+}
+
+func TestASuccessWithoutAFailureWritesNothing(t *testing.T) {
+	s := NewSafetyStore(t.TempDir())
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.Note("k", "main", "a", at, true)
+	s.Note("k", "main", "b", at.Add(time.Hour), false)
+	before, err := os.ReadFile(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Note("k", "main", "c", at.Add(2*time.Hour), false)
+	after, err := os.ReadFile(s.path)
+	if err != nil || string(before) != string(after) {
+		t.Fatalf("%s %s %v", before, after, err)
+	}
+}
+
+func TestAnOldFullReadingWithoutAResetDoesNotBlockAFirstPool(t *testing.T) {
+	e := newBlockEnv(t)
+	e.first = true
+	id := e.executor("claude-haiku-5-5")
+	observed := qm.FormatTime(time.Now().Add(-30 * 24 * time.Hour))
+	e.quotas.set("claude", qm.Quota{SevenDay: &qm.Window{UsedPct: 100, ObservedAt: &observed}, UpdatedAt: observed})
+	e.expect(id, "")
+}
+
+func TestALoginScreenStopsOnlyThatBotAndASuccessClearsIt(t *testing.T) {
+	e := newBlockEnv(t)
+	e.first = true
+	sick, healthy := e.executor("claude-haiku-5-5"), e.executor("claude-haiku-5-5")
+	e.clock.now = time.Now().UTC()
+	bot, err := e.deps.bot(e.ctx, sick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deps.NoteLoginScreen(e.ctx, *bot, nil)
+	e.expect(sick, pickrules.DropSafetyStop)
+	e.expect(healthy, "")
+	e.clock.now = e.clock.now.Add(time.Minute)
+	e.finish(sick, turnCase{status: "completed", delivery: "ok", class: "user", reply: true})
+	e.expect(sick, "")
+}
+
+func TestAPromptRetriedForAnHourRaisesTheStopByOneStepOnly(t *testing.T) {
+	s := NewSafetyStore(t.TempDir())
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	at, wait := start, 15*time.Second
+	for at.Before(start.Add(time.Hour)) {
+		s.Refused("k", "main", at)
+		at = at.Add(wait)
+		wait = min(wait*2, 5*time.Minute)
+	}
+	if got := s.load()["k|main"].Failures; got != 2 {
+		t.Fatalf("failures %d", got)
 	}
 }

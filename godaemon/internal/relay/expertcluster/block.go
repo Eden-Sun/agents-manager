@@ -41,7 +41,7 @@ func (d *Deps) account(ctx context.Context, in judgeInput) (rq.Account, error) {
 	if err != nil {
 		return rq.Account{}, err
 	}
-	return rq.AccountForBot(ctx, hold, in.bot)
+	return rq.AccountForPick(ctx, hold, in.bot)
 }
 
 func (d *Deps) judge(ctx context.Context, in judgeInput, rules []config.ExecutorRuleCfg, safety safetyEntries) verdict {
@@ -59,5 +59,8 @@ func (d *Deps) judge(ctx context.Context, in judgeInput, rules []config.Executor
 		block.Quota = &quota
 	}
 	block.SafetyUntil = safety.until(account.Key, pickrules.PoolFor(in.bot.Kind, model))
+	if login := safety.until(botSafetyKey(in.bot.ID), loginPool); login.After(block.SafetyUntil) {
+		block.SafetyUntil = login
+	}
 	return verdict{key: account.Key, model: account.Model, drop: pickrules.Block(block)}
 }

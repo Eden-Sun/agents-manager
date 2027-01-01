@@ -257,3 +257,20 @@ func TestPreviewOfAProjectRanksEveryBotWithItsStateAndRank(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPreviewKeepsTheLiveVerdictOfAJudgedCandidate(t *testing.T) {
+	r := newRig(t)
+	deps := *r.d
+	deps.Quotas = quotas{"claude": {UpdatedAt: r.d.Now().Format(time.RFC3339), SevenDay: &qm.Window{UsedPct: 100}}}
+	deps.ProjectExecutors = func(context.Context, string) ([]pickrules.Candidate, error) {
+		return []pickrules.Candidate{{ID: "a", Kind: "claude", Key: "claude", State: pickrules.StateIdle, Judged: true}}, nil
+	}
+	Reset()
+	if err := Configure(deps); err != nil {
+		t.Fatal(err)
+	}
+	_, out := r.call(preview, http.MethodGet, "/api/executor-rules/preview?project_id=p1", "", "")
+	if row := out["small"].([]any)[0].(map[string]any); row["drop"] != nil {
+		t.Fatal(row)
+	}
+}
