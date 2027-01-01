@@ -14,6 +14,7 @@ type botRow struct {
 	name       string
 	projectID  string
 	managedBy  string
+	kind       string
 	parent     sql.NullString
 	deleted    sql.NullString
 	role       sql.NullString
@@ -75,9 +76,9 @@ func (rv Resolver) roleOf(id string) (string, error) {
 func (rv Resolver) readBot(id string) (botRow, bool, error) {
 	var b botRow
 	err := rv.DB.QueryRow(
-		`SELECT id, name, project_id, managed_by, parent_bot_id, deleted_at, role, manager_use, hook_token FROM bots WHERE id = ?`,
+		`SELECT id, name, project_id, managed_by, kind, parent_bot_id, deleted_at, role, manager_use, hook_token FROM bots WHERE id = ?`,
 		id,
-	).Scan(db.StrictDests(&b.id, &b.name, &b.projectID, &b.managedBy, &b.parent, &b.deleted, &b.role, &b.managerUse, &b.hookToken)...)
+	).Scan(db.StrictDests(&b.id, &b.name, &b.projectID, &b.managedBy, &b.kind, &b.parent, &b.deleted, &b.role, &b.managerUse, &b.hookToken)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return botRow{}, false, nil
 	}

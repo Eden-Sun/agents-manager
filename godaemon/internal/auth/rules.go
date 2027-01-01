@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 const (
@@ -60,10 +61,11 @@ func (rv Resolver) botTargetVerdict(ctx context.Context, caller, method string, 
 			return allowOr(ok, err)
 		}
 	}
-	if managerLifecycleOp(method, segs, tb) {
-		if ok, err := rv.expertOverRow(caller, tb); err != nil || ok {
-			return allowOr(ok, err)
+	if ok, err := rv.managerLifecycle(caller, method, segs, tb); err != nil || ok {
+		if ok && sub == "interrupt" {
+			slog.Info("manager interrupt allowed", "caller", caller, "target_bot", tb.id)
 		}
+		return allowOr(ok, err)
 	}
 	if rv.relayMayRestart(caller, method, segs, tb) {
 		return verdictAllow, nil
@@ -146,10 +148,21 @@ func (rv Resolver) managerMayStart(caller, method string, segs []string) (bool, 
 	if rv.relayMayRestart(caller, method, segs, tb) {
 		return true, nil
 	}
+	return rv.managerLifecycle(caller, method, segs, tb)
+}
+
+func (rv Resolver) managerLifecycle(caller, method string, segs []string, tb botRow) (bool, error) {
 	if !managerLifecycleOp(method, segs, tb) {
 		return false, nil
 	}
-	return rv.expertOverRow(caller, tb)
+	if ok, err := rv.expertOverRow(caller, tb); err != nil || !ok || subSegment(segs) != "interrupt" {
+		return ok, err
+	}
+	if role, err := rv.roleOf(tb.id); err != nil || role != "" {
+		return false, err
+	}
+	shared, err := rv.isShareBot(tb.id)
+	return err == nil && !shared, err
 }
 
 func (rv Resolver) managerBaseSnapshot(caller string, segs []string) (bool, error) {
@@ -172,6 +185,8 @@ func managerLifecycleOp(method string, segs []string, tb botRow) bool {
 		return tb.managerUse != 0
 	case method == http.MethodPost && len(segs) == 4 && sub == "stop":
 		return roleIs(tb, "executor") || roleIs(tb, "specialist")
+	case method == http.MethodPost && len(segs) == 4 && sub == "interrupt":
+		return !tb.parent.Valid && tb.managedBy != "child" && roleIs(tb, "executor") && !kinds.IsAPI(tb.kind)
 	case method == http.MethodDelete && len(segs) == 3:
 		return !tb.parent.Valid && (roleIs(tb, "executor") || roleIs(tb, "specialist"))
 	case method == http.MethodPatch && len(segs) == 3:
