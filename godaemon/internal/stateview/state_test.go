@@ -323,3 +323,102 @@ func TestLocalAdoptedChildIsNotPending(t *testing.T) {
 		t.Fatalf("local adopted child: daemon_url_pending = %v, want false", got)
 	}
 }
+
+func flagsOf(t *testing.T, e *env, bot string) (rolePending, policyPending, urlPending any) {
+	t.Helper()
+	b := botByID(t, e.state(), bot)
+	payload, ok := Builder{Store: e.store, Sources: e.src}.BotChangedPayload(e.ctx, bot)
+	if !ok {
+		t.Fatalf("BotChangedPayload(%s) returned false", bot)
+	}
+	patch := payload["patch"].(map[string]any)
+	for _, k := range []string{"role_pending", "policy_pending", "daemon_url_pending"} {
+		if b[k] != patch[k] {
+			t.Fatalf("bot %s %s: full state says %v, bot_changed patch says %v", bot, k, b[k], patch[k])
+		}
+	}
+	return b["role_pending"], b["policy_pending"], b["daemon_url_pending"]
+}
+
+func TestAdoptedChildInExpertProjectIsNotPolicyPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert', host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(child))
+	rolePending, policyPending, _ := flagsOf(t, e, child)
+	if rolePending != false || policyPending != false {
+		t.Fatalf("adopted child, no recorded policy: role_pending=%v policy_pending=%v, want false false", rolePending, policyPending)
+	}
+}
+
+func TestAdoptedChildWithRoleIsNotPolicyPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert', host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE bots SET role='executor' WHERE id=?", child)
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(child))
+	rolePending, policyPending, _ := flagsOf(t, e, child)
+	if rolePending != false || policyPending != false {
+		t.Fatalf("adopted child with a role: role_pending=%v policy_pending=%v, want false false", rolePending, policyPending)
+	}
+}
+
+func TestAdoptedTopLevelBotInExpertProjectStaysPolicyPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert', host='remote' WHERE id='p'")
+	bot := e.bot("p", "adopted")
+	e.exec("UPDATE bots SET role='executor' WHERE id=?", bot)
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(bot))
+	rolePending, policyPending, _ := flagsOf(t, e, bot)
+	if rolePending != true || policyPending != true {
+		t.Fatalf("adopted top-level bot: role_pending=%v policy_pending=%v, want true true", rolePending, policyPending)
+	}
+}
+
+func TestAdoptedChildWithRecordedOtherModePolicyStaysPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert', host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE bots SET role='executor' WHERE id=?", child)
+	e.exec("UPDATE runs SET adopted=1, runtime_role_policy='p:remote:parent_child:executor' WHERE id=?", e.run(child))
+	rolePending, policyPending, _ := flagsOf(t, e, child)
+	if rolePending != true || policyPending != true {
+		t.Fatalf("adopted child with another mode's policy: role_pending=%v policy_pending=%v, want true true", rolePending, policyPending)
+	}
+}
+
+func TestAdoptedChildOfDeletedParentWithActiveRunIsNotURLPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(child))
+	e.run(parent)
+	e.exec("UPDATE bots SET deleted_at='2026-09-16T00:00:00.000Z' WHERE id=?", parent)
+	if _, _, url := flagsOf(t, e, child); url != false {
+		t.Fatalf("deleted parent with an active run: daemon_url_pending = %v, want false", url)
+	}
+}
+
+func TestCyclicParentIDsTerminateWithoutPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	a := e.bot("p", "a")
+	b := e.bot("p", "b")
+	e.exec("UPDATE bots SET managed_by='child', parent_bot_id=? WHERE id=?", b, a)
+	e.exec("UPDATE bots SET managed_by='child', parent_bot_id=? WHERE id=?", a, b)
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(a))
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(b))
+	for _, bot := range []string{a, b} {
+		if _, _, url := flagsOf(t, e, bot); url != false {
+			t.Fatalf("cyclic parents, bot %s: daemon_url_pending = %v, want false", bot, url)
+		}
+	}
+	e.exec("UPDATE bots SET parent_bot_id=? WHERE id=?", a, a)
+	if _, _, url := flagsOf(t, e, a); url != false {
+		t.Fatalf("self parent: daemon_url_pending = %v, want false", url)
+	}
+}

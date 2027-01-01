@@ -195,7 +195,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
     bot 目前的版本對不上 active run 記的＝過期，`GET /api/state` 的 bot 帶 `needs_restart`；PATCH 當場套用（slash）成功就更新該 run 的版本、沒記版本的舊 run 在改設定那刻補記「改之前」的版本；
     web 的 Bot 設定面板開著時也顯示「需重啟」。`bots.launch_rev` 欄位 v13 一併加了但不用（現在的版本隨時可算）。
     排到回合結束才套的 live 欄位（§4.4a「忙的時候不重啟」）不算需重啟：state 的 `needs_restart` 為 false、另帶 `live_apply_deferred`；真正套用失敗才顯示需重啟。
-    遠端 run 的 `daemon_url_pending`：自己啟動的 run（`adopted=0`）等 `runs.daemon_url_injected=1`（`lifecycle/start` 記的）才算已帶到 daemon 位址。收編來的 run（`adopted=1`）的環境不是 daemon 記的，不猜：本機、沒有 active run、收編的頂層 bot 或收編的 parent 一律為 false；收編的 child 跟著 parent 的 active run 判斷（parent 遺失、軟刪或沒有 active run 為 false）。full state 與 `bot_changed` 的 patch 共用同一規則。
+    遠端 run 的 `daemon_url_pending`：自己啟動的 run（`adopted=0`）等 `runs.daemon_url_injected=1`（`lifecycle/start` 記的）才算已帶到 daemon 位址。收編來的 run（`adopted=1`）的環境不是 daemon 記的，不猜：本機、沒有 active run、收編的頂層 bot 或收編的 parent 一律為 false；收編的 child 跟著 parent 的 active run 判斷（parent 遺失、軟刪或沒有 active run 為 false）。full state 與 `bot_changed` 的 patch 共用同一規則。收編來的 child 若 `runtime_role_policy` 為 NULL（收編時不記），不算 runDrift，不亮「待套用（需重啟）」：child 沒有重啟鈕，使用者做不了什麼；頂層收編 bot 照舊。
   - **什麼時候升 `SCHEMA_VERSION`**：migrate 建出來的任何 schema 物件變了就升——`db::SCHEMA`、ALTER 名單或任何一個
     子模組的 migrate，表、欄位、型別、預設值、約束、索引、trigger 內容（含由轉移表產生的守衛）都算；排版與 `--` 註解
     不算。不靠人記：`schemaguard` 的測試拿全新 DB 的 schema 指紋跟最後一版指紋（`PinnedFingerprint`）比，對不上就紅，
