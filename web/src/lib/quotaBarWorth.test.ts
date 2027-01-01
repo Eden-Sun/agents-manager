@@ -33,6 +33,13 @@ test('金額格式：滿 1000 整數加千分位，未滿最多一位小數', ()
   assert.equal(fmtWorthUsd(16.5), '16.5')
 })
 
+test('登記的月費：Ultra 200、plus 20 算出的倍數', () => {
+  assert.equal(worthTimes(quotaBarWorth('claude', 'Ultra', 'seven_day')!), '96.4')
+  assert.equal(worthTimes(quotaBarWorth('claude', 'Ultra', 'fable')!), '43.7')
+  assert.equal(worthTimes(quotaBarWorth('codex', 'plus', 'seven_day')!), '22.1')
+  assert.equal(worthTimes(quotaBarWorth('codex', 'plus', 'five_hour')!), null)
+})
+
 test('倍數＝整條價值 ÷（月費 × 7 / 30），一位小數；7d 與 Fable 都有，月費未定或 5h 沒有倍數', () => {
   const week = quotaBarWorth('claude', 'Ultra', 'seven_day')!
   const fable = quotaBarWorth('claude', 'Ultra', 'fable')!

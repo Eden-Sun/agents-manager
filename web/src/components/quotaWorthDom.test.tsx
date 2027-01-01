@@ -48,35 +48,26 @@ async function openPop(kind: 'claude' | 'codex', plan: string) {
 
 const worths = (lines: HTMLElement[]) => lines.map((l) => l.querySelector('.quota-worth')?.textContent ?? null)
 
-test('claude Ultra：7d 與 Fable 列第二行寫整條金額（月費未定時沒有倍數），5h 列與額度列都沒有', async () => {
+test('claude Ultra：7d 與 Fable 列第二行寫整條金額與倍數，5h 列與額度列都沒有', async () => {
   const lines = await openPop('claude', 'Ultra')
-  assert.deepEqual(worths(lines), [null, '約 4,500 美元', '約 2,040 美元'])
+  assert.deepEqual(worths(lines), [null, '約 4,500 美元（96.4 倍）', '約 2,040 美元（43.7 倍）'])
   const title = lines[1].querySelector('.quota-worth')?.getAttribute('title') ?? ''
   assert.match(title, /2027-01-01/)
   assert.match(title, /2027-01-04/)
   assert.equal(document.querySelectorAll('.quota-hp .quota-worth').length, 0)
 })
 
-test('codex plus：5h 與 7d 都寫金額，tooltip 只有量測日', async () => {
+test('codex plus：5h 只寫金額、7d 加倍數，tooltip 只有量測日', async () => {
   const lines = await openPop('codex', 'plus')
-  assert.deepEqual(worths(lines), ['約 16.5 美元', '約 103 美元'])
+  assert.deepEqual(worths(lines), ['約 16.5 美元', '約 103 美元（22.1 倍）'])
   const title = lines[1].querySelector('.quota-worth')?.getAttribute('title') ?? ''
   assert.match(title, /2027-01-01/)
   assert.doesNotMatch(title, /調降|null/)
 })
 
-test('有月費：7d 與 Fable 都寫倍數，codex 5h 只寫金額', async () => {
-  const week = { ...quotaBarWorth('claude', 'Ultra', 'seven_day')!, monthlyFeeUsd: 300 }
-  const fable = { ...quotaBarWorth('claude', 'Ultra', 'fable')!, monthlyFeeUsd: 300 }
-  const codexFive = { ...quotaBarWorth('codex', 'plus', 'five_hour')!, monthlyFeeUsd: 30 }
-  await mount(
-    <>
-      <QuotaWorthText worth={week} />
-      <QuotaWorthText worth={fable} />
-      <QuotaWorthText worth={codexFive} />
-    </>,
-  )
-  assert.deepEqual([...document.querySelectorAll('.quota-worth')].map((e) => e.textContent), ['約 4,500 美元（64.3 倍）', '約 2,040 美元（29.1 倍）', '約 16.5 美元'])
+test('月費未填：只寫金額', async () => {
+  await mount(<QuotaWorthText worth={{ ...quotaBarWorth('claude', 'Ultra', 'seven_day')!, monthlyFeeUsd: null }} />)
+  assert.equal(document.querySelector('.quota-worth')?.textContent, '約 4,500 美元')
 })
 
 test('沒有登記的方案與種類什麼都不顯示', async () => {

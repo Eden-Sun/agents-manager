@@ -12,14 +12,14 @@ export type QuotaBarWorth = {
   nextChange: string | null
 }
 
-export const CLAUDE_ULTRA_MONTHLY_FEE_USD_PENDING: number | null = null
-export const CODEX_PLUS_MONTHLY_FEE_USD_PENDING: number | null = null
+export const CLAUDE_ULTRA_MONTHLY_FEE_USD = 200
+export const CODEX_PLUS_MONTHLY_FEE_USD = 20
 
 export const QUOTA_BAR_WORTH: readonly QuotaBarWorth[] = [
-  { kind: 'claude', plan: 'Ultra', pool: 'seven_day', usdPerFull: 4500, monthlyFeeUsd: CLAUDE_ULTRA_MONTHLY_FEE_USD_PENDING, measuredOn: '2027-01-01', nextChange: '2027-01-04' },
-  { kind: 'claude', plan: 'Ultra', pool: 'fable', usdPerFull: 2040, monthlyFeeUsd: CLAUDE_ULTRA_MONTHLY_FEE_USD_PENDING, measuredOn: '2027-01-01', nextChange: '2027-01-04' },
-  { kind: 'codex', plan: 'plus', pool: 'five_hour', usdPerFull: 16.5, monthlyFeeUsd: CODEX_PLUS_MONTHLY_FEE_USD_PENDING, measuredOn: '2027-01-01', nextChange: null },
-  { kind: 'codex', plan: 'plus', pool: 'seven_day', usdPerFull: 103, monthlyFeeUsd: CODEX_PLUS_MONTHLY_FEE_USD_PENDING, measuredOn: '2027-01-01', nextChange: null },
+  { kind: 'claude', plan: 'Ultra', pool: 'seven_day', usdPerFull: 4500, monthlyFeeUsd: CLAUDE_ULTRA_MONTHLY_FEE_USD, measuredOn: '2027-01-01', nextChange: '2027-01-04' },
+  { kind: 'claude', plan: 'Ultra', pool: 'fable', usdPerFull: 2040, monthlyFeeUsd: CLAUDE_ULTRA_MONTHLY_FEE_USD, measuredOn: '2027-01-01', nextChange: '2027-01-04' },
+  { kind: 'codex', plan: 'plus', pool: 'five_hour', usdPerFull: 16.5, monthlyFeeUsd: CODEX_PLUS_MONTHLY_FEE_USD, measuredOn: '2027-01-01', nextChange: null },
+  { kind: 'codex', plan: 'plus', pool: 'seven_day', usdPerFull: 103, monthlyFeeUsd: CODEX_PLUS_MONTHLY_FEE_USD, measuredOn: '2027-01-01', nextChange: null },
 ]
 
 export function quotaBarWorth(kind: BotKind, plan: string | null | undefined, pool: QuotaWorthPool): QuotaBarWorth | null {
