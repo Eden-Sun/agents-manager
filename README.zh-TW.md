@@ -149,6 +149,50 @@ sequenceDiagram
 
 網頁支援桌機、iPad（直式與橫式，支援 Apple Pencil 懸停預覽）和手機，介面有中文和英文（「環境設定 → 顯示」）。完整行為與限制見 [`docs/SPEC.md`](docs/SPEC.md)。
 
+
+## 和其他工具比較
+
+截至 2027-01，依各專案的公開文件整理，沒有實際安裝或測試。「文件未提」是指在它的文件裡找不到，不代表做不到。這些產品更新很快，請以各自的網站為準。
+
+|  | **AG Man** | [Orca](https://github.com/stablyai/orca) | [CLI Agent Orchestrator](https://github.com/awslabs/cli-agent-orchestrator) | [Sozoro](https://github.com/K9i-0/sozoro) | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | [Happy](https://github.com/slopus/happy) |
+|---|---|---|---|---|---|---|
+| **手機** | 網頁，沒有原生 app | iOS、Android app（beta）、網頁 | 網頁，含手機版面 | iOS、Android app | iOS、Android app、網頁 | iOS、Android app、網頁 |
+| **平常要用終端機** | 不用 | 不用 | 啟動伺服器時要 | 裝好後不用 | 啟動時要，或改用桌面程式 | 不用 |
+| **能用的 agent** | Claude Code、Codex、Grok、Antigravity†、Muse Code†；Anthropic、OpenAI API 當顧問 | 任何 CLI agent | 列出 14 種，含 Claude Code、Codex | Codex、Claude、Antigravity；Copilot（實驗） | 只有 Claude Code | Claude、Codex、Grok；其他為 beta |
+| **同一家的多個帳號並用** | 可以，每個 bot 各用一個 | 部分：Codex 終端機 | 文件未提 | 文件未提 | 部分：每個帳號一個資料夾，要自己設定 | 可以，還有帳號池 |
+| **每個 agent 自選模型與強度** | 可以，依各 CLI 支援 | 可以，限主要 agent | 可以；部分 CLI 可設強度 | 可以 | 可以，限 Claude 模型 | 可以 |
+| **agent 互相派工並收回結果** | 可以，跨廠商、跨帳號† | 可以，跨廠商；各自指定帳號文件未提 | 可以，跨廠商；帳號文件未提 | 可以，跨廠商；帳號文件未提 | 部分：Claude 對話之間 | 可以，跨廠商；可指定帳號 |
+| **角色** | 管理者、執行者、顧問、專家† | 協調者與工作者 | 主管與工作者 | 有角色的 bot 與工作者 | 子代理；團隊為實驗功能 | 各有職責的 bot |
+| **額度顯示** | 所有帳號在同一列† | 有，支援多家 | 文件未提 | 有 | 目前登入的帳號 | 個人版文件未提 |
+| **依額度挑選** | 部分：自動挑人會跳過用完的帳號；執行中的 bot 不換帳號 | 可選擇到上限時切換 | 文件未提 | 部分：靠自己寫的規則 | 文件未提 | 帳號用完時帳號池換下一個 |
+| **其他機器** | SSH（Linux、macOS）† | SSH、Orca 伺服器、雲端 VM | 遠端伺服器、多機 | 每台機器一個橋接程式 | 任何正在執行它的機器 | 遠端伺服器、runner |
+| **語音** | 語音輸入；打電話給 Claude bot†；一家網頁會議服務† | 語音輸入 | 文件未提 | 語音輸入；與 Codex bot 通話（實驗） | 終端機裡的語音輸入 | 手機 app 的語音助理 |
+| **手機通知** | 有，網頁推播 | 有 | 部分：透過外掛 | 有 | 有 | 有 |
+| **連線方式** | 自己的網路或 Tailscale，沒有中繼 | 你的機器；可選用中繼 | 自架 | 自架，沒有中繼 | 經過 Anthropic | 加密中繼或直連 |
+| **授權** | MIT | MIT | Apache-2.0 | MIT | 專有 | MIT |
+
+† 在原生 Windows 上受限或不能用，見 [Windows](#windows)。
+
+**別人做得比較多的地方。** AG Man 沒有原生手機 app，也沒有內建中繼，人在外面要靠 Tailscale 這類工具連線。它沒有程式碼編輯器、diff 檢視或 worktree 管理；Orca 和 Sozoro 有 diff 審查與 worktree。Orca 和 CLI Agent Orchestrator 支援的 agent 更多。執行中的 bot 額度用完時，不會自動換到別的帳號。
+
+### AG Man 和 herdr
+
+AG Man 建在 [herdr](https://herdr.dev) 上，一定要有它。herdr 讓 agent 在終端裡持續執行，並讓程式能控制它們；AG Man 把這些變成聊天軟體，加上帳號、額度、角色，以及會送回來的結果。
+
+| herdr 提供的 | 留給你自己處理的 | AG Man 加上的 |
+|---|---|---|
+| 斷線後仍繼續執行的終端 | 要在終端裡讀和打字 | 每個 agent 一個聊天室，答案用點的 |
+| 透過 SSH app 在手機上使用 | 沒有手機 app 或網頁 | 手機、平板、桌機共用的網頁，加上推播 |
+| 顯示哪些 agent 在做事、卡住或完成 | 沒有誰問了什麼的紀錄 | 排隊訊息、歷史紀錄、送達確認 |
+| 啟動、送話、等待、讀取 agent 的指令 | 交接流程由你或 agent 自己組 | 請求的結果會送回發問的一方，可跨廠商、跨帳號 |
+| agent 可以取名 | 文件沒有提到角色 | 專家模式與群集 |
+| 可帶任何 CLI 參數啟動 agent | 文件沒有提到帳號、模型、額度畫面 | 每個 bot 各自的帳號、模型、強度，以及所有帳號的額度列 |
+| 重啟後恢復支援的 agent 工作階段 | 文件沒有提到排程 | 排程與執行紀錄；閒置的 bot 會休眠、再接續 |
+| 一個終端視窗連多台 SSH 機器 | 沒有跨機器的網頁畫面 | 其他機器上的專案也在同一個網頁 |
+| 外掛與 socket API | 文件沒有提到語音 | 語音輸入、打電話給 Claude bot、分享連結、檔案交換 |
+
+資料來源：[Orca docs](https://github.com/stablyai/orca/tree/main/docs/site/content/docs), [CLI Agent Orchestrator docs](https://github.com/awslabs/cli-agent-orchestrator/tree/main/docs), [Sozoro docs](https://github.com/K9i-0/sozoro/tree/main/docs), [Claude Code docs](https://code.claude.com/docs/en/remote-control), [Happy docs](https://github.com/slopus/slopus.github.io/tree/main/content/desktop), [herdr docs](https://herdr.dev/docs/how-to-work/)。
+
 ## 使用範例
 
 **人在外面，工作照樣往前。** bot 停下來問能不能改資料庫，你的手機收到通知。點開、看問題、選答案，它就繼續做。

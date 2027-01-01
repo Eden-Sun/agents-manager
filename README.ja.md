@@ -149,6 +149,50 @@ sequenceDiagram
 
 デスクトップ、iPad（縦・横、Apple Pencil ホバープレビュー対応）、スマートフォンに対応し、UI は英語と中国語です（Settings → Display）。詳細な仕様と制限は [`docs/SPEC.md`](docs/SPEC.md) をご覧ください。
 
+
+## ほかのツールとの比較
+
+2027-01 時点の、各プロジェクトの公開ドキュメントに基づく比較です。実際のインストールやテストはしていません。「記載なし」はドキュメントで見つからなかったという意味で、できないという意味ではありません。どの製品も変化が速いため、各サイトで確認してください。
+
+|  | **AG Man** | [Orca](https://github.com/stablyai/orca) | [CLI Agent Orchestrator](https://github.com/awslabs/cli-agent-orchestrator) | [Sozoro](https://github.com/K9i-0/sozoro) | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | [Happy](https://github.com/slopus/happy) |
+|---|---|---|---|---|---|---|
+| **スマートフォン** | Web ページ（ネイティブアプリなし） | iOS・Android アプリ（ベータ）、Web | スマートフォン用レイアウトのある Web ページ | iOS・Android アプリ | iOS・Android アプリ、Web | iOS・Android アプリ、Web |
+| **普段の端末操作** | 不要 | 不要 | サーバーの起動に必要 | セットアップ後は不要 | 起動に必要（デスクトップアプリでも可） | 不要 |
+| **使える agent** | Claude Code、Codex、Grok、Antigravity†、Muse Code†。Anthropic と OpenAI の API はアドバイザー | 任意の CLI agent | Claude Code、Codex を含む 14 種 | Codex、Claude、Antigravity、Copilot（実験的） | Claude Code のみ | Claude、Codex、Grok。ほかはベータ |
+| **同じ会社の複数アカウントを同時に使う** | 可。bot ごとに 1 つ | 一部：Codex の端末 | 記載なし | 記載なし | 一部：アカウントごとのフォルダーを手動で設定 | 可。アカウントプールもあり |
+| **agent ごとのモデルと effort** | 可。各 CLI の対応範囲 | 可。主要な agent | 可。effort は一部の CLI | 可 | 可。Claude モデル | 可 |
+| **agent 同士で作業を渡し、結果を受け取る** | 可。会社もアカウントもまたげる† | 可。会社をまたげる。作業者ごとのアカウント指定は記載なし | 可。会社をまたげる。アカウントは記載なし | 可。会社をまたげる。アカウントは記載なし | 一部：Claude のセッション間 | 可。会社をまたげる。アカウントも選べる |
+| **役割** | マネージャー、実行者、アドバイザー、スペシャリスト† | コーディネーターとワーカー | スーパーバイザーとワーカー | 役割を持つ bot とワーカー | サブエージェント。チームは実験的 | 担当を持つ bot |
+| **クォータ表示** | 全アカウントを 1 本のバーに† | あり。多くの提供元に対応 | 記載なし | あり | ログイン中のアカウント | 個人向けアプリは記載なし |
+| **クォータによる選択** | 一部：自動選択は使い切ったアカウントを避ける。実行中の bot のアカウントは変わらない | 上限で切り替える設定あり | 記載なし | 一部：自分で書くポリシーで | 記載なし | 使い切るとプールの次のアカウントへ |
+| **ほかのマシン** | SSH（Linux、macOS）† | SSH、Orca サーバー、クラウド VM | リモートサーバー、複数台 | マシンごとにブリッジ | 実行中の任意のマシン | リモートサーバー、runner |
+| **音声** | 音声入力、Claude bot との通話†、Web 会議サービス 1 つ† | 音声入力 | 記載なし | 音声入力、Codex bot との通話（実験的） | 端末での音声入力 | スマートフォンアプリの音声エージェント |
+| **スマートフォンへの通知** | あり（Web Push） | あり | 一部：プラグイン経由 | あり | あり | あり |
+| **接続** | 自分のネットワークか Tailscale。中継なし | 自分のマシン。中継は任意 | セルフホスト | セルフホスト。中継なし | Anthropic 経由 | 暗号化された中継または直接接続 |
+| **ライセンス** | MIT | MIT | Apache-2.0 | MIT | プロプライエタリ | MIT |
+
+† ネイティブの Windows では制限があるか、使えません。[Windows](#windows) を参照してください。
+
+**ほかのツールのほうが充実している点。** AG Man にはネイティブのスマートフォンアプリも内蔵の中継もないため、外出先では Tailscale などが必要です。コードエディタ、diff ビューア、worktree 管理もありません（Orca と Sozoro には diff レビューと worktree があります）。対応 agent の数は Orca と CLI Agent Orchestrator のほうが多くなります。実行中の bot は、クォータを使い切っても別のアカウントには移りません。
+
+### AG Man と herdr
+
+AG Man は [herdr](https://herdr.dev) の上で動き、herdr が必須です。herdr は agent を端末の中で動かし続け、プログラムから操作できるようにします。AG Man はそれをチャットアプリにし、アカウント、クォータ、役割、そして依頼元に返ってくる結果を加えます。
+
+| herdr が提供するもの | 自分で補うもの | AG Man が加えるもの |
+|---|---|---|
+| 切断しても動き続ける端末 | 端末で読み、入力する | agent ごとのチャット。答えはタップで選ぶ |
+| SSH アプリ経由でのスマートフォン利用 | スマートフォンアプリや Web ページはない | スマートフォン、タブレット、デスクトップ共通の Web ページとプッシュ通知 |
+| どの agent が作業中、停止中、完了かの表示 | 誰が何を頼んだかの記録はない | メッセージの順番待ち、履歴、送達の確認 |
+| agent の起動、指示、待機、読み取りのコマンド | 受け渡しの流れは自分か agent が組む | 結果が依頼元に返る依頼。会社もアカウントもまたげる |
+| agent に名前を付ける | 役割の記載なし | エキスパートモードとクラスタ |
+| 任意の CLI オプションで agent を起動 | アカウント、モデル、クォータの画面は記載なし | bot ごとのアカウント、モデル、effort と、全アカウントのクォータバー |
+| 再起動後に対応 agent のセッションを復元 | スケジュールの記載なし | 実行履歴付きのスケジュール。待機中の bot はスリープし、後で再開 |
+| 1 つの端末ウィンドウから複数の SSH マシンへ | マシンをまたぐ Web 画面はない | ほかのマシンのプロジェクトも同じページに |
+| プラグインとソケット API | 音声の記載なし | 音声入力、Claude bot との通話、共有リンク、ファイルの受け渡し |
+
+出典：[Orca docs](https://github.com/stablyai/orca/tree/main/docs/site/content/docs), [CLI Agent Orchestrator docs](https://github.com/awslabs/cli-agent-orchestrator/tree/main/docs), [Sozoro docs](https://github.com/K9i-0/sozoro/tree/main/docs), [Claude Code docs](https://code.claude.com/docs/en/remote-control), [Happy docs](https://github.com/slopus/slopus.github.io/tree/main/content/desktop), [herdr docs](https://herdr.dev/docs/how-to-work/)。
+
 ## 使用例
 
 **外出中も作業を止めない。** bot がデータベースを変更してよいか確認するために止まると、スマートフォンに通知が届きます。タップして質問を読み、答えを選べば、bot は作業を続けます。

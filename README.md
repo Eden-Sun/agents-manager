@@ -149,6 +149,50 @@ A single CLI session runs one vendor's tool under one login. AG Man connects sep
 
 The page works on desktop, iPad (portrait and landscape, with Apple Pencil hover preview), and phones, in English and Chinese (**Settings → Display**). Full behavior and limits are in [`docs/SPEC.md`](docs/SPEC.md).
 
+
+## How it compares
+
+As of 2027-01, from each project's public documentation; nothing was installed or tested. "Not documented" means we did not find it there, not that the product can't do it. These products change quickly, so check their own pages.
+
+|  | **AG Man** | [Orca](https://github.com/stablyai/orca) | [CLI Agent Orchestrator](https://github.com/awslabs/cli-agent-orchestrator) | [Sozoro](https://github.com/K9i-0/sozoro) | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | [Happy](https://github.com/slopus/happy) |
+|---|---|---|---|---|---|---|
+| **Phone** | Web page, no native app | iOS and Android app (beta), web | Web page with a phone layout | iOS and Android app | iOS and Android app, web | iOS and Android app, web |
+| **Terminal needed day to day** | No | No | To start the server | No, after setup | To start it, or use the Desktop app | No |
+| **Agents** | Claude Code, Codex, Grok, Antigravity†, Muse Code†; Anthropic and OpenAI APIs as advisors | Any CLI agent | 14 listed, including Claude Code and Codex | Codex, Claude, Antigravity; Copilot (experimental) | Claude Code only | Claude, Codex, Grok; others in beta |
+| **Several accounts of one vendor at once** | Yes, one per bot | Partly: Codex terminals | Not documented | Not documented | Partly: a folder per account, set up by hand | Yes, including account pools |
+| **Model and effort per agent** | Yes, as far as each CLI allows | Yes, for the main agents | Yes; effort for some CLIs | Yes | Yes, Claude models | Yes |
+| **Agents give each other work and get results back** | Yes, across vendors and accounts† | Yes, across vendors; account per worker not documented | Yes, across vendors; accounts not documented | Yes, across vendors; accounts not documented | Partly: between Claude sessions | Yes, across vendors; account can be chosen |
+| **Roles** | Manager, workers, advisors, specialists† | Coordinator and workers | Supervisor and workers | Bots with a role, workers | Subagents; teams are experimental | Bots with a job |
+| **Quota view** | All accounts in one strip† | Yes, many providers | Not documented | Yes | Signed-in account | Not documented for the personal app |
+| **Uses quota to choose** | Partly: automatic picks skip used-up accounts; a running bot stays on its account | Optional switch at a limit | Not documented | Partly: through written policies | Not documented | Pools move on when an account runs out |
+| **Other machines** | SSH (Linux, macOS)† | SSH, Orca server, cloud VMs | Remote server, fleet | A bridge on each machine | Any machine running it | Remote server, runners |
+| **Voice** | Dictation; calls to Claude bots†; one web meeting service† | Dictation | Not documented | Voice input; calls to Codex bots (experimental) | Dictation in the terminal | Voice agent in the phone app |
+| **Phone notifications** | Yes, Web Push | Yes | Partly: through plugins | Yes | Yes | Yes |
+| **Connection** | Your own network or Tailscale; no relay | Your machines; optional relay | Self-hosted | Self-hosted; no relay | Through Anthropic | Encrypted relay or direct |
+| **License** | MIT | MIT | Apache-2.0 | MIT | Proprietary | MIT |
+
+† Limited or not available on native Windows; see [Windows](#windows).
+
+**Where others do more.** AG Man has no native phone app and no built-in relay, so away from home you need something like Tailscale. It has no code editor, diff viewer, or worktree manager; Orca and Sozoro have diff review and worktrees. Orca and CLI Agent Orchestrator support more agents. A running bot does not move to another account when its quota ends.
+
+### AG Man and herdr
+
+AG Man runs on top of [herdr](https://herdr.dev) and needs it. herdr keeps the agents running in terminals and lets programs control them. AG Man turns that into a chat app with accounts, quota, roles, and results that come back.
+
+| What herdr gives you | What it leaves to you | What AG Man adds |
+|---|---|---|
+| Terminals that keep running after you disconnect | You read and type in a terminal | A chat per agent, with answers you tap |
+| Use from a phone through an SSH app | No phone app or web page | A web page for phone, tablet, and desktop, with push notifications |
+| Shows which agents are working, blocked, or done | No record of who asked what | Queued messages, history, and delivery checks |
+| Commands to start, prompt, wait for, and read agents | You or your agent build the handover | Requests whose result comes back to the sender, across vendors and accounts |
+| Names for agents | No roles documented | Expert mode and clusters |
+| Starts agents with any CLI options | No account, model, or quota screens documented | Account, model, and effort per bot, and a quota strip for all accounts |
+| Restores supported agent sessions after a restart | No schedules documented | Schedules with a run history; idle bots sleep and resume |
+| Several SSH machines in one terminal window | No web view across machines | Projects on other machines in the same page |
+| Plugins and a socket API | No voice documented | Dictation, calls to Claude bots, share links, and file exchange |
+
+Sources: [Orca docs](https://github.com/stablyai/orca/tree/main/docs/site/content/docs), [CLI Agent Orchestrator docs](https://github.com/awslabs/cli-agent-orchestrator/tree/main/docs), [Sozoro docs](https://github.com/K9i-0/sozoro/tree/main/docs), [Claude Code docs](https://code.claude.com/docs/en/remote-control), [Happy docs](https://github.com/slopus/slopus.github.io/tree/main/content/desktop), [herdr docs](https://herdr.dev/docs/how-to-work/).
+
 ## Examples
 
 **Keep work moving while you are out.** A bot stops to ask whether it may change the database. Your phone shows a notification. You tap it, read the question, tap an answer, and the bot continues.

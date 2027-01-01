@@ -6,7 +6,7 @@
 
 ## Install
 
-1. Install herdr 0.9.5 or newer. Starting bots, chat and terminals all need it. Windows herdr is a beta that uses ConPTY and a named pipe.
+1. Install herdr 0.9.5 or newer. Starting bots, chat and terminals all need it. Windows herdr uses ConPTY and a named pipe.
 
    ```powershell
    winget install --id Herdr.Herdr -e
