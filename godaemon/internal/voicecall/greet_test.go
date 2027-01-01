@@ -409,6 +409,28 @@ func TestTheConnectLineTimesTheOpeningLine(t *testing.T) {
 	_ = l
 }
 
+func TestTheConnectLineIsWrittenSoonWhenTheBotSpeaksBeforeTheLine(t *testing.T) {
+	out := logged(t)
+	b := newBots()
+	b.onEnter = func(b *fakeBots) { b.line = "✔ Call · thinking" }
+	s, a, _ := opening(b, 6)
+	s.NewID = func() string { return t.Name() }
+	s.Timing.Line = 5 * time.Second
+	c, _, phone := ringing(t, s)
+	eventually(t, "not connected", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return !c.timing.listenedAt.IsZero()
+	})
+	a.dev.mu.Lock()
+	a.dev.voice = true
+	a.dev.mu.Unlock()
+	eventually(t, "no connect line", func() bool { return out.line(t.Name()) != "" })
+	if got := out.line(t.Name()); !strings.Contains(got, "first_bot_sound_ms=") || strings.Contains(got, "line_start_ms=") || len(phone.played()) != 0 {
+		t.Fatal(got, phone.played())
+	}
+}
+
 func TestTheLineStartsWhenListeningComesShortlyAfterTheDial(t *testing.T) {
 	for name, c := range map[string]struct {
 		after time.Duration

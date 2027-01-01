@@ -26,6 +26,7 @@ swap_suites="$(printf 'scripts/ops/%s_test.sh\n' daemon-swap daemon-swap-probe d
 for path in scripts/ops/daemon-swap.sh scripts/ops/daemon-swap-testlib.sh; do
     check "$(printf '%s\n%s\n' "$guards" "$swap_suites" | LC_ALL=C sort)" "$path"
 done
+check "$(printf '%s\nscripts/check-go-quick_test.sh\nscripts/check_go_part_test.sh\n' "$guards" | LC_ALL=C sort)" scripts/check-go-affected.sh
 gc_suites="$(printf 'scripts/ops/%s_test.sh\n' disk-gc disk-gc-worktree)"
 for path in scripts/ops/disk-gc.sh scripts/ops/disk-gc-testlib.sh; do
     check "$(printf '%s\n%s\n' "$guards" "$gc_suites" | LC_ALL=C sort)" "$path"

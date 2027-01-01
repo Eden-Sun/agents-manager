@@ -1,6 +1,6 @@
 # OB（網頁 GPT 外腦）
 
-「問 OB」「請 OB review」指透過 ego lite 的 ChatGPT 網頁取得第二意見，原稱 GPT 外腦。worker **不呼叫任何 LLM**（#1919：以前的 Sonnet 操作員只被要求呼叫一次 consult、輸出整個丟掉，沒有判斷，只花訂閱額度），只負責把問題交給網頁並取得回答；原任務 bot 決定如何採納，仍須自己查程式與驗證。設計取捨、review 分歧、根因第二意見適合 OB，查得到的事實與例行進度不必問，也不必先向 AGM 申請一般諮詢。
+「問 OB」「請 OB review」指透過 ego lite 的 ChatGPT 網頁取得第二意見。worker **不呼叫任何 LLM**（不花訂閱額度），只負責把問題交給網頁並取得回答；原任務 bot 決定如何採納，仍須自己查程式與驗證。設計取捨、review 分歧、根因第二意見適合 OB，查得到的事實與例行進度不必問，也不必先向 AGM 申請一般諮詢。
 
 ## 專案隔離
 
@@ -21,7 +21,7 @@
 - 分頁不會跟著變多：換串時重用這個 project 原本那個分頁，把它導到新對話。
 - 共用一個 worker（不是每個 project 一顆常駐程序）。worker 領到一筆就直接呼叫 `browser_consult()`（`ego-browser nodejs` 跑固定的 `chatgpt-consult.mjs`），不啟動 `claude`、沒有 MCP 層；ego-browser 的環境只帶基本 shell 變數，不繼承 caller 的 bot 憑證、API key 或 Claude session。
 - 專案、request ID 與正文都從 DB 的那一列取，沒有任何東西能改收件專案或正文。瀏覽器 journal 的收據才是 `answer`，ego 的 stdout 不算數。
-- **每個 claim 只試一次**：同一個行程對同一個 claim 再被要求操作瀏覽器時回 `already_attempted` 並停止（以前由 MCP 層擋，現在是 `ob_operator.attempt`）；加上 journal 判斷（已送出就 `unknown`／`delivery_unknown`），不會重送。
+- **每個 claim 只試一次**：同一個行程對同一個 claim 再被要求操作瀏覽器時回 `already_attempted` 並停止（`ob_operator.attempt`）；加上 journal 判斷（已送出就 `unknown`／`delivery_unknown`），不會重送。
 - 請求、結果與 project→URL 對應在 `~/.config/agents-manager/ob/ob.sqlite3`。SQLite 交易、唯一鍵與 OS worker/browser lock 防止重複派送、跨專案 JSON 覆蓋與同時操作網頁。
 - 保留期：worker 啟動時（持 `worker.lock`）刪掉 `done`／`failed` 且超過 90 天沒更新的請求列與它的 `<id>.browser.json` journal（`OB_RETENTION_DAYS` 可改，`0` 關掉）。`pending`／`running`／`unknown`／`waiting_quota` 不論多舊都不刪；`projects`、`conversations`（含已輪替的舊對話 URL）與設定不動。被刪掉的 request ID 之後再送，會當成新題目。
 - `browser.lock` 會**等**（最多 720 秒，跟瀏覽器逾時同級）：`collect`／`resolve` 正在操作瀏覽器時，worker 的請求排隊等，等不到就**放回佇列**（`pending`）下一輪重排，不標 `failed`（那筆連送都沒送出去）。
@@ -41,7 +41,7 @@ python3 scripts/ob.py status --project-id <project-id>
 
 `ask` 先持久化，再啟動共用 worker；不帶 `--wait` 立即回收據，等待逾時也不取消、不重送。`--no-start` 只排隊。`OB_DATA_DIR`／全域 `--data-dir` 可指定隔離資料目錄。其他 repo 可用已安裝 CLI 的絕對路徑；父 bot 派工／重用 child 時帶入 CLI 路徑、文件與同一 project ID。
 
-舊入口 `scripts/chatgpt-consult.sh` 現在轉交 `ob.py ask`，`-p` **改為 ID**、必須附 `--request-id`，不再直接操作瀏覽器。移除自動猜 label 與 `--new`，避免不知情地建立第二串對話。
+舊入口 `scripts/chatgpt-consult.sh` 轉交 `ob.py ask`：`-p` 是 **project ID**、必須附 `--request-id`，不直接操作瀏覽器；不猜 label、沒有 `--new`，避免不知情地建立第二串對話。
 
 ## 狀態與額度
 
@@ -60,7 +60,7 @@ worker 意外退出留下的 `running`，在重放 `ask`、`ask --wait`、`statu
 
 ## 安裝與帳號
 
-只需 Python 3、Node 與 ego-browser，不需要 Claude Code 帳號、Rust rebuild 或 daemon 重啟。worker 不是 AG Man pane，不開 remote control；由 `ask` 啟動的一個本機服務程序承接佇列，沒有請求時只做本機輪詢。
+只需 Python 3、Node 與 ego-browser，不需要 Claude Code 帳號，也不用重建或重啟 daemon。worker 不是 AG Man pane，不開 remote control；由 `ask` 啟動的一個本機服務程序承接佇列，沒有請求時只做本機輪詢。
 
 將 `ob.py`、`ob_store.py`、`ob_operator.py`、`agm.py`、`chatgpt-consult.mjs`、`chatgpt-consult.sh` 放在同一個穩定目錄（例如 `~/.config/agents-manager/ob/bin/`），不要指向之後會刪掉的 worktree。先 configure，再交給 bots 使用：
 
@@ -80,7 +80,7 @@ python3 scripts/ob.py link --project-id <project-id> --url https://chatgpt.com/c
 ```
 
 一個 URL 不能同時綁兩個 project，也不覆寫已綁定 project 的不同 URL。先 link，再讓該專案送第一題。
-`--legacy-key` 找不到時各自回明確的錯，什麼都不寫：`legacy_file_not_found`／`legacy_file_invalid`（舊檔不在或不是 JSON）、`legacy_key_not_found`（key 不在檔裡，訊息列出現有的 key）、`legacy_entry_has_no_url`（entry 沒有 url）。
+`--legacy-key` 找不到時各自回明確的錯，什麼都不寫：`legacy_file_not_found`／`legacy_file_unreadable`／`legacy_file_invalid`（舊檔不在、讀不到或不是 JSON）、`legacy_key_not_found`（key 不在檔裡，訊息列出現有的 key）、`legacy_entry_has_no_url`（entry 沒有 url）。
 
 ## 瀏覽器保留與驗證
 

@@ -1,14 +1,14 @@
 # 建置快取
 
-正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go。Rust 原始碼（含 desktop（Tauri）與 Cargo 檔）已自 main 刪除（#2644）；舊 Rust 版只剩分支 `rust-legacy` 可供退回與對照，不再改。
+正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go。main 沒有 Rust 原始碼；舊 Rust 版只在分支 `rust-legacy` 供對照，不再改。
 
 ## Go 測試結果重用
 
-- `check.sh` 先跑 `scripts/go-test-mtimes.py`：`godaemon/` 下檔案與目錄的 mtime 設成內容雜湊推出的值（內容相同＝mtime 相同）。結束時重走整棵樹：新的或 ctime 變了卻帶舊 mtime 的項目讓這次檢查失敗。
-- 可快取的那組（含單獨重試）在 `/tmp` 的臨時 git repo 裡跑，裡面只有 `godaemon/` 的副本；go 包裝的沙箱只掛這個 repo，所以讀 module 外的檔不論寫法都紅。沒有沙箱（macOS、無 bwrap）就整輪 `-count=1`。
-- 子行程讀 `godaemon/` **裡面**的檔，Go 仍看不到：這類套件列進 `scripts/go-uncached.txt`，或在 `internal/repoguard` 的 `reviewedStarts` 記名（以 import 判斷誰起得了子行程）。名單不是證明；**ubuntu-ci 每 24 小時的不快取整樹跑是最後防線**。
-- 整輪 `-count=1` 的條件：清單空白／壞掉／指到不存在的東西／整個 `cmd/agents-managerd-go` 一行、`godaemon/` 下有 symlink、同一 worktree 另一個檢查持鎖（`<git dir>/am-go-check.lock`）、腳本失敗。`internal/repoguard` 寫死不快取。
-- 快取鹽在 `~/.cache/agents-manager/go-local/test-salt`（反映在 `-timeout`）：缺檔寫隨機值；不快取那輪的 go test 紅了、或結束驗證失敗才換。
+- `check.sh` 把 `godaemon/` 複製到 `/tmp` 的臨時 git repo，可快取的那組（含單獨重試）在那裡跑；go 包裝的沙箱只掛這個 repo，所以讀 module 外的檔不論寫法都紅。worktree 本身不改。
+- `scripts/go-test-mtimes.py` 只改副本：mtime 設成內容雜湊推出的值（內容相同＝mtime 相同），並把全部非 Go 檔（含 `testdata/`）的雜湊放進 `-timeout`（`1200s<鹽>ms<雜湊>ns`），子行程讀的資料改了也會重跑。
+- `scripts/go-uncached.txt` 列的套件或 cmd 測試檔在 worktree 裡 `-count=1`；`cmd/agents-managerd-go` 不收整套件一行；`internal/repoguard` 寫死不快取。子行程讀編譯用的 `.go` 原始碼仍看不到：**ubuntu-ci 每 24 小時的不快取整樹跑是最後防線**。
+- 整輪 `-count=1`：沒有本機沙箱（macOS、無 bwrap）、清單空白／壞掉／指到不存在的東西、`godaemon/` 下有 symlink、腳本失敗。
+- 快取鹽在 `~/.cache/agents-manager/go-local/test-salt`：缺檔寫隨機值；不快取那輪的 go test 紅了才換。
 
 ## Go
 
@@ -29,7 +29,7 @@ export PATH="$HOME/.local/go/bin:$PATH"; go version
 cd godaemon && go build ./... && go vet ./... && go test ./...
 ```
 
-前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。執行：`go run ./cmd/agents-managerd-go --port 7791`（`--port` 不得為 7788；預設 7791，`--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
+前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。執行：`go run ./cmd/agents-managerd-go --port 7791`（`--port` 預設 7791，7788 只有帶 `--live` 才能用；`--data-dir` 預設 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
 
 ### 靜態檢查工具（`scripts/check.sh go` 與 ubuntu-ci 的 go 段）
 
@@ -40,11 +40,10 @@ GOBIN="$HOME/go/bin" go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v0.18.0
 ```
 
-升級時改這裡的版本號並重跑 `scripts/check.sh go`。`check.sh go` 會先把 `~/.local/go/bin`、`~/go/bin` 加進 PATH，依序跑 `go vet ./...`、`staticcheck ./...`、`exhaustive ./...`、`go test -race ./...`（在 `godaemon/`，結果重用的條件見 AGENT-VERIFY「Go 測試結果會重用」）；明確跑 `scripts/check.sh go`，或改動含 `godaemon/` 時，缺任一工具直接 exit 2 並印出缺哪個。full／default／all 模式傳 `scripts/check.sh go lenient`，缺工具只印 `go: 略過（缺 X）` 並繼續，避免沒裝 Go 的主機整個失敗。`-race` 需要 gcc。`godaemon/` 有改動時 `scripts/check.sh changed` 與 ubuntu-ci 只跑 go 段。
 
 ### 本機名額（Go，使用者 2026-12-16）
 
-正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 一律在本機沙箱跑（同目錄的 `go-shim-local.sh`）；名額滿時直接等本機沙箱空位，最多 900 秒（`AGM_GO_LOCAL_WAIT`）。`go build` 不限額（使用者 2026-12-13 裁示），`vet` 維持下表 4／4；負載、可用 RAM 與磁碟檢查照常，不足時不開新的。整套測試（heavy）用 `-p 12` 與 `GOMAXPROCS=12`、`MemoryMax=10G`；其他測試、build 與 vet（light）用 `GOMAXPROCS=6`、`MemoryMax=5G`，CPU 與 IO 權重 20。正式版建置中（`~/.cache/agents-manager/deploy-building` 30 分鐘內）不開新的 test／vet 名額（使用者 2026-12-17：更新建置優先）；這段期間的 `go build` 不等負載閘（RAM 與磁碟仍檢查），CPU 與 IO 權重提到 100，不會卡在已經在跑的 `-race` 測試後面（使用者 2026-12-21）。兩支腳本不進 git，改完要 `install -m 755` 到兩處。2026-12-16 放寬名額：Rust 已自 repo 移除，本機 16 核、62 GB RAM 只剩 Go 測試在跑。
+正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 一律在本機沙箱跑（同目錄的 `go-shim-local.sh`）；名額滿時直接等本機沙箱空位，最多 900 秒（`AGM_GO_LOCAL_WAIT`）。`go build` 不限額（使用者 2026-12-13 裁示），`vet` 維持下表 4／4；負載、可用 RAM 與磁碟檢查照常，不足時不開新的。整套測試（heavy）用 `-p 12` 與 `GOMAXPROCS=12`、`MemoryMax=10G`；其他測試、build 與 vet（light）用 `GOMAXPROCS=6`、`MemoryMax=5G`，CPU 與 IO 權重 20。正式版建置中（`~/.cache/agents-manager/deploy-building` 30 分鐘內）不開新的 test／vet 名額（使用者 2026-12-17：更新建置優先）；這段期間的 `go build` 不等負載閘（RAM 與磁碟仍檢查），CPU 與 IO 權重提到 100，不會卡在已經在跑的 `-race` 測試後面（使用者 2026-12-21）。兩支腳本不進 git，改完要 `install -m 755` 到兩處。
 
 | 類別 | 週末、假日、19:00–08:00（+8） | 平日白天 | 記憶體上限 |
 |---|---|---|---|
@@ -72,10 +71,10 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 `-race` 會把 `modernc.org/sqlite`（C 轉成的 Go）也加上檢查，資料庫多的測試因此慢約 6 倍。`scripts/race-shards.sh` 的 `RACE_GOFLAGS`、`.github/workflows/ci.yml` 與本機沙箱的 `go-shim-local.sh` 都以 `GOFLAGS` 關掉 `modernc.org/...` 的 race 與 checkptr，只留驅動層 `modernc.org/sqlite` 本身；我們自己的程式與其他依賴照常檢查。三處的值要一致，否則編譯快取不共用。自己設了 `GOFLAGS` 就以自己的為準；要連 SQLite 一起檢查時用 `GOFLAGS=-mod=readonly`。
 
-### schema 守門（Go 版）
+### schema 守門
 
-`godaemon/internal/schemaguard` 移植 Rust `schema_guard` 的正規化、約束子句、`dump`、FNV-1a 指紋與漂移核對。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `schemaguard.History()`（凍結的基底版加上 `Migrations`）的最後一版產生 `pinned_gen.go`；`TestPinnedMatchesHistory` 會核對，過期就重跑 generate。
+`godaemon/internal/schemaguard` 負責 schema 的正規化、約束子句、`dump`、FNV-1a 指紋、漂移核對與升版。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `schemaguard.History()`（凍結的基底版加上 `Migrations`）的最後一版產生 `pinned_gen.go`；`TestPinnedMatchesHistory` 會核對，過期就重跑 generate。
 
 標準答案是 `internal/schemaguard/fresh.sql`，即全新 DB 的 `sqlite_master`（依 `sqlite3 -readonly <db> "SELECT sql || ';' FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name;"` 匯出）。`TestFreshDBFingerprintMatchesPinned` 要求它的指紋等於釘住的值；schema 升版時必須重新匯出，否則測試會紅。
 
-`schemaguard.Check(ctx, db)`：`PRAGMA user_version` 不等於釘住版本就拒絕啟動（Go 版不跑 migrate）；與標準答案有漂移就拒絕並印出差異。SQLite 驅動暫用 `modernc.org/sqlite`（純 Go）；W2 結論若採 mattn，只換 blank import。
+`schemaguard.Check(ctx, db)`：`PRAGMA user_version` 不等於釘住版本就拒絕啟動；與標準答案有漂移就拒絕並印出差異。正式 daemon（`--live`）開機時先由 `internal/db/live_prepare.go` 準備：沒有 DB 就照 `fresh.sql` 建立，版本較舊就先備份、再用 `schemaguard.Migrate` 一版一版升到釘住版本（保留最近兩份升版備份），最後才核對。DB 比這顆 daemon 新、或比能升級的最低版本（118）還舊都拒絕啟動；後者要先用 v0.3.3 升級。SQLite 驅動是 `modernc.org/sqlite`（純 Go）。

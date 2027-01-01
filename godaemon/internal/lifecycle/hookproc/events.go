@@ -513,11 +513,11 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 		}
 	}
 	if q := quota.QuotaFromStatusline(e.body.Payload, identity); q != nil && !(e.bot.Model != nil && muse.IsMetaClaudeBot(e.bot.Kind, *e.bot.Model)) {
-		key := "claude"
-		if identity != nil {
-			key = p.Host.QuotaBaseForHost(ctx, host, "claude", identity)
+		if key, err := p.Host.ResolveQuotaBase(ctx, host, "claude", identity); err != nil {
+			slog.Debug("status line quota skipped", "bot", e.bot.ID, "error", err)
+		} else {
+			p.Host.SetQuota(ctx, host, key, *q)
 		}
-		p.Host.SetQuota(ctx, host, key, *q)
 	}
 	if session, ok := str(e.body.Payload, "session_id"); ok && e.run != nil && e.run.NativeSessionID == nil {
 		if _, err := p.exec(ctx, "UPDATE runs SET native_session_id = COALESCE(native_session_id, ?) WHERE id = ?", session, e.run.ID); err != nil {

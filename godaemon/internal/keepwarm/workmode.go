@@ -193,14 +193,8 @@ func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFl
 		(compactedAt != nil && compactedAt.After(anchorT)) {
 		return true, nil, nil
 	}
-	if IsWarmCompactEcho(anchorT, compactedAt) {
-		called, err := s.exists(ctx, `SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id = t.conversation_id
-WHERE c.bot_id = ? AND t.status IN ('completed','completed_fallback') AND t.created_at > ?
-AND COALESCE(t.prompt_text, '') <> '' AND t.prompt_text NOT LIKE '/compact%'
-AND (t.client_request_id IS NULL OR NOT `+db.KeepWarmCridSQL("t.client_request_id")+`))`, bot.ID, isoAt(*compactedAt))
-		if err != nil || !called {
-			return true, nil, err
-		}
+	if called, err := s.calledSinceCompactEcho(ctx, bot.ID, anchorT, compactedAt); err != nil || !called {
+		return true, nil, err
 	}
 	ttl, _ := cacheclock.TTLSecs(bot.Kind)
 	warmAt := anchorT
@@ -283,4 +277,14 @@ WHERE c.bot_id = ? AND `+db.KeepWarmCridSQL("t.client_request_id"), bot.ID)
 	}
 	age := int64(now.Sub(kept) / time.Second)
 	return age >= due-warmCompactTTLMarginSecs && age <= due, nil
+}
+
+func (s *Service) calledSinceCompactEcho(ctx context.Context, botID string, anchor time.Time, compactedAt *time.Time) (bool, error) {
+	if !IsWarmCompactEcho(anchor, compactedAt) {
+		return true, nil
+	}
+	return s.exists(ctx, `SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id = t.conversation_id
+WHERE c.bot_id = ? AND t.status IN ('completed','completed_fallback') AND t.created_at > ?
+AND COALESCE(t.prompt_text, '') <> '' AND t.prompt_text NOT LIKE '/compact%'
+AND (t.client_request_id IS NULL OR NOT `+db.KeepWarmCridSQL("t.client_request_id")+`))`, botID, isoAt(*compactedAt))
 }

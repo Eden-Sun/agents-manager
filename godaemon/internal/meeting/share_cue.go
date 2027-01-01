@@ -88,7 +88,7 @@ func (s *Service) readShare(r *session) {
 		return
 	}
 	pages.mu.Lock()
-	before, attempt, over := pages.stampLocked(), pages.currentAttempt, pages.currentAttempt == pages.overAttempt && !pages.confirmed && !told
+	before, revived, attempt, over := pages.stampLocked(), pages.revived, pages.currentAttempt, pages.currentAttempt == pages.overAttempt && !pages.confirmed && !told
 	pages.mu.Unlock()
 	s.slideMu.Unlock()
 	if attempt == 0 || over {
@@ -100,7 +100,7 @@ func (s *Service) readShare(r *session) {
 	}
 	pages.mu.Lock()
 	defer pages.mu.Unlock()
-	if pages.stampLocked() != before {
+	if pages.stampLocked() != before || pages.revived != revived {
 		return
 	}
 	pages.confirm(phase)

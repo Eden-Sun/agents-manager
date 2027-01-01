@@ -731,3 +731,59 @@ func TestNoSentenceWhileARepeatedAnswerIsToCome(t *testing.T) {
 		})
 	}
 }
+
+func TestAShareThatComesBackIsReadAndToldAgain(t *testing.T) {
+	for _, event := range []string{`{"code":"reattached","connections":1}`, `{"code":"attached","connections":1}`, `{"code":"asked","result":"granted","share":2}`} {
+		synctest.Test(t, func(t *testing.T) {
+			g := cueing(t)
+			g.s.mu.Lock()
+			r := g.s.current
+			g.s.mu.Unlock()
+			go g.s.watchShare(r)
+			r.slides.mu.Lock()
+			r.slides.currentAttempt = 1
+			r.slides.mu.Unlock()
+			g.f.slidePhase = "sharing"
+			g.claude(0, 100)
+			g.asked(true)
+			g.finish(true)
+			g.f.slidePhase = "lost"
+			g.claude(0, 150)
+			g.asked(true, false)
+			g.finish(true)
+			g.claude(0, 100)
+			g.f.slidePhase = "sharing"
+			g.s.handleSlidesEvent(r, event)
+			g.claude(0, 150)
+			g.asked(true, false, true)
+			g.leave()
+		})
+	}
+}
+
+func TestARateLimitedGrantStillBringsTheShareBack(t *testing.T) {
+	s, _, r := sharedDeck(t)
+	r.slides.currentAttempt, r.slides.overAttempt = 1, 1
+	for range 70 {
+		s.handleSlidesEvent(r, `{"code":"muted"}`)
+	}
+	s.handleSlidesEvent(r, `{"code":"asked","result":"granted","share":2}`)
+	if r.slides.overAttempt != 0 {
+		t.Fatal(r.slides.overAttempt)
+	}
+}
+
+func TestAReadFromBeforeTheShareCameBackIsNotUsed(t *testing.T) {
+	s, f, r := sharedDeck(t)
+	r.ctx = t.Context()
+	r.slides.currentAttempt = 1
+	f.slidePhase = "idle"
+	f.slideOnState = func() {
+		f.slideOnState = nil
+		s.handleSlidesEvent(r, `{"code":"asked","result":"granted","share":2}`)
+	}
+	s.readShare(r)
+	if r.slides.overAttempt != 0 {
+		t.Fatal(r.slides.overAttempt)
+	}
+}

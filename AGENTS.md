@@ -13,7 +13,7 @@ Always use English for all replies, commit messages, and agent-to-agent communic
 - **禁止在程式碼裡寫註解**（功能性指示除外：TS/JS `@ts-expect-error`／`@ts-ignore`／`eslint-disable`／`biome-ignore`／`/// <reference`／`@vite-ignore`／`webpackChunkName`／`#__PURE__`、Shell/Python shebang `#!`／`shellcheck`／`coding`／`type: ignore`／`noqa`）；說明寫在 commit 訊息、docs 或 issue。
 
 ## 專案長相
-- **正式版是 Go**（使用者 2026-12-12）：新功能與修正一律改 `godaemon/`。Rust 原始碼已自 main 刪除（#2596 步驟四），舊 Rust 版只剩分支 `rust-legacy` 可供退回與對照，不再改。
+- **正式版是 Go**（使用者 2026-12-12）：新功能與修正一律改 `godaemon/`。Rust 原始碼已自 main 刪除（#2596 步驟四），舊 Rust 版只剩分支 `rust-legacy` 供對照，不再改。
 - `godaemon/`：Go daemon（標準庫 `net/http`，沒有 HTTP framework；`coder/websocket`、`modernc.org/sqlite`），唯一狀態源；透過 herdr socket 管 pane，hook 為主、終端快照為備援。
 - `web/`：React + Vite（SPA，沒有 Next.js）＋ zustand，只做投影；dev 版 `agm:5173` 由 `com.agm.dev-server` 維持（`bun run dev`，代理到真 daemon），mock 用 `VITE_MOCK=1`。
 - 正式 UI 嵌在 daemon 二進位裡：用 `scripts/ops/go-daemon-build.sh --build-web` 建（本機，約 1 分鐘），換版照 [docs/GO-SWAP-RUNBOOK.md](docs/GO-SWAP-RUNBOOK.md)，換上後才會進到 7788。
@@ -91,7 +91,7 @@ XDG_RUNTIME_DIR="/run/user/$(id -u)" systemd-run --user --collect -p Type=forkin
 ## CodeGraph（程式碼圖譜，使用者 2026-10-31）
 - **推行中（使用者 2026-11-04）**：要看懂一塊功能、追呼叫鏈（誰呼叫、會影響誰）、改函式前看影響範圍，**一律先用 CodeGraph**：MCP 工具 `codegraph_explore`（claude 由 `.mcp.json` 常駐載入，不用先 ToolSearch；codex 由 `.codex/config.toml` 載入），或 shell `codegraph explore "<符號或問題>"`、`codegraph callers <符號>`、`codegraph impact <符號>`。一次就拿到原始碼＋呼叫關係，不要再 grep＋sed 一段段讀。
 - 先 `codegraph_explore` 拿結構與原始碼，再用 grep／Read 補細節（固定字串、特定幾行）。用量：`python3 scripts/codegraph-usage.py [--days N]`（依 kind 與 bot 統計）。索引落後由 `scripts/ops/codegraph-lag.py` 檢查，週期告警見 `codegraph-lag-kick.sh`。
-- 索引只建在主樹的 `.codegraph/`（不進 git）；worktree 裡查到的是主樹那份，會提示「來自不同的 worktree」，只在你自己分支新增的符號查不到，改用 grep。**禁止在 worktree 跑 `codegraph init`**（一份索引約 180 MB）。查不到明顯該有的符號時，在主樹跑 `codegraph sync` 補索引。
+- 索引只建在主樹的 `.codegraph/`（不進 git）；worktree 裡查到的是主樹那份，會提示「來自不同的 worktree」，只在你自己分支新增的符號查不到，改用 grep。**禁止在 worktree 跑 `codegraph init`**（一份索引約 600 MB）。查不到明顯該有的符號時，在主樹跑 `codegraph sync` 補索引。
 
 ## 最小完整改動（取自 Ponytail，https://github.com/DietrichGebert/ponytail，使用者 2026-10-31）
 用最少的新程式把整個問題解決；懶在解法，不懶在改動本身。

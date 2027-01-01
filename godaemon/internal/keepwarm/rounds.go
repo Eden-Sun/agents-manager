@@ -64,8 +64,11 @@ func (s *Service) planManualRounds(ctx context.Context, bot db.Bot, run db.Run, 
 	}
 	if cacheclock.CompactedSince(anchor, last) || cacheclock.AutoCompactedWithoutLaterCall(last) ||
 		(bot.Kind == "codex" && last != nil && last.CompactCommand) ||
-		(compactedAt != nil && compactedAt.After(anchorT)) || IsWarmCompactEcho(anchorT, compactedAt) {
+		(compactedAt != nil && compactedAt.After(anchorT)) {
 		return true, nil, nil
+	}
+	if called, err := s.calledSinceCompactEcho(ctx, bot.ID, anchorT, compactedAt); err != nil || !called {
+		return true, nil, err
 	}
 	used, err := cacheclock.KeepWarmRoundsSince(ctx, s.db.DB(), bot.ID, *anchor)
 	if err != nil {

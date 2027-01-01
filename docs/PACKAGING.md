@@ -1,6 +1,6 @@
 # 打包與安裝
 
-正式打包的 daemon 是 Go release 產物（`scripts/ops/go-daemon-build.sh`）；本專案的 Blaze 開發入口不接管 release／跨目標建置。開發迭代與切換方式見 [BUILD-CACHE.md](BUILD-CACHE.md)。
+正式打包的 daemon 是 Go release 產物，由 `scripts/ops/go-daemon-build.sh` 建置（網頁一起嵌入）。開發時的建置與快取見 [BUILD-CACHE.md](BUILD-CACHE.md)。
 
 ## GitHub Release（Linux、macOS、Windows）
 
@@ -10,4 +10,4 @@
 
 **可直接升級的最舊版本是 v0.3.2（schema 118）**：第一次啟動會先備份成 `agents-manager.sqlite3.v118.bak` 再逐版升級，Homebrew 從 v0.3.2 `brew upgrade` 不必先經過 v0.3.3。更舊的資料庫要先備份，用 v0.3.3 升到 122。
 
-Windows 在 GitHub-hosted `windows-latest` 上建置；release workflow 不跑整套測試（使用者 2026-12-02；四個平台建置前只跑 `internal/buildid` 的單元測試，建置後做上面的冒煙測試），真機驗證有限。安裝、啟動檢查、限制和回報問題方式見 [Windows 說明](README-windows.md)。MSI、Windows Service、自動更新與程式碼簽章未做。Ubuntu 本機仍只做 Windows GNU 交叉檢查。
+Windows 在 GitHub-hosted `windows-latest` 上建置；release workflow 不跑整套測試（使用者 2026-12-02；四個平台建置前只跑 `internal/buildid` 的單元測試，建置後做上面的冒煙測試），真機驗證有限。安裝、啟動檢查、限制和回報問題方式見 [Windows 說明](README-windows.md)。MSI、Windows Service、自動更新與程式碼簽章未做。Ubuntu 本機的 `scripts/check.sh` 只對 Windows 做 Go 交叉編譯與 `go vet`，不跑 Windows 測試。

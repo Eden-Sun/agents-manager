@@ -173,7 +173,7 @@ func (c *Call) botSound(frame []byte, since uint64) {
 	if first {
 		c.timing.botLogged = true
 		c.trace.mark(stepBotSound)
-		c.timing.logDue = c.line.next > 0
+		c.timing.logDue = true
 	}
 	c.speaker.push(frame)
 	c.mu.Unlock()

@@ -34,7 +34,7 @@ AG Man is not an IDE: there is no code editor, diff viewer, or git worktree mana
 | `claude-api` | Anthropic API directly (no CLI; advisor role) |
 | `openai-api` | OpenAI API directly (no CLI; advisor role) |
 
-CLI bots run commands and edit files. API bots answer questions and give second opinions; a per-turn cost ceiling is required for Claude API bots and optional for OpenAI ones. Available models and effort levels are read live from each CLI or provider and can be switched from the web UI where supported. Multiple accounts per CLI are supported.
+CLI bots run commands and edit files. API bots answer questions and give second opinions; a per-turn cost ceiling is required for Claude API bots and optional for OpenAI ones. Available models and effort levels come from each CLI or provider and can be switched from the web UI where supported. Multiple accounts per CLI are supported.
 
 ## Features
 
@@ -44,11 +44,11 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - Calls on Linux need glibc 2.17 or newer and the system ALSA library with its configuration files (`/usr/share/alsa`). A Mac host needs BlackHole 2ch (`brew install --cask blackhole-2ch`, then `sudo killall coreaudiod`) and microphone and system audio recording permission; BlackHole is its default input during the call.
 - You need HTTPS (or `localhost`) for the microphone, and the bot's own Claude login; Claude Code decides whether that account can call. Each host carries one call at a time, up to 30 minutes. Permission prompts still have to be answered on the screen.
 - What you and Claude say appears as text in the chat and the call bar. While the bot is working, lines can arrive minutes late.
-- A call is held for up to 10 minutes while the page is in the background, and the bot greets you when it connects (the greeting sound needs a connected Mac; without one you hear a tone).
+- A call is held for up to 10 minutes while the page is in the background. When it connects, AG Man plays a short opening line in Chinese (a connected Mac makes the sound; without one you hear a tone).
 
 **Let a bot join a voice meeting**
 - At present it works with ONE web meeting service only, the one AG Man was adapted to; Google Meet, Zoom and Microsoft Teams do not work. Joining accepts the meeting page's recording and transcript terms for the bot, so ask the others in the meeting first.
-- You pick a meeting from the list your own calendar script supplies. By default the bot listens and speaks when called by name; you can have it join muted instead. Answers that were not played are marked, and you can ask for the latest one again.
+- First choose the one project whose bots may join, in **Settings → Voice & Translation**; until then the feature is hidden. You pick a meeting from the list your own calendar script supplies. By default the bot listens and speaks when called by name; you can have it join muted instead. Answers that were not played are marked, and you can ask for the latest one again.
 - Also needs a bot that can take calls, Chrome for Testing on the AG Man machine (`agent-browser install`), a meeting that admits guests, and a connected Mac to make the spoken name and repeat request. One meeting at a time. Everyone in the meeting is heard by the bot.
 
 **Chat with agents like a messaging app**
@@ -62,7 +62,7 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 **Stay in the loop from anywhere**
 - Responsive UI for desktop, iPad (portrait/landscape, with Apple Pencil hover preview), and phones over LAN or Tailscale.
 - On a phone, a one-row input card leaves more room for the chat. Double-tap to take a screenshot, crop it, mark it, and drop it on the File shelf.
-- Web Push notifications for finished turns, prompts waiting on you, schedule results, and quota resets — automatically silenced when you are already looking.
+- Web Push notifications for finished turns, prompts waiting on you, schedule results, and used-up quota — automatically silenced when you are already looking.
 - Push notifications name the bot and project, and tapping one opens that bot.
 - When a new version is running, the page shows what changed before you reload. Automatic updates of a source install wait while a phone is in use or a call is running.
 
@@ -70,8 +70,8 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - **Team roles (Expert mode)**: put a manager bot in charge of a project to dispatch tasks to workers and consult advisors.
 - Managers can answer multiple-choice prompts on behalf of project executors, so work keeps moving without waiting for you. They can also fork a Codex or Claude member to reuse its context.
 - **Clusters**: group identical workers so tasks automatically go to whichever one is free.
-- **Work mode**: switch it on for a project to keep its idle advisors warm while you work; it turns off after two hours without a message from you.
-- **Child agents & supervisor**: child agents appear nested under their parent with completion alerts; an optional supervisor bot patrols the fleet and sleeps idle bots.
+- **Work mode**: switch it on for an Expert mode project to keep its idle advisors warm while you work; it turns off after two hours without a message from you.
+- **Child agents & supervisor**: child agents appear nested under their parent with completion alerts; an optional supervisor bot patrols the fleet.
 - Managers see their active workers above the composer; experts see the work they dispatched to executors.
 
 **Accounts, quota, and balances**
@@ -98,7 +98,7 @@ English and Chinese UI included (switches in Settings → Display). Full behavio
 - **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows 11 x64** (native with some limits, or WSL2 for every feature).
 - **[herdr](https://herdr.dev)** — installed automatically by Homebrew; for prebuilt binaries or source builds, install `herdr` from [herdr.dev](https://herdr.dev) first.
 - **At least one agent CLI or API key** from the table above.
-- Building from source also requires a Go toolchain (`go`) and [Bun](https://bun.sh).
+- Building from source also requires a Go toolchain (`go`), [Bun](https://bun.sh), and Python 3.
 
 The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, `jq`, `gh`) if missing.
 
@@ -135,7 +135,7 @@ agents-managerd serve   # make sure ~/.local/bin is in your PATH
 
 On macOS, a downloaded binary may need `xattr -d com.apple.quarantine ~/.local/bin/agents-managerd` once.
 
-**Option 3: Build from source** (requires `herdr`, Go, and Bun)
+**Option 3: Build from source** (requires `herdr`, Go, Bun, and Python 3)
 
 ```bash
 git clone https://github.com/Eden-Sun/agents-manager.git
@@ -144,7 +144,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # build the web UI and the Go d
 ./target/release/agents-managerd-go serve
 ```
 
-Then open **http://127.0.0.1:7788** (signed in automatically; new installations listen on `127.0.0.1` only — to connect a phone or another device, enable **Environment Settings → Hosts → Allow other devices to connect** and copy an address). Click **Add Project**, then **Add Bot**, and start chatting.
+Then open **http://127.0.0.1:7788** (signed in automatically; new installations listen on `127.0.0.1` only — to connect a phone or another device, enable **Settings → Hosts → Allow other devices to connect** and copy an address). Click **Add Project**, then **Add Bot**, and start chatting.
 
 ## Windows
 
@@ -154,14 +154,14 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 2. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
-Previews, SSH remote hosts, remote builds, one-click updates, shared folders, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+Previews, SSH remote hosts, one-click updates, share links, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 ## Data and security
 
 - Settings and history live in `~/.config/agents-manager/` (override with `AM_DATA_DIR`). This includes the chat history of remote projects; their working files stay on their own host.
 - `ui-token` in that directory grants full control of the UI — keep it private.
-- New installations listen on `127.0.0.1`. To connect a phone over your LAN or Tailscale, open **Environment Settings → Hosts → Allow other devices to connect** and copy an address. **Any device that can reach it gets full control without a password.** The switch takes effect immediately. Existing standalone Linux and macOS installations keep network access after upgrading.
-- Paid third-party features (Claude API, OpenAI API, message translation, sharing) are off until you turn them on.
+- New installations listen on `127.0.0.1`. To connect a phone over your LAN or Tailscale, open **Settings → Hosts → Allow other devices to connect** and copy an address. **Any device that can reach it gets full control without a password.** The switch takes effect immediately. Existing standalone Linux and macOS installations keep network access after upgrading.
+- Paid third-party features (Claude, OpenAI, Gemini and Meta APIs, message translation) and sharing are off until you turn them on.
 - Web Push goes through your browser vendor's push service (payloads are encrypted, but delivery metadata is visible to the push service).
 
 ## Development

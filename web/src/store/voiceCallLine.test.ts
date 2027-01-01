@@ -44,14 +44,15 @@ test('a call without the line keeps the hint', async () => {
   assert.deepEqual(await call((cb) => cb.onState(state('sent'))), { tones: 0, hint: true })
 })
 
-test('the bot speaking after the line keeps the hint away', async () => {
+test('the bot speaking without the line takes the hint away for good', async () => {
+  let on!: VoiceCallCallbacks
   assert.deepEqual(await call((cb) => {
+    on = cb
     cb.onState(state('sent'))
-    cb.onNotice({ code: 'line_start' })
-    cb.onAudio(loud())
-    cb.onNotice({ code: 'line_end' })
-    cb.onAudio(loud())
-  }), { tones: 0, hint: false })
+  }), { tones: 0, hint: true })
+  on.onAudio(loud())
+  on.onState(state('sent'))
+  assert.equal(useVoiceCallStore.getState().greetHint, false)
 })
 
 test('played_ms skips the line and reports the first voice after it', async () => {

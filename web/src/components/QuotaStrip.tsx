@@ -17,7 +17,7 @@ import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useM
 import './mobileQuota.css'
 import { claudePoolWeeklyRemainingOf, isQuotaExhausted, quotaEntryKey, quotaPoolKey, setQuotaExhausted, useExhaustedQuota, weeklyIncreased, weeklyRemainingOf } from '../store/quotaExhausted'
 import { applyQuotaOrder, movedQuotaOrder, setQuotaOrder, useQuotaOrder } from '../lib/quotaOrder'
-import { quotaBaseKey, weeklyOnlyKind } from '../store/quotaLookup'
+import { DEFAULT_IDENTITY, quotaBaseKey, weeklyOnlyKind } from '../store/quotaLookup'
 import { ApiBalanceGroup } from './ApiBalanceGroup'
 import { BalanceQuotaChip } from './BalanceQuotaChip'
 import { useClaudeBalanceVisible, useGeminiBalanceVisible, useOpenAiBalanceVisible } from './balanceHooks'
@@ -358,7 +358,7 @@ function collectEntries(quotaAll: QuotaMap, identities: Identity[], host: string
 
   if (claudeIds.length > 0) {
     for (const idn of claudeIds) push({ key: quotaBaseKey(quotaAll, host, 'claude', idn.name, claudeIds), kind: 'claude', identity: idn.name })
-  } else if ('claude' in quota) {
+  } else if (quotaBaseKey(quota, LOCAL_HOST, 'claude', DEFAULT_IDENTITY, []) === 'claude') {
     push({ key: 'claude', kind: 'claude', identity: null })
   }
 
@@ -1727,7 +1727,7 @@ export function QuotaStrip({
             : claudeIdentities(identities).some((i) => i.name === 'cc0')
               ? 'cc0'
               : null
-        focused = focusId ? entry.identity === focusId : !entry.identity
+        focused = entry.identity ? entry.identity === (focusId ?? DEFAULT_IDENTITY) : !focusId || quotaBaseKey(quota, host, 'claude', focusId, identities) === 'claude'
       }
     }
     const onOpen = () => {

@@ -885,8 +885,12 @@ func TestHookHostReachesTheSinkTheQuotaStoreAndTheHostGate(t *testing.T) {
 		t.Fatal("a remote fence has no epoch")
 	}
 	cc1 := "cc1"
-	eq(t, h.QuotaBaseForHost(ctx, "local", "claude", &cc1), quota.QuotaBaseForHost(quotaIDs{}, "local", "claude", &cc1), "quota base")
-	eq(t, h.QuotaBaseForHost(ctx, "local", "claude", nil), "claude", "default base")
+	base, err := h.ResolveQuotaBase(ctx, "local", "claude", &cc1)
+	eq(t, base, "claude:cc1", "quota base")
+	eq(t, err, nil, "quota base error")
+	base, err = h.ResolveQuotaBase(ctx, "local", "claude", nil)
+	eq(t, base, "claude", "default base")
+	eq(t, err, nil, "default base error")
 	eq(t, *h.IdentityForRun(e.bot("b"), nil), "cc1", "identity")
 
 	at, err := h.LastWarmCompactAt(ctx, "b")

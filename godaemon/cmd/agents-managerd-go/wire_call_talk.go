@@ -7,7 +7,18 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observewire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
+
+var _ interface {
+	voicecall.Talk
+	voicecall.Liner
+	voicecall.Introducer
+	voicecall.SpeakerTracker
+	voicecall.RepeatTracker
+	voicecall.CueTracker
+	voicecall.DeliveryTracker
+} = (*calltalk.Recorder)(nil)
 
 type callTalkReader struct{ c *core }
 

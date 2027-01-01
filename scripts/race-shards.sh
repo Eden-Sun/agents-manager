@@ -12,7 +12,6 @@ GO_UNCACHED_FILE="$GO_SCRIPTS_DIR/go-uncached.txt"
 GO_CMD_PKG=cmd/agents-managerd-go
 GO_SALT_FILE="${AM_GO_SALT_FILE:-${HOME:-/nonexistent}/.cache/agents-manager/go-local/test-salt}"
 GO_TEST_TIMEOUT=20m
-GO_MANIFEST=""
 GO_CACHE_PREPARED=0
 GO_MIRROR=""
 GO_FAIL_FLAG=""
@@ -50,7 +49,7 @@ preserve_failed_shard_logs() {
 }
 
 go_retry_failed() {
-    local log found plan="" hit total pkg names name pattern out
+    local log found plan="" hit total pkg names name pattern out place group
     declare -F flake_note >/dev/null 2>&1 || return 1
     for log in "$@"; do
         hit="$(grep -m1 -E 'WARNING: DATA RACE|^panic:|^fatal error:|test timed out after|\[build failed\]|\[setup failed\]|^signal: ' "$log")" &&
@@ -66,15 +65,17 @@ go_retry_failed() {
     fi
     flaky=()
     out="$(mktemp "${TMPDIR:-/tmp}/am-go-retry.XXXXXX")"
-    for pkg in $(printf '%s\n' "$plan" | awk '{ print $1 }' | uniq); do
-        names="$(printf '%s\n' "$plan" | awk -v pkg="$pkg" '$1 == pkg { print $2 }')"
+    plan="$(while read -r pkg name; do
+        if [ -z "${GO_MIRROR:-}" ] || go_uncached_test "$pkg" "$name"; then place=real; else place=hidden; fi
+        printf '%s %s %s\n' "$place" "$pkg" "$name"
+    done <<<"$plan" | LC_ALL=C sort)"
+    for group in $(printf '%s\n' "$plan" | awk '{ print $1 ":" $2 }' | uniq); do
+        pkg="${group#*:}"
+        names="$(printf '%s\n' "$plan" | awk -v place="${group%%:*}" -v pkg="$pkg" '$1 == place && $2 == pkg { print $3 }')"
         pattern="$(printf '%s\n' "$names" | paste -sd '|' -)"
         printf '\n==> go 重試（單獨跑一次，-race）：%s %s\n' "$pkg" "$(printf '%s' "$names" | tr '\n' ' ')" >&2
         local -a where=()
-        if [ -n "${GO_MIRROR:-}" ] && ! go_uncached_package "$pkg" &&
-            ! { case "$pkg" in */"$GO_CMD_PKG") go_uncached_cmd_tests | grep -qxF -f <(printf '%s\n' $names) ;; *) false ;; esac; }; then
-            where=(go_cached)
-        fi
+        if [ "${group%%:*}" = hidden ]; then where=(go_cached); fi
         if ! gorun ${where[@]+"${where[@]}"} env GOFLAGS="${GOFLAGS:-$RACE_GOFLAGS}" go test -race -count=1 -timeout 20m -v -run "^(${pattern})$" "$pkg" >"$out" 2>&1; then
             cat "$out"
             /bin/rm -f "$out"
@@ -145,13 +146,7 @@ go_salt_bump() {
 }
 
 go_note_red() {
-    if [ -n "$GO_FAIL_FLAG" ] && grep -qE '^(--- FAIL:|panic: |fatal error: |WARNING: DATA RACE)' "$@"; then : >"$GO_FAIL_FLAG"; fi
-}
-
-go_lock() {
-    local dir
-    command -v flock >/dev/null 2>&1 && dir="$(git -C "$GO_SCRIPTS_DIR" rev-parse --absolute-git-dir)" &&
-        exec 6>"$dir/am-go-check.lock" && flock -n 6
+    if [ -n "$GO_FAIL_FLAG" ] && grep -qE $'^(--- FAIL:|panic: |fatal error: |WARNING: DATA RACE|FAIL\t[^\t]+\t[0-9.]+s)' "$@"; then : >"$GO_FAIL_FLAG"; fi
 }
 
 go_hiding_available() {
@@ -167,44 +162,45 @@ go_mirror() {
 }
 
 go_cached() {
-    if [ -n "${GO_MIRROR:-}" ]; then (cd "$GO_MIRROR/godaemon" && "$@"); else "$@"; fi
+    if [ -n "${GO_MIRROR:-}" ]; then (unset GIT_DIR GIT_WORK_TREE && cd "$GO_MIRROR/godaemon" && "$@"); else "$@"; fi
 }
 
 go_cache_drop() {
-    if [ -n "$GO_MANIFEST" ]; then /bin/rm -f "$GO_MANIFEST"; GO_MANIFEST=""; fi
     if [ -n "$GO_MIRROR" ]; then /bin/rm -rf "${GO_MIRROR:?}"; GO_MIRROR=""; fi
 }
 
 go_cache_prepare() {
-    local salt
+    local salt datahash
     [ "$GO_CACHE_PREPARED" = 0 ] || return 0
     GO_CACHE_PREPARED=1
     GO_FAIL_FLAG="${TMPDIR:-/tmp}/am-go-red.$$"
     /bin/rm -f "$GO_FAIL_FLAG"
     [ "${CHECK_GO_UNCACHED:-0}" != 1 ] || return 0
-    if go_hiding_available && go_lock && go_uncached_list_valid && salt="$(go_salt_read)" &&
-        GO_MANIFEST="$(mktemp "${TMPDIR:-/tmp}/am-go-manifest.XXXXXX")" &&
-        python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" "$GO_SCRIPTS_DIR/../godaemon" "$GO_MANIFEST" &&
-        go_mirror; then
-        GO_TEST_TIMEOUT="$((1200 + salt))s"
+    if go_hiding_available && go_uncached_list_valid && salt="$(go_salt_read)" && go_mirror &&
+        datahash="$(python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" "$GO_MIRROR/godaemon")"; then
+        GO_TEST_TIMEOUT="1200s${salt}ms${datahash}ns"
         return 0
     fi
     go_cache_drop
-    echo "!! go: 這次全部 -count=1 重跑（沒有本機沙箱可遮蔽 repo、同一 worktree 有另一個檢查、或 go-uncached.txt／${GO_SALT_FILE}／go-test-mtimes.py 有問題）" >&2
+    echo "!! go: 這次全部 -count=1 重跑（沒有本機沙箱可遮蔽 repo，或 go-uncached.txt／${GO_SALT_FILE}／go-test-mtimes.py 有問題）" >&2
     export CHECK_GO_UNCACHED=1
 }
 
 go_cache_finish() {
-    local rc="$1" stale=0 red=0
-    if [ -n "$GO_MANIFEST" ]; then python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" --verify "$GO_MANIFEST" || stale=1; fi
+    local rc="$1"
     go_cache_drop
-    if [ -n "$GO_FAIL_FLAG" ] && [ -e "$GO_FAIL_FLAG" ]; then red=1; /bin/rm -f "$GO_FAIL_FLAG"; fi
-    if [ "$stale" = 1 ] || { [ "$rc" != 0 ] && [ "$red" = 1 ] && [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; }; then go_salt_bump; fi
-    if [ "$GO_CACHE_PREPARED" = 1 ]; then exec 6>&-; GO_CACHE_PREPARED=0; fi
-    if [ "$stale" = 1 ]; then
-        echo "!! go: 檢查進行中有檔案換了內容卻帶著舊 mtime（或清單讀不回來）：這次的結果不算數，請重跑" >&2
-        return 1
+    if [ -n "$GO_FAIL_FLAG" ] && [ -e "$GO_FAIL_FLAG" ]; then
+        /bin/rm -f "$GO_FAIL_FLAG"
+        if [ "$rc" != 0 ] && [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; then go_salt_bump; fi
     fi
+    GO_CACHE_PREPARED=0
+}
+
+go_uncached_test() {
+    case "$1" in
+        */"$GO_CMD_PKG") go_uncached_cmd_tests | grep -xF "$2" >/dev/null ;;
+        *) go_uncached_package "$1" ;;
+    esac
 }
 
 go_uncached_package() {

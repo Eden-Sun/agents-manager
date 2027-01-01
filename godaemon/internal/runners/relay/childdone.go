@@ -310,7 +310,9 @@ func (d *Deps) NotifyTurn(ctx context.Context, turnID string) error {
 		return err
 	}
 	if noticeOnly && !c.Gone {
-		return nil
+		if owed, err := d.backgroundNoticeOwed(ctx, c.ID, background); err != nil || !owed {
+			return err
+		}
 	}
 	return d.notifyLocked(ctx, c, background)
 }
@@ -349,6 +351,11 @@ func (d *Deps) loadState(ctx context.Context, child string) (cdStateRow, error) 
 	return s, err
 }
 
+func (d *Deps) backgroundNoticeOwed(ctx context.Context, child string, background bool) (bool, error) {
+	st, err := d.loadState(ctx, child)
+	return err == nil && st.NotifiedBackground != 0 && !background, err
+}
+
 func (d *Deps) txExec(ctx context.Context, stmts ...[]any) error {
 	return d.write(ctx, func(q db.CoreConn) error {
 		for _, s := range stmts {
@@ -383,7 +390,9 @@ func (d *Deps) notifyLocked(ctx context.Context, c *cdChildRow, background bool)
 			return err
 		}
 		if latestIsNotice && !c.Gone {
-			return nil
+			if owed, err := d.backgroundNoticeOwed(ctx, c.ID, background); err != nil || !owed {
+				return err
+			}
 		}
 	}
 	if len(turns) == 0 && (c.StatusSince != nil || hasPending || c.Gone) {
@@ -415,7 +424,14 @@ func (d *Deps) notifyLocked(ctx context.Context, c *cdChildRow, background bool)
 			return nil
 		}
 	}
+	pinged, err := d.boolQ(ctx, cdLatestIsPing, c.ID)
+	if err != nil {
+		return err
+	}
 	ss := nullable(c.StatusSince)
+	if pinged {
+		ss = nullable(nil)
+	}
 	if err := d.exec(ctx, cdSetIdle, latest.ID, ss, ss, ss, latest.CompletedAt, latest.ID, c.ID); err != nil {
 		return err
 	}

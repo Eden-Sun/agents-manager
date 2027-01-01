@@ -72,7 +72,7 @@ worktree() {
     cp -R "$SRC" "$REPO"
     [ "$GITREPO" = 0 ] || git init -q "$REPO"
 }
-normalize() { env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$HERE/go-test-mtimes.py" "$MOD" "$TMP/manifest"; }
+normalize() { env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$HERE/go-test-mtimes.py" "$MOD" >/dev/null; }
 age() {
     python3 -B -c 'import os,sys
 for top, dirs, files in os.walk(sys.argv[1], topdown=False):
@@ -166,32 +166,10 @@ if ! go_hiding_available; then
 fi
 GITREPO=1
 data="$MOD/data/testdata/in.txt"
-during() {
-    worktree
-    (
-        unset CHECK_GO_UNCACHED
-        GO_TEST_TIMEOUT=20m GO_MANIFEST="" GO_MIRROR="" GO_FAIL_FLAG=""
-        go_cache_prepare >/dev/null 2>&1
-        eval "$1"
-        go_cache_finish 0 >/dev/null 2>&1 && echo pass || echo fail
-    )
-}
-check "跑的途中沒有改檔：過" "$(during true)" pass
-check "跑的途中正常編輯：過" "$(during 'echo bbbb >"$data"')" pass
-/bin/rm -f "$GO_SALT_FILE"
-check "跑的途中換內容、放回舊 mtime：紅" "$(during same_size_old_mtime)" fail
-check "缺 salt 檔寫的是非零值，紅了再換掉" "$([ "$(cat "$GO_SALT_FILE")" -gt 0 ] && echo yes)" yes
-check "換掉後舊檔案用 mv 換回來：紅" "$(during 'mv "$data" "$TMP/bk"; echo good >"$data"; /bin/rm "$data"; mv "$TMP/bk" "$data"')" fail
-check "跑的途中 cp -p 一個新檔：紅" "$(during 'cp -p "$data" "$data.new"')" fail
-check "跑的途中 chmod +x：紅" "$(during 'chmod +x "$data"')" fail
-check "跑的途中用另一個舊 mtime 的內容蓋掉：紅" "$(during 'echo cccc >"$data"; python3 -B -c "import os,sys; os.utime(sys.argv[1], (1000000000, 1000000000))" "$data"')" fail
-check "清單（manifest）不見了：紅" "$(during '/bin/rm -f "$GO_MANIFEST"')" fail
-check "清單（manifest）壞了：紅" "$(during 'echo x >"$GO_MANIFEST"')" fail
-
 prepared() {
     (
         unset CHECK_GO_UNCACHED
-        GO_TEST_TIMEOUT=20m GO_MANIFEST="" GO_MIRROR="" GO_FAIL_FLAG=""
+        GO_TEST_TIMEOUT=20m GO_MIRROR="" GO_FAIL_FLAG=""
         go_cache_prepare >/dev/null 2>&1
         echo "${CHECK_GO_UNCACHED:-0}"
         go_cache_finish 0 >/dev/null 2>&1
@@ -219,7 +197,7 @@ check "拿掉 symlink：用快取" "$(prepared)" 0
 salted() {
     (
         unset CHECK_GO_UNCACHED
-        GO_TEST_TIMEOUT=20m GO_MANIFEST="" GO_MIRROR="" GO_FAIL_FLAG=""
+        GO_TEST_TIMEOUT=20m GO_MIRROR="" GO_FAIL_FLAG=""
         go_cache_prepare >/dev/null 2>&1
         gorun() { (cd "$MOD" && "$@"); }
         out="$(gorun go_cached go test -timeout "$GO_TEST_TIMEOUT" ./data 2>&1)" || { echo failed; return; }
@@ -230,7 +208,7 @@ salted() {
 red() {
     (
         export CHECK_GO_UNCACHED="$1"
-        GO_MANIFEST="" GO_MIRROR="" GO_CACHE_PREPARED=0 GO_FAIL_FLAG="$TMP/flag"
+        GO_MIRROR="" GO_CACHE_PREPARED=0 GO_FAIL_FLAG="$TMP/flag"
         printf '%s\n' "$2" >"$TMP/red.log"
         go_note_red "$TMP/red.log"
         go_cache_finish 1
@@ -241,6 +219,7 @@ echo 7 >"$GO_SALT_FILE"
 check "用快取的那輪紅了不換 salt" "$(red 0 '--- FAIL: TestX (0.00s)')" 7
 check "不快取的那輪只有靜態檢查或中斷：不換 salt" "$(red 1 'signal: interrupt')" 7
 check "不快取的那輪 go test 紅了：換 salt" "$(red 1 '--- FAIL: TestX (0.00s)')" 8
+check "log.Fatal／os.Exit 只留 FAIL 行：也換 salt" "$(red 1 $'FAIL\texample.com/x\t0.01s')" 9
 worktree
 salted >/dev/null
 check "salt 之前：快取" "$(salted)" cached
@@ -255,18 +234,76 @@ echo "cmd/agents-managerd-go" >"$GO_UNCACHED_FILE"
 check "整個 cmd 套件一行：拒絕" "$(prepared)" 1
 echo script >"$GO_UNCACHED_FILE"
 
-two() {
+checked() {
     (
         unset CHECK_GO_UNCACHED
-        GO_MANIFEST="" GO_MIRROR="" GO_FAIL_FLAG=""
+        GO_MIRROR="" GO_FAIL_FLAG="" GO_TEST_TIMEOUT=20m
+        gorun() { (cd "$MOD" && "$@"); }
         go_cache_prepare >/dev/null 2>&1
-        (GO_MANIFEST="" GO_MIRROR="" GO_CACHE_PREPARED=0; go_cache_prepare >/dev/null 2>&1; echo "${CHECK_GO_UNCACHED:-0}")
-        go_cache_finish 0 >/dev/null 2>&1
+        eval "${2:-}"
+        out="$(gorun go_cached go test -timeout "$GO_TEST_TIMEOUT" "$1" 2>&1)" || { echo failed; return; }
+        go_cache_finish 0 >/dev/null 2>&1 || { echo failed; return; }
+        case "$out" in *"(cached)"*) echo cached ;; *) echo ran ;; esac
     )
 }
 worktree
-check "同一 worktree 第二個檢查：不蓋 mtime、不用快取" "$(two)" 1
-check "第一個結束後鎖就放掉" "$(prepared)" 0
+before="$(stat -c %Y "$data")"
+check "檢查不動 worktree 的 mtime" "$(checked ./data >/dev/null; stat -c %Y "$data")" "$before"
+check "途中 mv 走再放回、cp -p、chmod +x：照樣綠" "$(checked ./data 'mv "$data" "$TMP/bk"; mv "$TMP/bk" "$data"; cp -p "$data" "$data.new"; chmod +x "$data"')" cached
+check "同一 worktree 兩個檢查都用快取" "$(
+    unset CHECK_GO_UNCACHED
+    GO_MIRROR="" GO_FAIL_FLAG=""
+    go_cache_prepare >/dev/null 2>&1
+    (GO_MIRROR="" GO_CACHE_PREPARED=0; go_cache_prepare >/dev/null 2>&1; echo "${CHECK_GO_UNCACHED:-0}"; go_cache_finish 0)
+    go_cache_finish 0
+)" 0
+worktree
+echo orig1 >"$data"
+swap_in_copy='cp() { local m; m="$(stat -c %y "$data")"; echo bbbb1 >"$data"; touch -d "$m" "$data"; command cp "$@"; echo orig1 >"$data"; touch -d "$m" "$data"; }'
+(eval "$swap_in_copy"; checked ./data >/dev/null)
+check "複製途中換了內容：那次的 pass 不算到原內容上" "$(checked ./data)" ran
+
+put godaemon/child/testdata/b good
+put godaemon/child/child_test.go 'package child
+
+import (
+	"os/exec"
+	"testing"
+)
+
+func TestChild(t *testing.T) {
+	if err := exec.Command("sh", "-c", "test $(cat testdata/b) = good").Run(); err != nil {
+		t.Fatal(err)
+	}
+}'
+worktree
+checked ./child >/dev/null
+check "子行程讀的資料沒變：快取" "$(checked ./child)" cached
+echo bad >"$MOD/child/testdata/b"
+check "子行程讀的資料改了：重跑而且紅" "$(checked ./child)" failed
+check "timeout 帶 salt 毫秒與資料雜湊" "$( (unset CHECK_GO_UNCACHED; GO_MIRROR="" GO_FAIL_FLAG=""; go_cache_prepare >/dev/null 2>&1; echo "$GO_TEST_TIMEOUT"; go_cache_finish 0) | grep -cE '^1200s[0-9]+ms[0-9]+ns$')" 1
+
+retried() {
+    (
+        GO_MIRROR="$TMP" GO_UNCACHED_FILE="$TMP/scripts/go-uncached.txt" GO_SCRIPTS_DIR="$REPO/scripts"
+        echo "cmd/agents-managerd-go outside_test.go" >"$GO_UNCACHED_FILE"
+        flake_note() { :; }
+        gorun() {
+            local how=real
+            [ "$1" != go_cached ] || how=hidden
+            echo "$how ${*: -2:1}" >>"$TMP/retries"
+            [ "$how" = real ] || return 1
+            printf -- '--- PASS: TestOutside (0.00s)\n--- PASS: TestPlain (0.00s)\n'
+        }
+        : >"$TMP/retries"
+        printf -- '--- FAIL: TestOutside (0.00s)\n--- FAIL: TestPlain (0.00s)\nFAIL\texample.com/x/godaemon/cmd/agents-managerd-go\t0.1s\n' >"$TMP/red.log"
+        go_retry_failed "$TMP/red.log" >/dev/null 2>&1 && echo green || echo red
+        LC_ALL=C sort "$TMP/retries"
+    ) | tr '\n' ' '
+}
+worktree
+check "同一輪兩組失敗分開重試，遮蔽的紅不能在真樹轉綠" "$(retried)" "red hidden ^(TestPlain)$ "
+check "go_cached 拿掉 GIT_DIR／GIT_WORK_TREE" "$(export GIT_DIR=/x GIT_WORK_TREE=/x; mkdir -p "$TMP/godaemon"; GO_MIRROR="$TMP" go_cached sh -c 'echo "${GIT_DIR:-none} ${GIT_WORK_TREE:-none}"')" "none none"
 
 put agm.py X
 mkdir -p "$SRC/scripts"
@@ -304,7 +341,7 @@ probed() {
     (
         export CHECK_GO_UNCACHED="$1"
         [ "$1" = 1 ] || unset CHECK_GO_UNCACHED
-        GO_MANIFEST="" GO_MIRROR="" GO_FAIL_FLAG="" GO_TEST_TIMEOUT=20m
+        GO_MIRROR="" GO_FAIL_FLAG="" GO_TEST_TIMEOUT=20m
         gorun() { (cd "$MOD" && "$@"); }
         go_cache_prepare >/dev/null 2>&1
         for p in $probes; do

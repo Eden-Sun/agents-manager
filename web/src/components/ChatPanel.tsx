@@ -799,10 +799,11 @@ function MessageList({ botId, askHost }: { botId: string; askHost: HTMLDivElemen
     const box = tail.ref.current
     const el = box?.querySelector(`[data-msg-id="${CSS.escape(id)}"]`)
     if (!box || !(el instanceof HTMLElement)) return false
-    tail.release()
-    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 72
+    const target = Math.max(0, Math.min(top, box.scrollHeight - box.clientHeight))
+    if (Math.abs(target - box.scrollTop) >= 1) tail.release()
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    box.scrollTo({ top: Math.max(0, top - 72), behavior: still ? 'auto' : 'smooth' })
+    box.scrollTo({ top: target, behavior: still ? 'auto' : 'smooth' })
     setFlashId(null)
     requestAnimationFrame(() => setFlashId(id))
     return true
@@ -1587,6 +1588,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const runningIdentity = runtimeIdentity(run)
   const headUnread = useStore((s) => (s.selectedBotId ? (s.botUnread[s.selectedBotId] ?? 0) : 0))
   const phone = useMediaQuery(PHONE_QUERY)
+  const phoneChat = usePhoneChat()
   const portrait = usePhonePortrait()
   const { lamp, background: bgJobs, label: stateLabel, kids: kidsRunning } = useBotLamp(botId)
   const hostName = useStore((s) => projectHostName(s, s.bots.find((b) => b.id === s.selectedBotId)?.project_id ?? null))
@@ -2077,7 +2079,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             />
           ) : null}
           <MessageList botId={botId} askHost={askHost} />
-          <div className="notices-slot" ref={setNoticeSlot} />
+          <div className="notices-slot" ref={phoneChat ? null : setNoticeSlot} />
           {!active && !waitingForStart && !isApiKind(bot.kind) ? (
             <div className="bot-stopped-bar" role="status">
               <span>{composerReason || t('Bot 未在執行中，無法送出訊息')}</span>

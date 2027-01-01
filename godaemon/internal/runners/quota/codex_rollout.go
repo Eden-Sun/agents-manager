@@ -21,7 +21,7 @@ func (d CodexDeps) StoreRollout(ctx context.Context, fence ports.HostFence, runI
 			continue
 		}
 		started, ok := qm.ParseUTC(*r.Started)
-		if !ok || reading.At.Before(started) {
+		if !ok || reading.At.Before(started) || d.undecided(host, r.Identity) {
 			return
 		}
 		windows := make([]qm.CodexRolloutWindow, 0, len(reading.Windows))

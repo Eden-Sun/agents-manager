@@ -22,6 +22,14 @@ export function keepWarmRoundsPatch(v: unknown): Partial<Bot> {
   return out
 }
 
+export function workModeKeepsWarm(
+  bot: Pick<Bot, 'kind' | 'role' | 'runtime_override'>,
+  project?: Pick<Project, 'work_mode' | 'role_policy'>,
+): boolean {
+  if ((bot.runtime_override?.keep_warm ?? project?.role_policy?.advisor?.keep_warm) === false) return false
+  return bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') && project?.work_mode === true
+}
+
 export function keepWarmSkippable(
   bot: Pick<Bot, 'primary' | 'kind' | 'role' | 'runtime_override' | 'keep_warm_rounds_max'> | undefined,
   project?: Pick<Project, 'work_mode' | 'role_policy'>,
@@ -30,8 +38,7 @@ export function keepWarmSkippable(
   if (!bot) return false
   if (bot.primary) return isClaudeHarness(bot.kind) || bot.kind === 'codex'
   if (bot.keep_warm_rounds_max != null) return keepWarmRoundsSupported(bot.kind) && run?.state === 'running'
-  if ((bot.runtime_override?.keep_warm ?? project?.role_policy?.advisor?.keep_warm) === false) return false
-  return bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') && project?.work_mode === true && run?.state === 'running'
+  return workModeKeepsWarm(bot, project) && run?.state === 'running'
 }
 
 export function keepWarmReplied(

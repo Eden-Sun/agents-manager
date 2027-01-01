@@ -131,9 +131,6 @@ if [ "\$1" = list ]; then
     exit 0
 fi
 case "\$*" in *"test -list"*) printf 'TestA\nTestB\nTestC\nTestD\nTestE\n' ;; esac
-if [ -n "\${FAKE_SWAP:-}" ] && [ "\$1" = test ]; then
-    cp -p "\$FAKE_SWAP" "$tmp/swap.ref" && echo swapped >"\$FAKE_SWAP" && touch -r "$tmp/swap.ref" "\$FAKE_SWAP"
-fi
 EOF
 chmod +x "$tmp/fake/go"
 
@@ -141,24 +138,16 @@ printf '\n' >>"$repo/godaemon/internal/quota/q.go"
 rc=0
 env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/quick.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
-    && grep -q "go GOMAXPROCS=4 test -race -timeout 1201s -p=4 -parallel=8 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
+    && grep -q "go GOMAXPROCS=4 test -race -timeout 1200s1ms[0-9]*ns -p=4 -parallel=8 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
     && ! grep -q 'internal/twohop' "$tmp/calls.log" \
-    && grep -q 'go GOMAXPROCS=4 test -timeout 1201s -p=4 -parallel=8 -run ' "$tmp/calls.log" \
+    && grep -q 'go GOMAXPROCS=4 test -timeout 1200s1ms[0-9]*ns -p=4 -parallel=8 -run ' "$tmp/calls.log" \
     && ! grep -q 'test -race.*agents-managerd-go' "$tmp/calls.log"; then
     ok "check.sh quick: runs direct+self with -race (4 cores), skips 2-hop, runs cmd without -race"
 else
     bad "check.sh quick calls unexpected (rc=${rc}): $(cat "$tmp/calls.log") / $(cat "$tmp/quick.out")"
 fi
 
-echo original >"$repo/godaemon/internal/leaf/data.txt"
-rc=0
-env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" FAKE_SWAP="$repo/godaemon/internal/leaf/data.txt" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/swap.out" 2>&1 || rc=$?
-if [ "$rc" != 0 ] && grep -q '帶著舊 mtime' "$tmp/swap.out"; then
-    ok "check.sh quick: a file swapped mid-run under its old mtime fails the check"
-else
-    bad "check.sh quick swap (rc=${rc}): $(cat "$tmp/swap.out")"
-fi
-rm "$repo/godaemon/internal/leaf/data.txt" "$tmp/calls.log"
+rm "$tmp/calls.log"
 
 guard_test="$(sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' "$ROOT/godaemon/cmd/agents-managerd-go/wire_test.go" | head -1)"
 quick_run() {

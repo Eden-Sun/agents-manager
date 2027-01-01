@@ -33,10 +33,7 @@ on_exit() {
         fi
         /bin/rm -rf "${CANARY_DIR}"
     fi
-    if declare -F go_cache_finish >/dev/null 2>&1 && ! go_cache_finish "$rc" && [ "$rc" = 0 ]; then
-        trap - EXIT
-        exit 1
-    fi
+    if declare -F go_cache_finish >/dev/null 2>&1; then go_cache_finish "$rc"; fi
     if [ "$rc" != 0 ]; then
         avail_kb="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
         if [ -n "${avail_kb:-}" ] && [ "$avail_kb" -lt "$DISK_LOW_KB" ] 2>/dev/null; then

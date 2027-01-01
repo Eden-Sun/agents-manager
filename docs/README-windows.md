@@ -57,7 +57,7 @@ Run the daemon and herdr with the same privileges: an elevated herdr server only
 
 Only this computer (`127.0.0.1`) can open the page by default.
 
-1. Open **Environment Settings → Hosts → Allow other devices to connect** and turn it on. The switch takes effect immediately.
+1. Open **Settings → Hosts → Allow other devices to connect** and turn it on. The switch takes effect immediately.
 2. When Windows Defender Firewall prompts, allow access on **Private networks** (avoid Public networks).
 3. Copy one of the LAN or Tailscale addresses shown in that panel and open it on your phone.
 
@@ -86,8 +86,8 @@ One-click updates of Agents Manager, herdr and the agent CLIs are not supported 
 - herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. The daemon keeps retrying the connection.
 - An agent CLI missing: bots of that kind cannot start.
 - The daemon re-reads the system and user `Path` from the registry on every check, so a tool installed after the daemon started is found without restarting it. After installing, press **Check again** in the web UI.
-- When herdr is installed but not reachable, the daemon starts the local herdr server and reconnects, both at startup and on **Check again**. This works only for a named herdr session; it does not start the default session. Apart from those two moments, Agents Manager never restarts a stopped herdr server.
-- The local herdr connection uses the default pipe. Set `HERDR_SOCKET_PATH` (for example `\\.\pipe\<name>`) to use another one.
+- When herdr is installed but not reachable, the daemon starts the local herdr server and reconnects, both at startup and on **Check again**. This covers named herdr sessions, including `agents-manager`, the one Agents Manager uses by default; it does not start herdr's own `default` session or a herdr older than 0.9.5. Apart from those two moments, Agents Manager never restarts a stopped herdr server.
+- The local herdr connection uses the named pipe of that session. `HERDR_SOCKET_PATH` (for example `\\.\pipe\<name>`) selects another pipe only when `config.toml` has `herdr_session = "default"` under `[server]`.
 
 **Settings → Setup** in the web UI shows the same list with commands to copy. Agents Manager does not run installers on Windows.
 
@@ -112,9 +112,9 @@ The daemon refuses paths that go through links where it matters: transcripts are
 The web UI shows "Not supported on Windows yet" for these, and the API answers `422 unsupported_on_windows`.
 
 - Web previews.
-- SSH remote hosts (adding one or reconnecting) and remote Cargo.
+- SSH remote hosts (adding one or reconnecting).
 - One-click updates of the daemon, herdr and the agent CLIs, and the CLI installer on this computer.
-- Shared folders.
+- Share links for bots.
 - Trusted transcript promotion.
 - Running POSIX shell commands on the local host.
 
@@ -129,6 +129,8 @@ Also different on Windows:
 - Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot open managed child agents.
 - The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
+- Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
+- The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
 - Windows Service, an installer, automatic start and code signing do not exist.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
@@ -136,7 +138,7 @@ Also different on Windows:
 ## Troubleshooting
 
 - **SmartScreen blocks `agents-managerd.exe`**: Click **More info → Run anyway**（其他資訊 → 仍要執行）. The binary is currently unsigned.
-- **`herdr` or a CLI shows as missing right after `winget install`**: Windows updates `PATH` only for newly opened processes. Close and restart `agents-managerd.exe` (or open a new PowerShell window) and click **Check again** in the web UI.
+- **`herdr` or a CLI shows as missing right after `winget install`**: Click **Check again** in the web UI; the daemon reads the updated `Path` itself and needs no restart. A PowerShell window that was already open keeps the old `PATH`, so open a new one to run the command there.
 - **`herdr` is installed but unreachable**: Make sure `agents-managerd.exe` and `herdr` run at the same privilege level (both standard user or both Administrator).
 - **Port 7788 is already in use**: Check whether another `agents-managerd.exe` window or a WSL2 daemon is already listening on 7788; stop one of them before starting again.
 - **Refuses to start with a `%APPDATA%\agents-manager` permission error**: Run the `icacls` command printed in the console window so only your Windows account can access the data directory.

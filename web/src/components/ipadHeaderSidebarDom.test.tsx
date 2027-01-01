@@ -72,7 +72,7 @@ test('平板直向 bot header 標題收斂寬度，把空間讓給額度條', ()
 
 test('平板右側有 Preview 直排頁籤時，Toast 往左讓開不蓋住頁籤', () => {
   const styles = css('../styles.css')
-  const media = block(styles, '.app:has(> .preview-col.rail) > .notices {')
+  const media = block(styles, '.app:has(> .preview-col.rail) > .notices-host .notices {')
   assert.match(media, /right: calc\(max\(12px, env\(safe-area-inset-right\)\) \+ 40px\);/)
-  assert.match(styles, /\.app:has\(> \.preview-col\.rail\):has\(> \.shelf:not\(\.open\)\) > \.notices \{\s*right: calc\(max\(12px, env\(safe-area-inset-right\)\) \+ 80px\);/)
+  assert.match(styles, /\.app:has\(> \.preview-col\.rail\):has\(> \.shelf:not\(\.open\)\) > \.notices-host \.notices \{\s*right: calc\(max\(12px, env\(safe-area-inset-right\)\) \+ 80px\);/)
 })

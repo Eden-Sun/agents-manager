@@ -1,6 +1,6 @@
 # Go daemon swap and rollback 操作手冊
 
-Go 是唯一的正式 daemon。Rust daemon、Rust→Go cutover 與 rollback-rust 已移除；這份手冊只剩 Go→Go 換版與人工 rollback-go。
+Go 是唯一的正式 daemon。這份手冊講 Go→Go 換版與人工 rollback-go；沒有退回 Rust 的路徑。
 
 ## Go to Go update
 

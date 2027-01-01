@@ -22,11 +22,6 @@ type scope map[string]*value
 
 func scanRepoReads(t *testing.T, godaemon, repo string) (map[repoRef]bool, []string) {
 	t.Helper()
-	return scanReads(t, godaemon, repo, false)
-}
-
-func scanReads(t *testing.T, godaemon, repo string, everyFile bool) (map[repoRef]bool, []string) {
-	t.Helper()
 	self, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +52,7 @@ func scanReads(t *testing.T, godaemon, repo string, everyFile bool) (map[repoRef
 		}
 		pkg := packageScope(files)
 		for path, f := range files {
-			if !everyFile && !strings.HasSuffix(path, "_test.go") {
+			if !strings.HasSuffix(path, "_test.go") {
 				continue
 			}
 			rel, err := filepath.Rel(repo, path)
