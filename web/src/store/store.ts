@@ -111,7 +111,7 @@ export interface ApiModelConflict {
 import { laterMark, serverUnread } from './sharedUnread'
 import { applyBotRead } from './botReadFrame'
 import { noteCallTalk } from './callTalkLive'
-import { isKeepWarmRequestId } from '../lib/keepWarm'
+import { isKeepWarmRequestId, keepWarmRoundsPatch } from '../lib/keepWarm'
 import { viewingBot } from './viewing'
 import {
   botKey,
@@ -3335,6 +3335,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       const callChanged = voiceCall !== undefined && bot !== undefined && JSON.stringify(bot.voiceCall ?? null) !== JSON.stringify(voiceCall)
       const patch: Partial<Bot> = {
         ...turboPatch(record),
+        ...keepWarmRoundsPatch(record),
         ...(limitChanged ? { limit_hit: limitHit } : {}),
         ...(callChanged ? { voiceCall } : {}),
       }

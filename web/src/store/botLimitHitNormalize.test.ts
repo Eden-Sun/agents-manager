@@ -81,3 +81,29 @@ test('bot_status：帶 limit_hit 就套到那顆 bot；清掉變 null；沒有�
   dispatchFrameForTest({ type: 'bot_status', data: { bot_id: 'top', host: 'local', connected: true, run: null, limit_hit: null } })
   assert.equal(find('top').limit_hit, null, '撞限被清掉')
 })
+
+test('bot_status 帶自動保溫次數：遞減、明確 null 清掉（過期或關閉）、重設；沒有這個 key 不動', async () => {
+  reset()
+  routeDaemon(() => json({}))
+  useStore.setState({
+    bots: [{ ...rawBot('top', null, null), kind: 'claude', keep_warm_rounds_max: 3, keep_warm_rounds_left: 3 }] as never,
+    runs: {},
+  })
+  const find = () => useStore.getState().bots.find((b) => b.id === 'top') as Bot
+  const status = (extra: Record<string, unknown>) =>
+    dispatchFrameForTest({ type: 'bot_status', data: { bot_id: 'top', host: 'local', connected: true, run: null, ...extra } })
+
+  status({ keep_warm_rounds_left: 2 })
+  assert.equal(find().keep_warm_rounds_left, 2, '遞減到 2')
+  assert.equal(find().keep_warm_rounds_max, 3, '次數上限不被沖掉')
+  status({ keep_warm_rounds_left: 1 })
+  assert.equal(find().keep_warm_rounds_left, 1, '遞減到 1')
+  status({})
+  assert.equal(find().keep_warm_rounds_left, 1, '沒有這個 key 不動')
+  status({ keep_warm_rounds_left: null })
+  assert.equal(find().keep_warm_rounds_left, null, '保溫過期清掉剩餘次數')
+  status({ keep_warm_rounds_max: null, keep_warm_rounds_left: null })
+  assert.equal(find().keep_warm_rounds_max, null, '關掉次數')
+  status({ keep_warm_rounds_max: 3, keep_warm_rounds_left: 3 })
+  assert.deepEqual([find().keep_warm_rounds_max, find().keep_warm_rounds_left], [3, 3], '重設回 3/3')
+})

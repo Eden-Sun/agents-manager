@@ -36,7 +36,7 @@ export function KeepWarmSkipButton({ botId, touch = false }: { botId: string; to
   }
   const fail = (e: unknown) => {
     const reason = e instanceof ApiError ? String(e.body.error ?? e.message) : String(e)
-    notify('error', reason === 'not_primary' ? t('只有主力，或工作模式中執行中的顧問（claude、codex）能設定不用保溫') : t('沒有切換：{reason}', { reason }))
+    notify('error', reason === 'not_primary' ? t('只有主力、工作模式中執行中的顧問，或一般模式中開了自動保溫的執行中 Bot（claude、codex）能設定不用保溫') : t('沒有切換：{reason}', { reason }))
   }
   const go = async () => {
     setBusy(true)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Message } from '../api/types.ts'
-import { isKeepWarmRequestId, keepWarmReplied, keepWarmSkippable } from './keepWarm.ts'
+import { isKeepWarmRequestId, keepWarmReplied, keepWarmRoundsPatch, keepWarmSkippable } from './keepWarm.ts'
 import { completesTurn, countUnreadTurns } from '../store/unread.ts'
 import { toMessage, toRun } from '../api/normalize.ts'
 
@@ -106,6 +106,16 @@ test('自動保溫次數：非釘選的 claude、codex 在執行中才可「不�
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'grok' }, project, running), false)
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'agy' }, project, running), false)
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude-api' }, project, running), false)
-  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', runtime_override: { keep_warm: false, keep_warm_rounds: 3 } }, project, running), false)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'muse-claude' }, project, running), true)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', runtime_override: { keep_warm: false, keep_warm_rounds: 3 } }, project, running), true, '設了次數就蓋過 keep_warm 關')
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', keep_warm_rounds_max: null, runtime_override: { keep_warm: false } }, project, running), false)
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', keep_warm_rounds_max: null }, project, running), false)
+})
+
+test('keepWarmRoundsPatch：只收有給的兩個欄位，明確 null 也收（清掉或過期）', () => {
+  assert.deepEqual(keepWarmRoundsPatch({ keep_warm_rounds_max: 3, keep_warm_rounds_left: 2 }), { keep_warm_rounds_max: 3, keep_warm_rounds_left: 2 })
+  assert.deepEqual(keepWarmRoundsPatch({ keep_warm_rounds_left: null }), { keep_warm_rounds_left: null })
+  assert.deepEqual(keepWarmRoundsPatch({ keep_warm_rounds_max: 'x' }), { keep_warm_rounds_max: null })
+  assert.deepEqual(keepWarmRoundsPatch({ run: null }), {})
+  assert.deepEqual(keepWarmRoundsPatch(null), {})
 })

@@ -242,3 +242,29 @@ test('自動保溫次數：非釘選執行中的 claude 顯示「保溫剩 x/y �
   assert.equal(btn(), null)
   assert.equal(document.querySelector('.keep-warm-rounds-left'), null)
 })
+
+test('「不用保溫」被 daemon 拒（not_primary）：錯誤說明含一般模式的自動保溫', async () => {
+  const { id } = await running('am-claude')
+  await mock.request('PATCH', `/bots/${id}`, { primary: false })
+  await useStore.getState().refreshState()
+  useStore.setState((s) => ({ bots: s.bots.map((b) => (b.id === id ? { ...b, keep_warm_rounds_max: 3, keep_warm_rounds_left: 3 } : b)) }))
+  await smallContext(id)
+  const realNotify = useStore.getState().notify
+  const messages: string[] = []
+  useStore.setState({ notify: ((kind: string, ...rest: unknown[]) => (messages.push(String(rest[0])), (realNotify as (...a: unknown[]) => unknown)(kind, ...rest))) as typeof realNotify })
+  await mount(<KeepWarmSkipButton botId={id} />)
+  await click(btn()!)
+  await act(async () => {})
+  assert.ok(messages.some((m) => m.includes('一般模式中開了自動保溫')), `實際訊息：${messages.join(' | ')}`)
+  await mock.request('PATCH', `/bots/${id}`, { primary: true })
+})
+
+test('自動保溫次數：muse-claude 設了次數就能不用保溫，即使 keep_warm 關著', async () => {
+  const { id } = await running('am-muse-claude')
+  await mock.request('PATCH', `/bots/${id}`, { runtime_override: { keep_warm: false, keep_warm_rounds: 3 } })
+  await useStore.getState().refreshState()
+  const res = (await mock.request('POST', `/bots/${id}/keep-warm/skip`, { skip: true })) as { keep_warm_skip: boolean }
+  assert.equal(res.keep_warm_skip, true)
+  await mock.request('POST', `/bots/${id}/keep-warm/skip`, { skip: false })
+  await mock.request('PATCH', `/bots/${id}`, { runtime_override: null })
+})

@@ -149,3 +149,11 @@ test('釘成主力：顯示剩餘次數與取代主力保溫排程的提示；�
   assert.equal(saveButton().disabled, true)
   assert.match(kwText(), /次數請填 1 到 12 的整數/)
 })
+
+test('非主力 codex：設了自動保溫次數就不再顯示「非主力的 codex 不保溫」；沒設仍顯示', async () => {
+  await setupStandard({ ...mk('executor'), kind: 'codex', primary: false } as Bot)
+  assert.match(document.querySelector('.rt-fields')?.textContent ?? '', /非主力的 codex 不保溫/)
+  await act(async () => kwCheck()!.click())
+  await act(async () => {})
+  assert.equal(document.querySelector('.rt-fields')?.textContent?.includes('非主力的 codex 不保溫'), false)
+})

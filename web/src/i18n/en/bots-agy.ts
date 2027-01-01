@@ -145,7 +145,7 @@ export default {
   '↩ 進入 · ⌘↩ 直接選擇 · ← 上一層 · ↑↓ 移動': '↩ Enter · ⌘↩ Select directly · ← Up · ↑↓ Navigate',
   '選擇「{name}」': 'Select "{name}"',
   '選擇這一層': 'Select this folder',
-  '只有主力，或工作模式中執行中的顧問（claude、codex）能設定不用保溫': 'Only primary Claude and Codex Bots, or running advisors in work mode, can be configured with Frozen',
+  '只有主力、工作模式中執行中的顧問，或一般模式中開了自動保溫的執行中 Bot（claude、codex）能設定不用保溫': 'Only primary Bots, running advisors in work mode, or running Claude and Codex Bots in standard mode with auto keep-warm on can be set to Frozen',
   '沒有切換：{reason}': 'Not toggled: {reason}',
   '已設定不用保溫：這一輪閒置不保溫、也不熱壓；有新活動就自動恢復。點一下取消': 'Set to Frozen: no keep warm or auto-compress this cycle; resumes on new activity. Click to cancel',
   '保溫回覆已到、快取仍熱；點一下停止這一輪閒置保溫，有新活動就自動恢復': 'Keep warm response arrived and cache is warm; click to stop keep warm for this idle cycle, resumes on new activity',

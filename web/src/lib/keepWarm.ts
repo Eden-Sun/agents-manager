@@ -12,6 +12,16 @@ export function keepWarmRoundsSupported(kind: Bot['kind'] | null | undefined): b
   return isClaudeHarness(kind) || kind === 'codex'
 }
 
+export function keepWarmRoundsPatch(v: unknown): Partial<Bot> {
+  if (!v || typeof v !== 'object') return {}
+  const raw = v as Record<string, unknown>
+  const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+  const out: Partial<Bot> = {}
+  if ('keep_warm_rounds_max' in raw) out.keep_warm_rounds_max = num(raw.keep_warm_rounds_max)
+  if ('keep_warm_rounds_left' in raw) out.keep_warm_rounds_left = num(raw.keep_warm_rounds_left)
+  return out
+}
+
 export function keepWarmSkippable(
   bot: Pick<Bot, 'primary' | 'kind' | 'role' | 'runtime_override' | 'keep_warm_rounds_max'> | undefined,
   project?: Pick<Project, 'work_mode' | 'role_policy'>,
@@ -19,7 +29,7 @@ export function keepWarmSkippable(
 ): boolean {
   if (!bot) return false
   if (bot.primary) return isClaudeHarness(bot.kind) || bot.kind === 'codex'
-  if (bot.keep_warm_rounds_max != null && bot.runtime_override?.keep_warm !== false) return keepWarmRoundsSupported(bot.kind) && run?.state === 'running'
+  if (bot.keep_warm_rounds_max != null) return keepWarmRoundsSupported(bot.kind) && run?.state === 'running'
   if ((bot.runtime_override?.keep_warm ?? project?.role_policy?.advisor?.keep_warm) === false) return false
   return bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') && project?.work_mode === true && run?.state === 'running'
 }
