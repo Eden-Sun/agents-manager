@@ -154,7 +154,7 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 2. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
-Previews, SSH remote hosts, one-click updates, shared folders, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+Previews, SSH remote hosts, one-click updates, share links, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 ## Data and security
 

@@ -154,7 +154,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.6.0-windows-x64.zip` 并解压。
 3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
-Windows 尚不支持：预览、SSH 远程主机、一键更新、共享文件夹、受管的子 agent、给 bot 打电话、语音会议。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
+Windows 尚不支持：预览、SSH 远程主机、一键更新、分享链接、受管的子 agent、给 bot 打电话、语音会议。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
 
 ## 数据与安全
 

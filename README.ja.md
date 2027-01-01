@@ -154,7 +154,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.6.0-windows-x64.zip` をダウンロードして展開します。
 3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
 
-プレビュー、SSH リモートホスト、ワンクリック更新、共有フォルダー、管理対象の子 agent、bot への通話、音声会議は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
+プレビュー、SSH リモートホスト、ワンクリック更新、共有リンク、管理対象の子 agent、bot への通話、音声会議は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 
 ## データとセキュリティ
 
