@@ -835,6 +835,27 @@ func TestChildDoneBackgroundReportedAndAgainAfterFinish(t *testing.T) {
 	}
 }
 
+func TestChildDoneBackgroundFinishSurvivesAKeepWarmPing(t *testing.T) {
+	t.Parallel()
+	f := newCD(t, "hook", "completed")
+	f.busy("parent-background-reconcile")
+	f.bg.set(f.childRun, 1)
+	f.notify(f.cturn)
+	f.exec("UPDATE turns SET status='completed',completed_at=? WHERE id='parent-background-reconcile'", db.Now())
+	f.exec("UPDATE turns SET status='in_flight',delivery='ok',run_id=? WHERE conversation_id=? AND client_request_id=?", f.parentRun, f.parentConv, f.base())
+	f.sweep()
+	ping := f.addTurn("pong")
+	f.exec("UPDATE turns SET queue_class='daemon',client_request_id='keep-warm:a' WHERE id=?", ping)
+	f.exec("UPDATE runs SET agent_status_since=? WHERE id=?", db.Now(), f.childRun)
+	f.notify(ping)
+	f.bg.set(f.childRun, 0)
+	f.sweep()
+	f.sweep()
+	if n := f.all(); n != 2 || !strings.Contains(f.lastNotice(), "背景工作已結束") || strings.Contains(f.lastNotice(), "pong") {
+		t.Fatal(n, f.lastNotice())
+	}
+}
+
 func TestChildDoneWaitsForIdleAndPersists(t *testing.T) {
 	t.Parallel()
 	f := newCD(t, "hook", "completed")
@@ -1080,6 +1101,7 @@ func TestChildDoneKeepWarmPingsNeverNotifyTheParent(t *testing.T) {
 	for i, crid := range []string{"keep-warm:a", "keep-warm:a:1", "keep-warm:a:2"} {
 		ping := f.addTurn("pong")
 		f.exec("UPDATE turns SET queue_class='daemon',client_request_id=? WHERE id=?", crid, ping)
+		f.exec("UPDATE runs SET agent_status_since=? WHERE id=?", db.Now(), f.childRun)
 		f.notify(ping)
 		f.sweep()
 		if f.all() != 1 {
