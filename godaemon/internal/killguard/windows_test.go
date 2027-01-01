@@ -195,6 +195,18 @@ func TestPOSIXModeHasNoWindowsRules(t *testing.T) {
 	}
 }
 
+func TestEmptyStringBeforeAmpersandDoesNotPanic(t *testing.T) {
+	for _, cmd := range []string{`Write-Host ""&& Stop-Process -Name node`, `git commit -m ""& taskkill /F /IM node.exe`} {
+		for _, mode := range []Mode{ModePOSIX, ModeWindowsBash, ModePowerShell, modeCmdShell} {
+			v, _ := checkIn(mode, cmd)
+			want := mode == ModePowerShell || mode != ModePOSIX && strings.Contains(cmd, "taskkill")
+			if v.Denied != want {
+				t.Errorf("%q mode %d: denied=%v (%s)", cmd, mode, v.Denied, v.Reason)
+			}
+		}
+	}
+}
+
 func TestModeIsChosenFromHostProviderAndTool(t *testing.T) {
 	old := hostOS
 	defer func() { hostOS = old }()

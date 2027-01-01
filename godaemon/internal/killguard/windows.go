@@ -200,7 +200,7 @@ func parseWindows(text string, ps bool) winScript {
 			}
 		case c == ' ' || c == '\t' || c == '\r':
 			flush()
-		case c == '&' && f.has && strings.HasSuffix(string(f.cur[len(f.cur)-1:]), ">"):
+		case c == '&' && len(f.cur) > 0 && f.cur[len(f.cur)-1] == '>':
 			put(c)
 		case c == '|' && next != '|':
 			end(true)
