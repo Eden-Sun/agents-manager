@@ -4837,6 +4837,8 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 
 ## 14. 每台主機各自的額度
 
+- **額度預估**（`internal/quota/forecast` 純函式＋`internal/quota/forecastsvc`）：`GET /api/quota` 帶每個窗與每個 pool 的估計（欄位見 API.md「額度預估」）。只供資訊，挑帳號、擋派送、停工都不讀它。不明（含讀樣本失敗）一律 `unknown`，不算 `ample`；已記錄的撞限與預測不足分開表示。`agm quota` 預設仍印 JSON，`--brief` 每個帳號與 pool 一行；`agm health` 加一行 `quota_estimate`。daemon 重啟後第一次讀取要載入 21 天樣本，之後只讀增量。
+
 **額度屬於它被讀到的那台主機**。標題列一次只顯示一台：預設本機，點進 ssh 主機上的 bot 或專案時換成那台（使用者決定：切換，不並列）。
 
 ### 14.1 Key 與資料形狀

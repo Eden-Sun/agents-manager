@@ -953,6 +953,9 @@
           "null"
         ],
         "properties": {
+          "forecast": {
+            "$ref": "#/components/schemas/QuotaForecast"
+          },
           "used_pct": {
             "type": "number"
           },
@@ -1014,6 +1017,9 @@
           "null"
         ],
         "properties": {
+          "forecast": {
+            "$ref": "#/components/schemas/QuotaPoolForecasts"
+          },
           "five_hour": {
             "$ref": "#/components/schemas/QuotaWindow"
           },
@@ -1192,6 +1198,88 @@
           "updated_at"
         ],
         "additionalProperties": false
+      },
+      "QuotaForecast": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "ample",
+              "watch",
+              "short",
+              "unknown"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "limit_hit": {
+            "type": "boolean"
+          },
+          "provisional": {
+            "type": "boolean"
+          },
+          "left_pct": {
+            "type": "number"
+          },
+          "hours_to_reset": {
+            "type": "number"
+          },
+          "need_pct": {
+            "type": "number"
+          },
+          "cover": {
+            "type": "number"
+          },
+          "runout_hours": {
+            "type": "number"
+          },
+          "history_hours": {
+            "type": "number"
+          },
+          "closed_windows": {
+            "type": "integer"
+          },
+          "reading_age_secs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      "QuotaPoolForecasts": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "ample",
+                "watch",
+                "short",
+                "unknown"
+              ]
+            },
+            "window": {
+              "type": "string"
+            },
+            "limit_hit": {
+              "type": "boolean"
+            },
+            "provisional": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "verdict",
+            "window"
+          ],
+          "additionalProperties": false
+        }
       },
       "Quota": {
         "description": "Cached quota per key: `<kind>` or `<kind>:<identity>` for the local host, `<host>/<kind>[:<identity>]` for remote hosts. A known key with no reading yet is null.",

@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota/forecastsvc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/resetsnooze"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
@@ -55,6 +56,11 @@ func wireMiscState(c *core) error {
 	}
 	if c.run.quotaStore != nil {
 		rt.History = c.run.quotaStore.History
+		rt.Forecast = (&forecastsvc.Service{
+			Readings: c.run.quotaStore.Readings,
+			Samples:  qm.SQLCache{DB: c.conn}.SamplesSince,
+			Now:      c.rt.Clock.Now,
+		}).Annotate
 	}
 	if c.rt.Mode != ports.ModeLive {
 		c.sealQuotaActions(&rt)

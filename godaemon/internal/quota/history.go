@@ -180,3 +180,21 @@ func (c SQLCache) HistorySamples(ctx context.Context, keys []string, since, unti
 	}
 	return out, rows.Err()
 }
+
+func (c SQLCache) SamplesSince(ctx context.Context, since time.Time) ([]HistorySample, error) {
+	rows, err := c.DB.QueryContext(ctx, `SELECT key, pool, plan, five_used, five_resets_at, week_used, week_resets_at, at
+		FROM quota_samples INDEXED BY idx_quota_samples_at WHERE at >= ? AND pool NOT LIKE ?`, since.UTC().Format(sampleLayout), coldPoolPrefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HistorySample
+	for rows.Next() {
+		var s HistorySample
+		if err := rows.Scan(db.StrictDests(&s.Key, &s.Pool, &s.Plan, &s.FiveUsed, &s.FiveResetsAt, &s.WeekUsed, &s.WeekResetsAt, &s.At)...); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

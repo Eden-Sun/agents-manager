@@ -573,8 +573,81 @@ def cmd_state(client: Client, cfg: dict, args) -> object:
 def cmd_supervisor(client: Client, cfg: dict, args) -> object:
     return client.get("/api/supervisor")
 
+QUOTA_POOL_ORDER = ("main", "fable", "argon", "claude_gpt")
+QUOTA_OLD_READING_SECS = 30 * 60
+
+
+class Text(str):
+    """原樣印出、不包成 JSON 的指令輸出。"""
+
+
+def _quota_pools(quota: object):
+    kinds = quota.get("kinds") if isinstance(quota, dict) else None
+    for key, cell in sorted((kinds or {}).items()):
+        pools = cell.get("forecast") if isinstance(cell, dict) else None
+        if not isinstance(pools, dict):
+            continue
+        order = [p for p in QUOTA_POOL_ORDER if p in pools]
+        order += sorted(p for p in pools if p not in QUOTA_POOL_ORDER)
+        for pool in order:
+            summary = pools[pool]
+            window = cell.get(summary.get("window"))
+            detail = window.get("forecast") if isinstance(window, dict) else None
+            yield key, pool, summary, detail or {}
+
+
+def _quota_word(summary: dict) -> str:
+    if summary.get("limit_hit"):
+        return "limit hit"
+    return {"ample": "ample", "watch": "watch", "short": "short (estimate)"}.get(summary.get("verdict"), "unknown")
+
+
+def quota_brief(quota: object) -> str:
+    lines = []
+    for key, pool, summary, detail in _quota_pools(quota):
+        word = _quota_word(summary)
+        if word == "unknown" and detail.get("reason"):
+            word = f"unknown ({detail['reason']})"
+        parts = [word]
+        if "left_pct" in detail:
+            parts.append(f"about {detail['left_pct']:.0f}% left")
+        if "hours_to_reset" in detail:
+            parts.append(f"reset in about {detail['hours_to_reset']:.1f}h")
+        if "need_pct" in detail:
+            parts.append(f"expected use about {detail['need_pct']:.0f}%")
+        parts.append(f"limiting window {summary.get('window')}")
+        if summary.get("provisional"):
+            parts.append("provisional")
+        age = detail.get("reading_age_secs")
+        if age is not None and age >= QUOTA_OLD_READING_SECS:
+            parts.append(f"reading {age // 60}m old")
+        lines.append(f"{key} {pool}: " + ", ".join(parts))
+    return "\n".join(lines) if lines else "quota estimate: unknown (the daemon sent no forecast)"
+
+
+def quota_summary(quota: object) -> str:
+    named: dict[str, list[str]] = {}
+    for key, pool, summary, _ in _quota_pools(quota):
+        named.setdefault(_quota_word(summary), []).append(f"{key} {pool}")
+    if not named:
+        return "quota estimate: unknown (the daemon sent no forecast)"
+    parts = []
+    for word in ("limit hit", "short (estimate)", "watch", "unknown", "ample"):
+        if word in named:
+            who = "" if word in ("unknown", "ample") else f" ({', '.join(named[word])})"
+            parts.append(f"{len(named[word])} {word}{who}")
+    return "quota estimate: " + ", ".join(parts)
+
+
 def cmd_health(client: Client, cfg: dict, args) -> object:
-    return client.get("/api/supervisor/health")
+    health = client.get("/api/supervisor/health")
+    if not isinstance(health, dict):
+        return health
+    try:
+        line = quota_summary(client.get("/api/quota"))
+    except AgmError as e:
+        line = f"quota estimate: unknown ({e.to_json().get('error')})"
+    return {**health, "quota_estimate": line}
 
 def cmd_supervisor_action(client: Client, cfg: dict, args) -> object:
     return client.post(f"/api/supervisor/{args.action}", {})
@@ -2536,10 +2609,13 @@ def cmd_models(client: Client, cfg: dict, args) -> object:
     return client.get("/api/models", query)
 
 def cmd_quota(client: Client, cfg: dict, args) -> object:
+    if getattr(args, "brief", False) and getattr(args, "probe", False):
+        raise AgmError("bad_args", "--brief 不能配 --probe", 2)
     if not getattr(args, "probe", False):
         if args.account or args.host:
             raise AgmError("bad_args", "--account／--host 只配 --probe 用", 2)
-        return client.get("/api/quota")
+        quota = client.get("/api/quota")
+        return Text(quota_brief(quota)) if getattr(args, "brief", False) else quota
     query = {k: v for k, v in (("kind", args.kind), ("account", args.account), ("host", args.host)) if v}
     if getattr(args, "timeout", None) is None:
         client.timeout = QUOTA_PROBE_TIMEOUT
@@ -3699,6 +3775,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--kind", default="claude", choices=["claude"], help="目前只有 claude 有強制探測")
     s.add_argument("--account", help="身份名（cc0、cc1…）；省略＝預設帳號")
     s.add_argument("--host", help="主機名；省略＝本機")
+    s.add_argument("--brief", action="store_true", help="每個帳號與 pool 一行的額度預估（預設仍印 JSON）")
     s.set_defaults(func=cmd_quota)
     qsub = s.add_subparsers(dest="quota_cmd")
     h = qsub.add_parser("history", help="讀某身份的額度歷史樣本與每段已用百分比差值")
@@ -3819,6 +3896,9 @@ def main(argv: list[str] | None = None) -> int:
     code = 0
     if isinstance(out, Exit):
         out, code = out.out, out.code
+    if isinstance(out, Text):
+        sys.stdout.write(out + "\n")
+        return code
     json.dump(out, sys.stdout, ensure_ascii=False, indent=indent, default=str)
     sys.stdout.write("\n")
     return code
