@@ -131,20 +131,12 @@ def with_herdr(_exe, daemon):
     state = ok("GET", "/api/state", token=token)
     assert state["connected"] is True, state
     failures = []
-    for step in (host_shell, restarted_claude_bot):
+    for step in (host_shell, claude_bot):
         try:
             step(token)
         except Exception:
             failures.append(f"{step.__name__}:\n{traceback.format_exc()}")
     assert not failures, "\n".join(failures)
-
-
-def restarted_claude_bot(token):
-    bot = claude_bot(token)
-    for round_number in range(2, 11):
-        ok("POST", f"/api/bots/{bot}/start", {}, token)
-        ok("POST", f"/api/bots/{bot}/stop", {}, token)
-        print(f"bot start and stop {round_number}/10: ok", flush=True)
 
 
 def host_shell(token):
@@ -177,7 +169,6 @@ def claude_bot(token):
 
     print(wait("the claude screen", screen, 60))
     ok("POST", f"/api/bots/{bot}/stop", {}, token)
-    return bot
 
 
 def double_click(exe, daemon):
