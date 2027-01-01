@@ -23,11 +23,6 @@ type limitHitEvent struct {
 	Source string
 }
 
-type seriesKey struct {
-	Account string
-	Pool    string
-}
-
 type evalStats struct {
 	Series         string  `json:"series"`
 	Pool           string  `json:"pool"`
@@ -217,6 +212,8 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 				if !ranOut {
 					st.ShortDidNot++
 				}
+			case forecast.VerdictUnknown:
+				st.Unknown++
 			default:
 				st.Unknown++
 			}
