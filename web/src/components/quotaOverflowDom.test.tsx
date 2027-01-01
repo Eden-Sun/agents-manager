@@ -10,6 +10,7 @@ import { PHONE_LANDSCAPE_QUERY } from '../hooks/useMediaQuery'
 import { hiddenCells } from './quotaOverflow'
 import { QuotaStrip } from './QuotaStrip'
 
+const stripCss = await readFile(new URL('./quotaStrip.css', import.meta.url), 'utf8')
 const balanceCss = await readFile(new URL('./balanceQuotaChip.css', import.meta.url), 'utf8')
 
 afterEach(unmountAll)
@@ -214,6 +215,7 @@ it('橫放手機：不量、沒有 +N，餘額的 2x2 規則也套不到', async
     await mountStrip()
     assert.ok(noPill())
     assert.equal(document.querySelector('.quota-open')!.hasAttribute('data-fit'), false)
+    assert.equal(document.querySelector('.quota-open')!.hasAttribute('data-grow'), false)
     assert.equal(cells().filter((c) => c.hasAttribute('data-overflow')).length, 0)
     assert.match(balanceCss, /\.quota-open\[data-fit\] ~ \.quota-api-group\[data-count='4'\]\s*\{[^}]*grid-template-columns/)
   } finally {
@@ -424,23 +426,6 @@ it('讓寬反而讓露出的格子變少時不讓', async () => {
   }
 })
 
-it('額度列被 max-width 卡住時，讓出的寬度只算到上限', async () => {
-  for (const [max, width, shown] of [[290, '', 2], [320, '230px', 3]] as const) {
-    const style = document.head.appendChild(document.createElement('style'))
-    style.textContent = `.quota-strip { max-width: ${max}px }`
-    const restore = headLayout(() => 250 + 281, [100, 100, 100])
-    try {
-      await mountHead()
-      assert.equal(head().style.width, width, `${max}`)
-      assert.equal(hiddenNow().filter((h) => !h).length, shown, `${max}`)
-    } finally {
-      await unmountAll()
-      restore()
-      style.remove()
-    }
-  }
-})
-
 it('額度列拿掉後，標題的寬度與記號一起還原', async () => {
   const restore = headLayout(() => 250 + 281, [100, 100, 100])
   try {
@@ -452,4 +437,52 @@ it('額度列拿掉後，標題的寬度與記號一起還原', async () => {
   } finally {
     restore()
   }
+})
+
+const openEl = () => document.querySelector<HTMLElement>('.quota-open')!
+
+it('中間太寬的格子收進 +N，後面放得下的窄格照原本順序露出', async () => {
+  let width = 2000
+  const dom = hugLayout(() => width, 80, [97, 191, 105])
+  try {
+    await mountStrip()
+    width = 97 + 105 + 40 + 80 + 2
+    await dom.fire()
+    assert.deepEqual(hiddenNow(), [false, true, false])
+  } finally {
+    dom.restore()
+  }
+})
+
+it('量寬度前先拿掉 data-grow、決定完再放回去：撐寬的格子不會回頭影響取捨', async () => {
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+  const restore = layout(100 + 100 + 100 + 2)
+  Object.defineProperty(proto, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains('quota-hp') ? (this.parentElement?.hasAttribute('data-grow') ? 600 : 100) : 0
+    },
+  })
+  try {
+    await mountStrip()
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        cells()[0]!.insertAdjacentHTML('beforeend', '<i></i>')
+      })
+      assert.ok(noPill())
+      assert.deepEqual(hiddenNow(), [false, false, false])
+      assert.equal(openEl().hasAttribute('data-grow'), true)
+    }
+  } finally {
+    restore()
+  }
+})
+
+it('撐滿剩餘寬度的樣式只在桌機的 data-fit 列，手機沒有', () => {
+  const desktop = stripCss.slice(stripCss.lastIndexOf('@media (width > 640px)'))
+  assert.match(desktop, /\.quota-strip:has\(> \.quota-open\[data-fit\]\)\s*\{\s*max-width: none;/)
+  assert.match(desktop, /\.quota-open\[data-fit\]\s*\{\s*flex: 1 1 auto;/)
+  assert.match(desktop, /\[data-fit\]\[data-grow\][^{]*\.q-rows\s*\{\s*grid-template-columns: max-content minmax\(34px, 1fr\)/)
+  for (const block of stripCss.split('@media').filter((b) => b.startsWith(' (width <= 640px)'))) assert.doesNotMatch(block, /data-grow/)
+  assert.doesNotMatch(stripCss.slice(0, stripCss.lastIndexOf('@media (width > 640px)')), /data-grow/)
 })

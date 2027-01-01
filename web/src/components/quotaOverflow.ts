@@ -74,18 +74,11 @@ function spare(wrap: HTMLElement, open: HTMLElement): number {
   return available
 }
 
-function reclaimable(title: HTMLElement, sub: HTMLElement, wrap: HTMLElement): number {
-  const spareTitle = boxWidth(title) - titleFloor(title, sub)
-  const max = getComputedStyle(wrap).maxWidth
-  const headroom = max.endsWith('px') ? px(max) - (boxWidth(wrap) || wrap.clientWidth) : Infinity
-  return Math.floor(Math.min(spareTitle, headroom))
-}
-
 function squeezeTitle(title: HTMLElement, wrap: HTMLElement, open: HTMLElement, fits: (available: number) => boolean[], widths: number[], hidden: boolean[]): boolean[] {
   const sub = title.querySelector<HTMLElement>(':scope > .main-title-sub')
   if (!sub) return hidden
   const full = boxWidth(title)
-  const give = reclaimable(title, sub, wrap)
+  const give = Math.floor(full - titleFloor(title, sub))
   const available = spare(wrap, open)
   let best = hidden
   let bestGive = 0
@@ -109,6 +102,7 @@ function squeezeTitle(title: HTMLElement, wrap: HTMLElement, open: HTMLElement, 
 function fit(wrap: HTMLElement, open: HTMLElement): number {
   const title = titleOf(wrap)
   release(title)
+  open.removeAttribute('data-grow')
   const cells = [...open.querySelectorAll<HTMLElement>(':scope > .quota-hp')]
   for (const c of cells) c.removeAttribute('data-overflow')
   const widths = cells.map(outerWidth)
@@ -117,6 +111,7 @@ function fit(wrap: HTMLElement, open: HTMLElement): number {
   let hidden = fits(spare(wrap, open))
   if (title && hidden.includes(true)) hidden = squeezeTitle(title, wrap, open, fits, widths, hidden)
   cells.forEach((c, i) => c.toggleAttribute('data-overflow', hidden[i]))
+  open.setAttribute('data-grow', '')
   return count(hidden)
 }
 
@@ -129,6 +124,7 @@ export function useQuotaOverflow(wrap: RefObject<HTMLElement | null>, enabled: b
     if (!enabled) {
       for (const c of open.querySelectorAll('[data-overflow]')) c.removeAttribute('data-overflow')
       release(titleOf(strip))
+      open.removeAttribute('data-grow')
       setCount(0)
       return
     }
@@ -159,6 +155,7 @@ export function useQuotaOverflow(wrap: RefObject<HTMLElement | null>, enabled: b
       content?.disconnect()
       size?.disconnect()
       release(title)
+      open.removeAttribute('data-grow')
     }
   })
   return count

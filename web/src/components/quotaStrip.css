@@ -1358,7 +1358,6 @@
 }
 
 .main-head .quota-open[data-fit] {
-  flex: 0 1 auto;
   overflow: hidden;
 }
 
@@ -1403,4 +1402,42 @@
 .quota-more:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+@media (width > 640px) {
+  .main-head > .quota-strip:has(> .quota-open[data-fit]) {
+    max-width: none;
+  }
+
+  .main-head .quota-open[data-fit] {
+    flex: 1 1 auto;
+  }
+
+  .main-head .quota-open[data-fit] > .quota-update {
+    margin-left: 0;
+  }
+
+  .main-head .quota-open[data-fit][data-grow] > .quota-hp:not(:is(.no-reading, .exhausted-mini:not(:has(> .q-mini-rows)))) {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+
+  .main-head .quota-open[data-fit][data-grow]:not(:has(> .quota-hp:not([data-overflow], :is(.no-reading, .exhausted-mini:not(:has(> .q-mini-rows)))))) > :is(.quota-hp:not([data-overflow]), .quota-more) {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+
+  .main-head .quota-open[data-fit][data-grow] > .quota-hp > :is(.q-cell-stack, .q-cell-body, .q-mini-rows),
+  .main-head .quota-open[data-fit][data-grow] .q-cell-stack > .q-cell-body,
+  .main-head .quota-open[data-fit][data-grow] .q-cell-body > .q-rows {
+    flex: 1 1 auto;
+  }
+
+  .main-head .quota-open[data-fit][data-grow] .q-cell-body > .q-rows {
+    grid-template-columns: max-content minmax(34px, 1fr) max-content max-content;
+  }
+
+  .main-head .quota-open[data-fit][data-grow] > .quota-hp.agy .q-cell-body > .q-rows {
+    grid-template-columns: max-content minmax(33px, 1fr) max-content max-content;
+  }
 }
