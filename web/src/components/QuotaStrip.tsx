@@ -1497,7 +1497,7 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
           </p>
           {reason === 'missing' ? (
             <span className="quota-pop-actions">
-              {entry.kind !== 'agy' ? <InstallKindButton host={host} kind={entry.kind} /> : null}
+              {entry.kind !== 'agy' && !windowsLocal ? <InstallKindButton host={host} kind={entry.kind} /> : null}
               <SkipKindButton host={host} kind={entry.kind} />
             </span>
           ) : null}

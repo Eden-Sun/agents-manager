@@ -423,4 +423,40 @@ func TestIdentityCommandsForWindowsPowerShell(t *testing.T) {
 	if got, _ := IdentityLogoutCommand("agy", nil, true); got != `Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath "$env:USERPROFILE/.gemini/antigravity-cli/antigravity-oauth-token"` {
 		t.Errorf("agy default: %s", got)
 	}
+	if got, _ := IdentityLoginCommandAt("codex", `C:\Program Files\codex\codex.cmd`, env, true); !strings.Contains(got, `& 'C:\Program Files\codex\codex.cmd' login --device-auth`) {
+		t.Errorf("binPath login: %s", got)
+	}
+	if got, _ := IdentityLogoutCommandAt("claude", `C:\Users\o'neil\claude.exe`, nil, true); got != `& 'C:\Users\o''neil\claude.exe' auth logout` {
+		t.Errorf("binPath logout: %s", got)
+	}
+	if got, _ := IdentityLoginCommandAt("codex", "/usr/local/bin/codex", map[string]string{"CODEX_HOME": "/h"}, false); got != "env CODEX_HOME='/h' codex login --device-auth" {
+		t.Errorf("posix unchanged: %s", got)
+	}
+}
+
+func TestClearIdentityLoggedOutResetsOnlyFalse(t *testing.T) {
+	info := UnknownIdentity("cc1", "claude", SourceConfig, nil)
+	info.LoggedIn = boolp(false)
+	ht := &HostTools{Identities: map[string]IdentityInfo{"cc1": info}}
+	if !ClearIdentityLoggedOut(ht, "cc1", "after win login", "NOW") {
+		t.Fatal("expected logged-out identity to clear")
+	}
+	got := ht.Identities["cc1"]
+	if got.LoggedIn != nil || !eqStr(got.Reason, strp("after win login")) {
+		t.Fatalf("cleared: %+v", got)
+	}
+	if ClearIdentityLoggedOut(ht, "cc1", "again", "NOW") {
+		t.Fatal("already unknown should not report change")
+	}
+	in := UnknownIdentity("cc2", "claude", SourceConfig, nil)
+	in.LoggedIn = boolp(true)
+	ht.Identities["cc2"] = in
+	if ClearIdentityLoggedOut(ht, "cc2", "after win login", "NOW") {
+		t.Fatal("logged-in identity must not be cleared")
+	}
+	next := UnknownIdentity("cc1", "claude", SourceConfig, nil)
+	CarryOver(&next, &got)
+	if next.LoggedIn != nil {
+		t.Fatalf("carry over after clear must stay unknown: %+v", next)
+	}
 }

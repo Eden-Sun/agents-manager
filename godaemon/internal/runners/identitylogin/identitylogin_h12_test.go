@@ -315,7 +315,7 @@ func TestRecheckWithStaleGenerationWritesNothing(t *testing.T) {
 		t.Fatalf("rechecker calls = %d, want 0", calls)
 	}
 	fence := ports.HostFence{HostID: "local", Generation: 1}
-	rig.svc.finish(context.Background(), watched{host: "local", identity: "cc1", kind: "claude", logout: false, fence: fence, shell: hostshell.Shell{PaneID: "pane-1"}})
+	rig.svc.finish(context.Background(), watched{host: "local", identity: "cc1", kind: "claude", logout: false, fence: fence, shell: hostshell.Shell{PaneID: "pane-1"}}, true)
 	rig.prompts.mu.Lock()
 	defer rig.prompts.mu.Unlock()
 	if rig.prompts.calls != 0 {

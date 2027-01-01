@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 const (
@@ -257,11 +257,7 @@ func (a *Assist) foregroundPIDs(ctx context.Context, host, paneID, cli string) (
 	}
 	var out []pid
 	for _, p := range procs {
-		argv := p.Argv
-		if p.Argv0 != nil {
-			argv = append(slices.Clip(argv), *p.Argv0)
-		}
-		if slices.ContainsFunc(argv, func(arg string) bool { return filepath.Base(arg) == cli }) {
+		if tools.ProcessMatchesCLI(p, cli) {
 			out = append(out, pidOf(p.PID))
 		}
 	}

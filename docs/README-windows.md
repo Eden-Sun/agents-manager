@@ -131,7 +131,8 @@ Also different on Windows:
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
-- The signed-in state of a separate account (identity) is not checked on this computer: after a successful sign-in the page still shows it as unknown. Check in a PowerShell window with the account's variable set (for example `$env:CODEX_HOME`) and the CLI's status command (`codex login status`, `claude auth status`). Separate Antigravity accounts have not been verified on Windows.
+- The signed-in state of a separate account (identity) is not checked on this computer: after a sign-in ends cleanly the page resets any prior "signed out" mark back to unknown so the account's bots can start. Check in a PowerShell window with the account's variable set (for example `$env:CODEX_HOME`) and the CLI's status command (`codex login status`, `claude auth status`). Separate Antigravity accounts have not been verified on Windows.
+- Default-account sign-in from the web UI types the bare CLI name into the pane; if you installed a CLI after `herdr` started, restart `herdr` (or sign in from a fresh PowerShell window) so the pane picks up the updated `PATH`. Separate-account sign-in runs the path detected by the daemon.
 - Windows Service, an installer, automatic start and code signing do not exist.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.

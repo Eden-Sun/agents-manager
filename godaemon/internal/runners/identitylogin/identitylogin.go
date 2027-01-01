@@ -192,15 +192,15 @@ func (s *Service) prepareShadow(ctx context.Context, host string, idn tools.Iden
 
 var localPowerShell = runtime.GOOS == "windows"
 
-func (s *Service) command(host, kind string, env map[string]string, logout bool) (string, error) {
+func (s *Service) command(host, kind, binPath string, env map[string]string, logout bool) (string, error) {
 	powershell := localPowerShell && host == tools.LocalHost
 	if logout {
-		if c, ok := tools.IdentityLogoutCommand(kind, env, powershell); ok {
+		if c, ok := tools.IdentityLogoutCommandAt(kind, binPath, env, powershell); ok {
 			return c, nil
 		}
 		return "", Bad(fmt.Sprintf("kind %s 沒有登出指令", kind))
 	}
-	if c, ok := tools.IdentityLoginCommand(kind, env, powershell); ok {
+	if c, ok := tools.IdentityLoginCommandAt(kind, binPath, env, powershell); ok {
 		return c, nil
 	}
 	return "", Bad(fmt.Sprintf("kind %s 沒有登入指令", kind))
@@ -218,7 +218,8 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 		}
 		idn = tools.Identity{Name: defaultClaude, Kind: claudeKind, Env: map[string]string{}}
 	}
-	if _, ok := s.d.Tools.Cache.ToolPath(host, idn.Kind); !ok {
+	toolPath, ok := s.d.Tools.Cache.ToolPath(host, idn.Kind)
+	if !ok {
 		return hostshell.Shell{}, ports.NewLcConflict("identity_login_unavailable", map[string]any{
 			"host": host, "identity": identity, "kind": idn.Kind, "message": msgNoLoginCLI,
 		})
@@ -234,7 +235,7 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 		}
 	}
 	s.prepareShadow(ctx, host, idn, fence, home)
-	command, err := s.command(host, idn.Kind, env, logout)
+	command, err := s.command(host, idn.Kind, toolPath, env, logout)
 	if err != nil {
 		return hostshell.Shell{}, err
 	}
@@ -277,12 +278,13 @@ func (s *Service) LogoutKind(ctx context.Context, host, kind string) (hostshell.
 	if err != nil {
 		return hostshell.Shell{}, err
 	}
-	if _, ok := s.d.Tools.Cache.ToolPath(host, kind); !ok {
+	toolPath, ok := s.d.Tools.Cache.ToolPath(host, kind)
+	if !ok {
 		return hostshell.Shell{}, ports.NewLcConflict("identity_login_unavailable", map[string]any{
 			"host": host, "kind": kind, "message": msgNoLogoutCLI,
 		})
 	}
-	command, err := s.command(host, kind, nil, true)
+	command, err := s.command(host, kind, toolPath, nil, true)
 	if err != nil {
 		return hostshell.Shell{}, err
 	}

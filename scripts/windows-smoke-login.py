@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Sign an identity in and out through a Windows daemon's local shell, with a stand-in codex and agy on the PATH.
-
-Usage: windows-smoke-login.py <agents-managerd.exe>
-
-Needs herdr and codex on the PATH. A pane does not take the daemon's PATH, so the stand-in codex takes the real one's
-place in its folder until the script ends. No real CLI is signed in.
-"""
 import os
 import pathlib
 import runpy
@@ -13,67 +6,184 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 
 smoke = runpy.run_path(str(pathlib.Path(__file__).with_name("windows-smoke.py")))
 ok = smoke["ok"]
 wait = smoke["wait"]
 
-STANDIN = """import os, sys
-sys.stdout.reconfigure(encoding="utf-8")
+STANDIN_CLAUDE_GO = """package main
+
+import (
+\t"fmt"
+\t"os"
+\t"strings"
+\t"time"
+)
+
+func main() {
+\targs := os.Args[1:]
+\tif len(args) == 1 && args[0] == "--version" {
+\t\tfmt.Println("9.9.9")
+\t\treturn
+\t}
+\tfmt.Printf("STANDIN home=<%s> args=<%s>\\n", os.Getenv("CLAUDE_CONFIG_DIR"), strings.Join(args, "|"))
+\tstopFile := %q
+\tdeadline := time.Now().Add(90 * time.Second)
+\tfor time.Now().Before(deadline) {
+\t\tif _, err := os.Stat(stopFile); err == nil {
+\t\t\treturn
+\t\t}
+\t\ttime.Sleep(250 * time.Millisecond)
+\t}
+}
+"""
+
+STANDIN_CODEX_JS = """const fs = require("fs");
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === "--version") {
+  console.log("9.9.9");
+  process.exit(0);
+}
+console.log("STANDIN home=<" + (process.env.CODEX_HOME || "") + "> args=<" + args.join("|") + ">");
+const holdFile = %s;
+const stopFile = %s;
+if (args[0] === "login" && fs.existsSync(holdFile)) {
+  const deadline = Date.now() + 90000;
+  const tick = () => {
+    if (fs.existsSync(stopFile) || Date.now() >= deadline) {
+      process.exit(0);
+    }
+    setTimeout(tick, 250);
+  };
+  tick();
+}
+"""
+
+STANDIN_AGY_PY = """import sys
 if sys.argv[1:] == ["--version"]:
     print("9.9.9")
-else:
-    print("STANDIN home=<" + os.environ.get("CODEX_HOME", "") + "> args=<" + "|".join(sys.argv[1:]) + ">")
 """
+
+
+def pane_exists(token, pane):
+    try:
+        ok("GET", f"/api/hosts/local/shells/{pane}/terminal", token=token)
+        return True
+    except (urllib.error.HTTPError, AssertionError, RuntimeError):
+        return False
+
+
+def identity_logged_in(token, name):
+    state = ok("GET", "/api/state", token=token)
+    ident = state.get("local_identity_status", {}).get(name, {})
+    return ident.get("logged_in")
 
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     exe = sys.argv[1]
-    folder = pathlib.Path(shutil.which("codex")).parent
+    codex_folder = pathlib.Path(shutil.which("codex")).parent
+    claude_folder = pathlib.Path(shutil.which("claude")).parent
+    node_exe = shutil.which("node")
+    assert node_exe, "node not on PATH"
+
     root = pathlib.Path(tempfile.mkdtemp(prefix="am-login-"))
-    (root / "standin.py").write_text(STANDIN, encoding="utf-8")
-    parked = [(folder / name, folder / f"parked-{name}") for name in ("codex", "codex.cmd", "codex.ps1", "codex.exe") if (folder / name).is_file()]
-    for shown, hidden in parked:
-        shown.rename(hidden)
-    standins = [folder / "codex.cmd"]
-    if not shutil.which("agy"):
-        standins.append(folder / "agy.cmd")
-    for standin in standins:
-        standin.write_text(f'@"{sys.executable}" "{root / "standin.py"}" %*\n', encoding="mbcs")
+    stop_claude = root / "stop-claude"
+    hold_codex = root / "hold-codex"
+    stop_codex = root / "stop-codex"
 
-    codex_home = root / "co dex o'neil é"
-    agy_home = root / "ag y o'neil é"
-    token_file = agy_home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
-    token_file.parent.mkdir(parents=True)
-    codex_home.mkdir()
+    claude_src = root / "standin_claude.go"
+    claude_src.write_text(STANDIN_CLAUDE_GO % str(stop_claude), encoding="utf-8")
+    codex_js = root / "codex.js"
+    codex_js.write_text(STANDIN_CODEX_JS % (repr(str(hold_codex)), repr(str(stop_codex))), encoding="utf-8")
+    agy_py = root / "standin_agy.py"
+    agy_py.write_text(STANDIN_AGY_PY, encoding="utf-8")
 
-    daemon = smoke["Daemon"](exe, pathlib.Path(tempfile.gettempdir()) / "agents-managerd-login.log", "serve")
+    parked = []
+    for folder, names in (
+        (codex_folder, ("codex", "codex.cmd", "codex.ps1", "codex.exe")),
+        (claude_folder, ("claude", "claude.cmd", "claude.ps1", "claude.exe")),
+    ):
+        for name in names:
+            p = folder / name
+            if p.is_file():
+                hidden = folder / f"parked-{name}"
+                p.rename(hidden)
+                parked.append((p, hidden))
+
+    standins = []
     try:
-        daemon.wait_healthy()
-        token = smoke["session"]()
-        wait("herdr", lambda: ok("GET", "/api/state", token=token)["connected"])
-        ok("POST", "/api/identities", {"name": "smoke-codex", "kind": "codex", "env": {"CODEX_HOME": str(codex_home)}}, token)
-        ok("POST", "/api/identities", {"name": "smoke-agy", "kind": "agy", "env": {"HOME": str(agy_home)}}, token)
-        ok("POST", "/api/hosts/local/tools/refresh", {}, token)
-        for op, args in (("login", "login|--device-auth"), ("logout", "logout")):
-            check_shell(token, op, f"STANDIN home=<{codex_home}> args=<{args}>")
-        token_file.write_text("stand-in", encoding="utf-8")
-        ok("POST", "/api/hosts/local/identities/smoke-agy/logout", {}, token)
-        wait("the agy stand-in token to be removed", lambda: not token_file.exists(), 30)
-        daemon.stop()
-        print("login: ok")
+        claude_exe = claude_folder / "claude.exe"
+        subprocess.run(["go", "build", "-o", str(claude_exe), str(claude_src)], check=True)
+        standins.append(claude_exe)
+
+        codex_cmd = codex_folder / "codex.cmd"
+        codex_cmd.write_text(f'@"{node_exe}" "{codex_js}" %*\n', encoding="mbcs")
+        standins.append(codex_cmd)
+
+        if not shutil.which("agy"):
+            agy_cmd = codex_folder / "agy.cmd"
+            agy_cmd.write_text(f'@"{sys.executable}" "{agy_py}" %*\n', encoding="mbcs")
+            standins.append(agy_cmd)
+
+        codex_home = root / "co dex o'neil é"
+        claude_home = root / "cl aude o'neil é"
+        agy_home = root / "ag y o'neil é"
+        token_file = agy_home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+        token_file.parent.mkdir(parents=True)
+        codex_home.mkdir()
+        claude_home.mkdir()
+
+        daemon = smoke["Daemon"](exe, pathlib.Path(tempfile.gettempdir()) / "agents-managerd-login.log", "serve")
+        try:
+            daemon.wait_healthy()
+            token = smoke["session"]()
+            wait("herdr", lambda: ok("GET", "/api/state", token=token)["connected"])
+            ok("POST", "/api/identities", {"name": "smoke-codex", "kind": "codex", "env": {"CODEX_HOME": str(codex_home)}}, token)
+            ok("POST", "/api/identities", {"name": "smoke-claude", "kind": "claude", "env": {"CLAUDE_CONFIG_DIR": str(claude_home)}}, token)
+            ok("POST", "/api/identities", {"name": "smoke-agy", "kind": "agy", "env": {"HOME": str(agy_home)}}, token)
+            ok("POST", "/api/hosts/local/tools/refresh", {}, token)
+
+            check_logout_and_env_restore(token, "smoke-codex", "CODEX_HOME", f"STANDIN home=<{codex_home}> args=<logout>")
+            wait("smoke-codex marked logged out", lambda: identity_logged_in(token, "smoke-codex") is False, 20)
+
+            hold_codex.write_text("1", encoding="utf-8")
+            check_login_stays_open_past_30s(
+                token,
+                "smoke-codex",
+                f"STANDIN home=<{codex_home}> args=<login|--device-auth>",
+                stop_codex,
+            )
+            wait("smoke-codex reset to unknown after login", lambda: identity_logged_in(token, "smoke-codex") is None, 15)
+
+            check_login_stays_open_past_30s(
+                token,
+                "smoke-claude",
+                f"STANDIN home=<{claude_home}> args=<auth|login>",
+                stop_claude,
+            )
+
+            token_file.write_text("stand-in", encoding="utf-8")
+            ok("POST", "/api/hosts/local/identities/smoke-agy/logout", {}, token)
+            wait("the agy stand-in token to be removed", lambda: not token_file.exists(), 30)
+            daemon.stop()
+            print("login: ok")
+        finally:
+            daemon.close()
+            print(daemon.text())
     finally:
-        daemon.close()
-        print(daemon.text())
         for standin in standins:
-            standin.unlink()
+            if standin.exists():
+                standin.unlink()
         for shown, hidden in parked:
-            hidden.rename(shown)
+            if hidden.exists():
+                hidden.rename(shown)
 
 
-def check_shell(token, op, expected):
-    pane = ok("POST", f"/api/hosts/local/identities/smoke-codex/{op}", {}, token)["pane_id"]
+def check_logout_and_env_restore(token, identity, env_var, expected):
+    pane = ok("POST", f"/api/hosts/local/identities/{identity}/logout", {}, token)["pane_id"]
     url = f"/api/hosts/local/shells/{pane}"
     screen = ""
 
@@ -83,11 +193,36 @@ def check_shell(token, op, expected):
         return text in screen.replace("\r", "").replace("\n", "")
 
     try:
-        wait(f"the {op} stand-in output", lambda: shows(expected), 10)
-        ok("POST", url + "/text", {"text": '"AM_" + "AFTER=<$env:CODEX_HOME>"'}, token)
-        wait(f"the variable to be gone after {op}", lambda: shows("AM_AFTER=<>"), 10)
+        wait(f"{identity} logout stand-in output", lambda: shows(expected), 15)
+        ok("POST", url + "/text", {"text": f'"AM_" + "AFTER=<$env:{env_var}>"'}, token)
+        wait(f"{env_var} cleared after logout", lambda: shows("AM_AFTER=<>"), 10)
     finally:
-        print(f"{op} pane:\n{screen[-1500:]}", flush=True)
+        print(f"{identity} logout pane:\n{screen[-1500:]}", flush=True)
+
+
+def check_login_stays_open_past_30s(token, identity, expected, stop_file):
+    started = time.monotonic()
+    pane = ok("POST", f"/api/hosts/local/identities/{identity}/login", {}, token)["pane_id"]
+    url = f"/api/hosts/local/shells/{pane}"
+    screen = ""
+
+    def shows(text):
+        nonlocal screen
+        screen = ok("GET", url + "/terminal", token=token).get("text", "")
+        return text in screen.replace("\r", "").replace("\n", "")
+
+    try:
+        wait(f"{identity} login stand-in output", lambda: shows(expected), 15)
+        while time.monotonic() - started < 32:
+            assert pane_exists(token, pane), f"{identity} login pane closed early at {time.monotonic() - started:.1f}s"
+            time.sleep(2)
+        elapsed = time.monotonic() - started
+        print(f"{identity} login pane stayed open for {elapsed:.1f}s", flush=True)
+        stop_file.write_text("1", encoding="utf-8")
+        wait(f"{identity} login pane to close after CLI exit", lambda: not pane_exists(token, pane), 25)
+    finally:
+        stop_file.write_text("1", encoding="utf-8")
+        print(f"{identity} login pane:\n{screen[-1500:]}", flush=True)
 
 
 if __name__ == "__main__":

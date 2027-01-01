@@ -43,6 +43,10 @@ func LoginProbeArgs(kind, host string) []string {
 }
 
 func IdentityLoginCommand(kind string, env map[string]string, powershell bool) (string, bool) {
+	return IdentityLoginCommandAt(kind, "", env, powershell)
+}
+
+func IdentityLoginCommandAt(kind, binPath string, env map[string]string, powershell bool) (string, bool) {
 	var login string
 	switch kind {
 	case claudeKind:
@@ -59,12 +63,16 @@ func IdentityLoginCommand(kind string, env map[string]string, powershell bool) (
 		return "", false
 	}
 	if powershell {
-		return powerShellCommand(login, env), true
+		return powerShellCommand(login, binPath, env), true
 	}
 	return withIdentityEnv(login, env), true
 }
 
 func IdentityLogoutCommand(kind string, env map[string]string, powershell bool) (string, bool) {
+	return IdentityLogoutCommandAt(kind, "", env, powershell)
+}
+
+func IdentityLogoutCommandAt(kind, binPath string, env map[string]string, powershell bool) (string, bool) {
 	var logout string
 	switch kind {
 	case claudeKind:
@@ -84,7 +92,7 @@ func IdentityLogoutCommand(kind string, env map[string]string, powershell bool) 
 		if kind == agyKind {
 			return powerShellAgyLogout(env["HOME"]), true
 		}
-		return powerShellCommand(logout, env), true
+		return powerShellCommand(logout, binPath, env), true
 	}
 	return withIdentityEnv(logout, env), true
 }
@@ -102,7 +110,7 @@ func withIdentityEnv(cmd string, env map[string]string) string {
 	return "env " + strings.Join(prefix, " ") + " " + cmd
 }
 
-func powerShellCommand(cmd string, env map[string]string) string {
+func powerShellCommand(cmd, binPath string, env map[string]string) string {
 	words := strings.Fields(cmd)
 	var names, values []string
 	for len(words) > 0 {
@@ -112,6 +120,9 @@ func powerShellCommand(cmd string, env map[string]string) string {
 		}
 		names, values = append(names, k), append(values, v)
 		words = words[1:]
+	}
+	if len(words) > 0 && binPath != "" && strings.ContainsAny(binPath, `/\`) {
+		words[0] = "& " + psQuote(binPath)
 	}
 	for _, k := range sortedKeys(env) {
 		if ValidEnvName(k) {
@@ -536,6 +547,22 @@ func RecordIdentityLoggedOut(ht *HostTools, name, reason, now string) bool {
 	info.Basis = strPtr(reason)
 	ht.Identities[name] = info
 	return before != identityLoginFields(info)
+}
+
+func ClearIdentityLoggedOut(ht *HostTools, name, reason, now string) bool {
+	if ht == nil {
+		return false
+	}
+	info, ok := ht.Identities[name]
+	if !ok || info.LoggedIn == nil || *info.LoggedIn {
+		return false
+	}
+	info.LoggedIn = nil
+	info.Reason = strPtr(reason)
+	info.CheckedAt = strPtr(now)
+	info.Basis = strPtr(reason)
+	ht.Identities[name] = info
+	return true
 }
 
 func trimmedString(raw any) *string {
