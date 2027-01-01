@@ -125,6 +125,7 @@ type heardTalk struct {
 	begun bool
 	known []*heardLine
 	shown []talkRow
+	first int
 }
 
 func (h *heardTalk) next(now talkScreen) (fresh []Said) {
@@ -162,6 +163,7 @@ func (h *heardTalk) next(now talkScreen) (fresh []Said) {
 		rows[i].line, taken[line] = line, true
 	}
 	anchor := slices.IndexFunc(same, func(k int) bool { return k >= 0 })
+	h.first = anchor
 	last := -1
 	for i := range rows {
 		last = max(last, same[i])

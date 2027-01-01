@@ -113,7 +113,7 @@ export function CallTalkLines({ lines, className, speaker, action }: { lines: Ca
         return (
           <p
             key={l.id}
-            className={`call-line ${l.who}${(l.delivery ?? (l.unheard ? 'dropped' : '')) === 'dropped' ? ' unheard' : ''}${at < lines.length - 1 ? ' old' : ''}`}
+            className={`call-line ${l.who}${(l.delivery ?? (l.unheard ? 'dropped' : '')) === 'dropped' ? ' unheard' : ''}${l.live ? ' live' : ''}${at < lines.length - 1 ? ' old' : ''}`}
             title={l.at ? msgTimeTitle(l.at) : undefined}
           >
             {sameAsPrev ? null : <span className="call-who">{label}</span>}

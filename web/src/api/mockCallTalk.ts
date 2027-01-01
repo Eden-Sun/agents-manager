@@ -1,4 +1,5 @@
 import { L } from './mockText'
+import type { VoiceCallSaidMsg } from './voiceCall'
 
 interface MockLine {
   id: string
@@ -68,16 +69,20 @@ export function nextMockCallId(botId: string): string {
   return `mock-call-${botId}-${calls}`
 }
 
-export function startMockCallTalk(botId: string, callId: string): () => void {
+const MOCK_WRITE_DELAY_MS = 4_000
+
+export function startMockCallTalk(botId: string, callId: string, say?: (msg: VoiceCallSaidMsg) => void): () => void {
   const start = Date.now()
   const startedAt = new Date(start).toISOString()
   const said: MockLine[] = []
   const talk = script()
-  const put = (endMs: number | null) => publish?.(botId, callId, startedAt, block(callId, start, endMs, said))
+  const put = (endMs: number | null) => publish?.(botId, callId, startedAt, block(callId, start, endMs, endMs === null ? said.filter((l) => Date.now() - Date.parse(l.at) >= MOCK_WRITE_DELAY_MS) : said))
   put(null)
   const timer = setInterval(() => {
     const [who, text] = talk[said.length % talk.length]!
-    said.push({ id: `${callId}-${said.length}`, at: new Date().toISOString(), who, text })
+    const at = new Date().toISOString()
+    said.push({ id: `${callId}-${said.length}`, at, who, text })
+    say?.({ call_id: callId, seq: said.length, who, text, after: at, at })
     put(null)
   }, 1500)
   return () => {

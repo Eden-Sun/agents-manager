@@ -2285,6 +2285,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 通話中攤開並跟著最新一句；結束後自動收成標題＋最後一句（最多兩行），點標題攤開。攤開的內容在區塊裡捲動，高度最多半個畫面；一次只畫最後 60 句，按「更早的 N 句」往前補，長通話不拖慢對話。
 - 使用者往上捲在看舊句子時，新句子或晚到的句子不會把畫面拉走，也不會擠掉最上面的句子；捲回最下面才繼續跟。
 - 通話列在狀態旁加一行最新一句，放不下就省略，**高度仍是 46px**；寬度 ≤640px 時第二行整行給這句話，狀態文字與「已靜音」「需確認」標記只留給螢幕閱讀器（符號、顏色、「取消靜音」與「去看畫面」鈕已經說明），時間與按鈕都留著。寬 ≤340px 又要確認時放不下約 8 個字，就不顯示這句話、改回顯示狀態。對話、終端、預覽都是同一條，所以都看得到。鍵盤與橫向的規則不變。螢幕閱讀器不逐句唸（避免被麥克風收回去）。
+- **Live lines (user, 2027-01-01: the lines came 3 to 5 s late)**: the call page and the call bar show a line as soon as it is on the bot's screen. Until the stored line replaces it, it has a thin dashed outline, with no label and no change of size or place. The call page no longer says that lines come later while the bot works; the block in the chat still does, because it shows the stored lines only.
 - 全頁通話有內容後，圓形圖示縮小，中間改成可捲動的對話，最新的在最下面；高 ≤500px 時沒有圖示。平板與桌機的視窗加高到最多 620px。結束畫面保留同一份內容。
 - 通話中收到新圖片（2026-12-28）：通話進行中每隔約 8 秒重讀通話那顆 bot 的 outbox（分頁隱藏時暫停）；通話開始後新進來的圖片在全頁字幕下方以完整縮圖卡片呈現（最多約 40% 高、多張附「另有 N 張」按鈕），縮小通話時在通話列上方顯示約 96px 高縮圖卡片與 × 關閉鈕（看過或關閉的不再彈出，有更新的才再出現），點圖在通話頁上方開現有檢視器、Esc／返回先關檢視器，非圖片忽略、掛斷後收起。
 - 區塊標題放不下時，時間與長度分兩行，箭頭不超出卡片。
