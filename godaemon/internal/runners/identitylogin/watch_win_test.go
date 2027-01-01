@@ -299,29 +299,41 @@ func TestWatchAllCLIsOwnAndDefaultSignOutSignInAndCancel(t *testing.T) {
 	ownClaude := filepath.Join(t.TempDir(), "claude-own")
 	ownCodex := filepath.Join(t.TempDir(), "codex-own")
 	ownGrok := filepath.Join(t.TempDir(), "grok-own")
-	ownMuse := filepath.Join(t.TempDir(), "muse-own")
+	envGrok := filepath.Join(t.TempDir(), "grok-env")
 	baseTime := time.Unix(2000, 0)
 
+	if got := credentialFilePath("agy", nil, home); got != "" {
+		t.Fatalf("agy credentialFilePath = %q, want empty", got)
+	}
+	if got := credentialFilePath("muse", nil, home); got != "" {
+		t.Fatalf("muse credentialFilePath = %q, want empty", got)
+	}
+
 	cases := []struct {
-		name     string
-		kind     string
-		proc     ports.HerdrProcessInfo
-		env      map[string]string
-		wantPath string
+		name      string
+		kind      string
+		proc      ports.HerdrProcessInfo
+		env       map[string]string
+		daemonEnv map[string]string
+		wantPath  string
 	}{
-		{"claude own", "claude", ports.HerdrProcessInfo{Argv: []string{`C:\bin\claude.exe`, "auth", "login"}}, map[string]string{"CLAUDE_CONFIG_DIR": ownClaude}, filepath.Join(ownClaude, ".credentials.json")},
-		{"claude default", "claude", ports.HerdrProcessInfo{Argv: []string{`C:\bin\claude.exe`, "auth", "login"}}, nil, filepath.Join(home, ".claude", ".credentials.json")},
-		{"codex own", "codex", ports.HerdrProcessInfo{Argv: []string{`C:\bin\codex.exe`, "login", "--device-auth"}}, map[string]string{"CODEX_HOME": ownCodex}, filepath.Join(ownCodex, "auth.json")},
-		{"codex default", "codex", ports.HerdrProcessInfo{Argv: []string{`C:\bin\codex.exe`, "login", "--device-auth"}}, nil, filepath.Join(home, ".codex", "auth.json")},
-		{"grok own", "grok", ports.HerdrProcessInfo{Argv: []string{`C:\bin\grok.exe`, "login"}}, map[string]string{"GROK_HOME": ownGrok}, filepath.Join(ownGrok, "auth.json")},
-		{"grok default", "grok", ports.HerdrProcessInfo{Argv: []string{`C:\bin\grok.exe`, "login"}}, nil, filepath.Join(home, ".grok", "auth.json")},
-		{"agy default", "agy", ports.HerdrProcessInfo{Argv: []string{`C:\bin\agy.exe`}}, nil, filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")},
-		{"muse own", "muse", ports.HerdrProcessInfo{Argv: []string{`C:\bin\muse.exe`, "login"}}, map[string]string{"XDG_CONFIG_HOME": ownMuse}, filepath.Join(ownMuse, "muse", "auth.json")},
-		{"muse default", "muse", ports.HerdrProcessInfo{Argv: []string{`C:\bin\muse.exe`, "login"}}, nil, filepath.Join(home, ".config", "muse", "auth.json")},
+		{"claude own", "claude", ports.HerdrProcessInfo{Argv: []string{`C:\bin\claude.exe`, "auth", "login"}}, map[string]string{"CLAUDE_CONFIG_DIR": ownClaude}, nil, filepath.Join(ownClaude, ".credentials.json")},
+		{"claude default", "claude", ports.HerdrProcessInfo{Argv: []string{`C:\bin\claude.exe`, "auth", "login"}}, nil, nil, filepath.Join(home, ".claude", ".credentials.json")},
+		{"codex own", "codex", ports.HerdrProcessInfo{Argv: []string{`C:\bin\codex.exe`, "login", "--device-auth"}}, map[string]string{"CODEX_HOME": ownCodex}, nil, filepath.Join(ownCodex, "auth.json")},
+		{"codex default", "codex", ports.HerdrProcessInfo{Argv: []string{`C:\bin\codex.exe`, "login", "--device-auth"}}, nil, nil, filepath.Join(home, ".codex", "auth.json")},
+		{"grok own", "grok", ports.HerdrProcessInfo{Argv: []string{`C:\bin\grok.exe`, "login"}}, map[string]string{"GROK_HOME": ownGrok}, nil, filepath.Join(ownGrok, "auth.json")},
+		{"grok daemon env", "grok", ports.HerdrProcessInfo{Argv: []string{`C:\bin\grok.exe`, "login"}}, nil, map[string]string{"GROK_HOME": envGrok}, filepath.Join(envGrok, "auth.json")},
+		{"grok default", "grok", ports.HerdrProcessInfo{Argv: []string{`C:\bin\grok.exe`, "login"}}, nil, nil, filepath.Join(home, ".grok", "auth.json")},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			t.Setenv("CODEX_HOME", "")
+			t.Setenv("GROK_HOME", "")
+			for k, v := range tc.daemonEnv {
+				t.Setenv(k, v)
+			}
 			credPath := credentialFilePath(tc.kind, tc.env, home)
 			if credPath != tc.wantPath {
 				t.Fatalf("credentialFilePath(%q) = %q, want %q", tc.kind, credPath, tc.wantPath)

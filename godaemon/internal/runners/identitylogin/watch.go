@@ -3,6 +3,7 @@ package identitylogin
 import (
 	"context"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,42 +36,24 @@ type watched struct {
 }
 
 func credentialFilePath(kind string, env map[string]string, home string) string {
-	switch kind {
-	case claudeKind:
-		if dir := strings.TrimSpace(env["CLAUDE_CONFIG_DIR"]); dir != "" {
-			return filepath.Join(dir, ".credentials.json")
+	for _, entry := range []struct{ kind, variable, def, file string }{
+		{claudeKind, "CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"},
+		{"codex", "CODEX_HOME", ".codex", "auth.json"},
+		{"grok", "GROK_HOME", ".grok", "auth.json"},
+	} {
+		if entry.kind != kind {
+			continue
+		}
+		if dir := strings.TrimSpace(env[entry.variable]); dir != "" {
+			return filepath.Join(dir, entry.file)
+		}
+		if dir := strings.TrimSpace(os.Getenv(entry.variable)); dir != "" {
+			return filepath.Join(dir, entry.file)
 		}
 		if home != "" {
-			return filepath.Join(home, ".claude", ".credentials.json")
+			return filepath.Join(home, entry.def, entry.file)
 		}
-	case "codex":
-		if dir := strings.TrimSpace(env["CODEX_HOME"]); dir != "" {
-			return filepath.Join(dir, "auth.json")
-		}
-		if home != "" {
-			return filepath.Join(home, ".codex", "auth.json")
-		}
-	case "grok":
-		if dir := strings.TrimSpace(env["GROK_HOME"]); dir != "" {
-			return filepath.Join(dir, "auth.json")
-		}
-		if home != "" {
-			return filepath.Join(home, ".grok", "auth.json")
-		}
-	case agyKind:
-		if dir := strings.TrimSpace(env["HOME"]); dir != "" {
-			return filepath.Join(dir, filepath.FromSlash(tools.AgyTokenRelPath))
-		}
-		if home != "" {
-			return filepath.Join(home, filepath.FromSlash(tools.AgyTokenRelPath))
-		}
-	case museKind:
-		if dir := strings.TrimSpace(env["XDG_CONFIG_HOME"]); dir != "" {
-			return filepath.Join(dir, "muse", "auth.json")
-		}
-		if home != "" {
-			return filepath.Join(home, ".config", "muse", "auth.json")
-		}
+		return ""
 	}
 	return ""
 }

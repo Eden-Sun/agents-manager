@@ -142,12 +142,11 @@ func powerShellCommand(cmd, binPath string, env map[string]string) string {
 	return "& { " + save.String() + "try { " + set.String() + run + " } finally { " + restore.String() + "} }"
 }
 
-const AgyTokenRelPath = ".gemini/antigravity-cli/antigravity-oauth-token"
-
 func powerShellAgyLogout(home string) string {
-	path := `"$env:USERPROFILE/` + AgyTokenRelPath + `"`
+	const token = ".gemini/antigravity-cli/antigravity-oauth-token"
+	path := `"$env:USERPROFILE/` + token + `"`
 	if home != "" {
-		path = psQuote(home + "/" + AgyTokenRelPath)
+		path = psQuote(home + "/" + token)
 	}
 	return "Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath " + path
 }
