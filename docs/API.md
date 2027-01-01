@@ -97,7 +97,7 @@ AGM 角色閘涵蓋的 `/api/supervisor…` 與搜尋路由在同一張表記為
 
 ### Bot principal 的路徑資源範圍
 
-`/api` 的 Bot principal 只可沿已驗證 bot 的資源樹存取路徑資源。路徑中的 `%XX` 先解碼再做範圍查詢；被拒絕回 `403 bot_resource_scope`，未知資源仍由原 handler 回 404。例外：巡檢（patrol）角色可對任何頂層 bot 打 `POST /api/bots/{id}/restart`、`/start`（child 與其他操作仍限自己的樹）。expert 專案的 manager 可對同專案成員打 `/start`、`/restart`（停派 `manager_use=false` 的除外），對執行者與專家另可 `/stop` 與 `DELETE`（顧問只有 User 收），並可 `PATCH` 非 manager 的頂層成員（欄位限制見 `PATCH /api/bots/{id}`）；代班中的副管理者可對同專案、未停派、非 manager 的頂層成員打 `/start`、`/restart` 與 `PATCH`（角色改了要重啟才套用；child 不能原地重啟，`PUT .../role` 對執行中的 child 直接套用並回 `needs_restart:false`；遠端或 expert 的 `agm bot start|restart|stop|restore` 走 `AM_DAEMON_URL`）。User principal 維持原行為。
+`/api` 的 Bot principal 只可沿已驗證 bot 的資源樹存取路徑資源。路徑中的 `%XX` 先解碼再做範圍查詢；被拒絕回 `403 bot_resource_scope`，未知資源仍由原 handler 回 404。例外：巡檢（patrol）角色可對任何頂層 bot 打 `POST /api/bots/{id}/restart`、`/start`（child 與其他操作仍限自己的樹）。expert 專案的 manager 可對同專案成員打 `/start`、`/restart`（停派 `manager_use=false` 的除外），對執行者與專家另可 `/stop` 與 `DELETE`（顧問只有 User 收），對頂層執行者另可 `/interrupt`（API bot、分享用 bot、AGM 角色與 child 除外；副管理者不行，與 `/stop` 相同；log 只記呼叫者與目標的 bot id），並可 `PATCH` 非 manager 的頂層成員（欄位限制見 `PATCH /api/bots/{id}`）；代班中的副管理者可對同專案、未停派、非 manager 的頂層成員打 `/start`、`/restart` 與 `PATCH`（角色改了要重啟才套用；child 不能原地重啟，`PUT .../role` 對執行中的 child 直接套用並回 `needs_restart:false`；遠端或 expert 的 `agm bot start|restart|stop|interrupt|restore` 走 `AM_DAEMON_URL`）。User principal 維持原行為。
 
 | 端點 | 方法 | Bot 能否跨 bot | 應有範圍 |
 |---|---|---|---|
@@ -393,7 +393,7 @@ AGM 角色閘涵蓋的 `/api/supervisor…` 與搜尋路由在同一張表記為
 | POST | `/api/bots/{id}/attachments` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/credential/rotate` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/fork` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
-| POST | `/api/bots/{id}/interrupt` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/bots/{id}/interrupt` | 使用者，或 expert 專案的管理者（目標須為同專案頂層 `executor`）；其他 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET/POST | `/api/bots/{id}/answer-prompt` | 使用者，或同專案的管理者／代班副管理者（目標須為同專案頂層 `executor`）；其他 Bot → 403 `user_only`。專家模式沒有 child，所以不經 pane-authorize；`Authorize` 與 `/keys` 不變 |
 | POST | `/api/bots/{id}/login` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |

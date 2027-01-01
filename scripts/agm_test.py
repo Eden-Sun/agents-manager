@@ -2482,6 +2482,13 @@ class MiscCommandTest(CliCase):
         self.assertEqual(FakeDaemon.seen[-1]["method"], "DELETE")
         self.assertEqual(FakeDaemon.seen[-1]["path"], "/api/bots/bot-b")
 
+    def test_expert_manager_bot_interrupt_uses_bot_proof_and_daemon_url(self):
+        FakeDaemon.routes["POST /api/bots/bot-b/interrupt"] = (200, {})
+        with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_PROJECT_ID": "p1", "AM_PROJECT_MODE": "expert", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):
+            self.assertEqual(self.ok("bot", "interrupt", "bot-b"), {})
+        seen = FakeDaemon.seen[-1]
+        self.assertEqual((seen["bot_id"], seen["method"], seen["path"], seen["body"]), ("bot-a", "POST", "/api/bots/bot-b/interrupt", {}))
+
     def test_expert_manager_bot_set_uses_bot_proof_and_sends_model_effort_and_name(self):
         FakeDaemon.routes["PATCH /api/bots/bot-b"] = (200, {"ok": True})
         with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_PROJECT_ID": "p1", "AM_PROJECT_MODE": "expert", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):

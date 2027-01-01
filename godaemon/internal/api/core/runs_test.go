@@ -392,6 +392,21 @@ func TestInterruptTakesAnOptionalTurnID(t *testing.T) {
 	e.calls(t, "interrupt:b:-,interrupt:b:t1,interrupt:b:-")
 }
 
+func TestAnExpertManagerInterruptsAnExecutorLikeTheUser(t *testing.T) {
+	e := newEnvWith(t, promptBots+`
+UPDATE projects SET mode='expert' WHERE id='p';
+UPDATE bots SET role='executor' WHERE id='alfa';
+UPDATE bots SET role='advisor' WHERE id='bravo';`)
+	want(t, e.do(http.MethodPost, "/api/bots/alfa/interrupt", `{"turn_id":"t1"}`, asMgr), http.StatusOK, `{}`)
+	want(t, e.do(http.MethodPost, "/api/bots/alfa/interrupt", "", asMgr), http.StatusOK, `{}`)
+	for target, who := range map[string][]string{"bravo": asMgr, "mgr": asAlfa, "alfa": asAlfa} {
+		if w := e.do(http.MethodPost, "/api/bots/"+target+"/interrupt", "", who); w.Code != http.StatusForbidden {
+			t.Errorf("%s by %s = %d %s", target, who[1], w.Code, w.Body)
+		}
+	}
+	e.calls(t, "interrupt:alfa:t1,interrupt:alfa:-")
+}
+
 func TestInterruptRejectsANonStringTurnIDWithoutForwarding(t *testing.T) {
 	e := newEnv(t)
 	w := e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":1}`, asUser)

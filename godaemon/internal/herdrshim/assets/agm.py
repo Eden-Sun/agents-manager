@@ -3726,9 +3726,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--branch", help="claim：child 會用的分支")
     s.set_defaults(func=cmd_issue, needs_client=False)
 
-    s = sub.add_parser("bot", help="管理 bot：start / stop / restart / set / create / delete / restore / answer")
-    s.add_argument("op", choices=["start", "stop", "restart", "set", "create", "delete", "restore", "answer", "question"])
-    s.add_argument("bot_id", nargs="?", type=_id_arg, help="start/stop/restart/delete/restore 的目標（delete＝停 pane 並軟刪，子 agent 一起收；restore＝還原被軟刪的子 agent，不開 run）")
+    s = sub.add_parser("bot", help="管理 bot：start / stop / interrupt / restart / set / create / delete / restore / answer")
+    s.add_argument("op", choices=["start", "stop", "interrupt", "restart", "set", "create", "delete", "restore", "answer", "question"])
+    s.add_argument("bot_id", nargs="?", type=_id_arg, help="start/stop/interrupt/restart/delete/restore 的目標（interrupt＝停下進行中的回合，bot 照常在跑；delete＝停 pane 並軟刪，子 agent 一起收；restore＝還原被軟刪的子 agent，不開 run）")
     s.add_argument("--project", help="create：所屬 project id")
     s.add_argument("--name", help="create：bot 名稱；set：改名（管理者可改自己專案的成員）")
     s.add_argument("--kind", help="create：claude / codex / grok / agy / muse / muse-claude（herdr 子 agent 別名 cmuse）")
@@ -3789,7 +3789,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout = args.timeout if args.timeout is not None else DEFAULT_TIMEOUT
             if args.cmd == "meeting" and not os.environ.get("AM_BOT_ID"):
                 raise AgmError("no_bot_token", "Meeting commands require bot credentials", 2)
-            if (args.cmd in ("meeting", "peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "restore", "delete", "set", "answer", "question") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
+            if (args.cmd in ("meeting", "peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "interrupt", "restore", "delete", "set", "answer", "question") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
                 headers = bot_auth_headers({})
                 if not (headers.get("X-AM-Bot-Token") or (headers.get("X-AM-Child-Spawn-Id") and headers.get("X-AM-Child-Token"))):
                     raise AgmError("no_bot_token", "缺少 bot 憑證", 2)
