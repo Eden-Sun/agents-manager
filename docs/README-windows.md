@@ -19,13 +19,12 @@
    |---|---|
    | Claude Code | `winget install --id Anthropic.ClaudeCode -e` |
    | Codex | `winget install --id OpenAI.Codex -e` |
-   | Grok | `winget install --id xAI.GrokBuild -e` |
 
 3. Open a **new** PowerShell window so it picks up the updated `PATH`, verify `herdr`, and sign in to each CLI you installed once before starting Agents Manager:
 
    ```powershell
    herdr --version      # must be 0.9.5 or newer
-   claude --version     # then run `claude` once to finish sign-in (or `codex` / `grok`)
+   claude --version     # then run `claude` once to finish sign-in (or `codex`)
    ```
 
 4. Extract the release zip to a permanent folder (for example `C:\Tools\agents-manager`, not inside `Downloads` where it may be cleaned up).
@@ -50,7 +49,7 @@ Run the daemon and herdr with the same privileges: an elevated herdr server only
 1. Open <http://127.0.0.1:7788> (signed in automatically on this computer).
 2. If the Setup banner reports a missing `herdr` or CLI, install it with the command shown, open a new terminal to verify it is in `PATH`, and press **Check again** in the web UI.
 3. Click **Add Project** and enter a Windows folder path (for example `C:\Users\<you>\code\my-repo`).
-4. Click **Add Bot**, pick the installed CLI kind (`claude`, `codex`, or `grok`), and send your first message.
+4. Click **Add Bot**, pick the installed CLI kind (`claude` or `codex`), and send your first message.
 
 ## Connect from your phone or another device
 
@@ -129,6 +128,8 @@ Also different on Windows:
 - The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
 - Antigravity (`agy`) bots do not start on this computer in v0.5.0 and v0.6.0. Use WSL2 for them.
+- Grok bots have not been tested on Windows.
+- Signing in to additional accounts from the web page does not work in v0.6.0.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
 - Windows Service, an installer, automatic start and code signing do not exist.

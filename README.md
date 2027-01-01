@@ -24,9 +24,9 @@ flowchart TD
 
 ## Why AG Man
 
-You start several coding agents, then step away from your desk. One finishes, another needs your approval, and a third is stuck. You find out an hour later, back at the computer, looking for the right terminal window.
+You start several coding agents, then step away from your desk. One finishes, another has a question for you, and a third is stuck. You find out an hour later, back at the computer, looking for the right terminal window.
 
-Each terminal runs one vendor's CLI under one login, so getting a Claude agent and a Codex agent to work on one task means copying text between windows yourself. With several accounts, you also have to remember which one has quota left.
+Each terminal runs one vendor's CLI under one login, so getting a Claude agent and a Codex agent to work on one task means copying text between windows, unless you connect them yourself. With several accounts, you also have to remember which one has quota left.
 
 ```mermaid
 flowchart TD
@@ -46,16 +46,16 @@ flowchart TD
 
 ### 1. Control every agent from your phone
 
-Open one web page and see every agent on every connected machine: which is working, finished, or waiting for you. Send the next task, tap an answer, or stop one that went wrong. Your agents keep running on your computers while you are away.
+Open one web page and see all your AG Man agents, on every connected machine: which are working, finished, or waiting for you. Send the next task, tap an answer, or stop one that went wrong. Your agents keep running on your computers while you are away.
 
-- Get a push notification when a bot needs you, or when one of your primary (starred) bots finishes. It names the bot and project, and tapping it opens that chat.
+- Get a push notification when a bot needs you, or when one of your primary (starred) bots finishes something you asked for. It names the bot and project, and tapping it opens that chat.
 - Type or dictate (dictation needs an OpenAI or Gemini API key), or call a Claude bot and talk while it works ([requirements](#call-requirements)).
 
 The phone reaches your computer over your own network or Tailscale; turn on **Settings → Hosts → Allow other devices to connect** first, and read the [security note](#security): there is no password. That switch gives an `http` address. Push notifications and the microphone need HTTPS, for example with `tailscale serve` in front, and an iPhone also needs the page added to its home screen.
 
 ### 2. No terminal to watch
 
-Each agent is a chat, like a contact in a messaging app: you type and attach files. Permission prompts and multiple-choice questions become cards you tap, and replies are formatted text you can quote. Adding projects and agents, signing in, and switching models happen in the same web page. The real CLI still runs underneath, and its terminal is one tap away.
+Each agent is a chat, like a contact in a messaging app: you type and attach files. Questions, and any confirmation the CLI still asks for, become cards you tap, and replies are formatted text you can quote. Adding projects and agents, signing in, and switching models happen in the same web page. The real CLI still runs underneath, and its terminal is one tap away.
 
 The old way in a terminal, and what you do in AG Man:
 
@@ -64,22 +64,21 @@ The old way in a terminal, and what you do in AG Man:
 | Typing long or multi-line text is awkward, more so on a phone | Use a normal text box with your phone keyboard, or dictate. Drafts are saved and follow you to your other devices |
 | Messages you queue are tied to that one window | Queue up to three messages while it works, and see them on any device |
 | Pasting an image depends on your terminal app | Paste or attach images and files |
-| Files the agent makes sit in a folder on that machine | They appear beside the chat. Preview web pages, PDFs, and images, or download to the device in your hand |
+| Files the agent makes sit in a folder on that machine | Files it makes for you appear beside the chat for an hour. Preview web pages, PDFs, and images, or download them |
 | You retype what you are referring to | Reply to one message, or quote part of it |
 | Good ideas and loose ends scroll away | Press **Track** on a message to keep it on a follow-up list |
-| Going back to an earlier point takes a command and a menu | Press rewind on an earlier message of yours (Claude Code and Antigravity; files are not changed back) |
+| Going back to an earlier point takes a shortcut or command and a menu (Claude Code can also restore files) | Press rewind on an earlier message of yours (Claude Code and Antigravity; files are not changed back) |
 | You answer questions with arrow keys and numbers | Tap the answer |
-| You check every window to see who is finished | One list shows every agent, with unread marks, and your phone gets a notification |
-| Finding something said last week means scrolling | Search the messages of all your bots |
-| Closing the window ends the session | Close the page; the agents keep running and the history is there when you return |
+| You check every window to see who is finished | One list shows every agent, with unread marks, and your phone tells you when a starred one finishes |
+| Finding something said last week means knowing which session it was in | Search a word across all bots and see which chats mention it |
+| Closing the window stops the work until you resume it | Close the page; the agents keep running and the history is there when you return |
 | You need the keyboard shortcut to stop it | Press **Interrupt** |
-| Replies come in English | Translate them into Traditional Chinese |
 
 You may still need a terminal to install AG Man, and now and then to sign in again.
 
 ### 3. Agents on different accounts and models can ask each other
 
-Ask a Claude Code agent to plan a change, have Codex write it, and let a Claude agent on your second account review it. They send each other the work and get the results back in their own chats, without you copying messages between them. Or put a manager bot in charge, and it hands out the work and asks advisors by itself.
+Ask a Claude Code agent to plan a change, have Codex write it, and let a Claude agent on your second account review it. They send each other the work and get the results back in their own chats, without you copying messages between them. Or switch the project to Expert mode and put a manager bot in charge: it hands out the work and asks advisors by itself.
 
 ```mermaid
 sequenceDiagram
@@ -139,26 +138,23 @@ Who may ask whom depends on the project's mode. Bots need Linux, macOS, or WSL2 
 
 The page works on desktop, iPad (portrait and landscape, with Apple Pencil hover preview), and phones, in English and Chinese (**Settings → Display**). Full behavior and limits are in [`docs/SPEC.md`](docs/SPEC.md).
 
-
-
-
 ## How it compares
 
 As of 2027-01, from each project's public documentation; nothing was installed or tested. "Not documented" means we did not find it there, not that the product can't do it. These products change quickly, so check their own pages.
 
-|  | **AG Man** | [Orca](https://github.com/stablyai/orca) | [CLI Agent Orchestrator](https://github.com/awslabs/cli-agent-orchestrator) | [Sozoro](https://github.com/K9i-0/sozoro) | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | [Happy](https://github.com/slopus/happy) |
+|  | **AG Man** | [Orca](https://github.com/stablyai/orca) | [CLI Agent Orchestrator](https://github.com/awslabs/cli-agent-orchestrator) | [Sozoro](https://github.com/K9i-0/sozoro) (formerly CC Pocket) | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | [Happy](https://github.com/slopus/happy) |
 |---|---|---|---|---|---|---|
 | **Phone** | Web page, no native app | iOS and Android app (beta), web | Web page with a phone layout | iOS and Android app | iOS and Android app, web | iOS and Android app, web |
 | **Terminal needed day to day** | No | No | To start the server | No, after setup | To start it, or use the Desktop app | No |
 | **Agents** | Claude Code, Codex, Grok, Antigravity†, Muse Code†; Anthropic and OpenAI APIs as advisors | Any CLI agent | 14 listed, including Claude Code and Codex | Codex, Claude, Antigravity; Copilot (experimental) | Claude Code only | Claude, Codex, Grok; others in beta |
-| **Several accounts of one vendor at once** | Yes, one per bot | Partly: Codex terminals | Not documented | Not documented | Partly: a folder per account, set up by hand | Yes, including account pools |
+| **Several accounts of one vendor at once** | Yes, one per bot† | Partly: Codex terminals | Not documented | Not documented | Partly: a folder per account, set up by hand | Yes, including account pools |
 | **Model and effort per agent** | Yes, as far as each CLI allows | Yes, for the main agents | Yes; effort for some CLIs | Yes | Yes, Claude models | Yes |
 | **Agents give each other work and get results back** | Yes, across vendors and accounts† | Yes, across vendors; account per worker not documented | Yes, across vendors; accounts not documented | Yes, across vendors; accounts not documented | Partly: between Claude sessions | Yes, across vendors; account can be chosen |
-| **Roles** | Manager, workers, advisors, specialists† | Coordinator and workers | Supervisor and workers | Bots with a role, workers | Subagents; teams are experimental | Bots with a job |
-| **Quota view** | All accounts in one strip† | Yes, many providers | Not documented | Yes | Signed-in account | Not documented for the personal app |
-| **Uses quota to choose** | Partly: automatic picks skip used-up accounts; a running bot stays on its account | Optional switch at a limit | Not documented | Partly: through written policies | Not documented | Pools move on when an account runs out |
+| **Roles** | Manager, workers, advisors, specialists† | Partly: coordinator and workers, bots with a purpose | Supervisor and workers, with tool limits | Partly: bots with a role, workers | Partly: subagents; teams are experimental | Partly: bots with a job |
+| **Quota view** | All accounts in one strip† | Yes, many providers | Not documented | Yes | Partly: signed-in account | Not documented for the personal app |
+| **Uses quota to choose** | Partly: automatic picks† skip used-up accounts; a running bot stays on its account | Partly: optional switch at a limit | Not documented | Partly: through written policies | Not documented | Partly: pools move on when an account runs out |
 | **Other machines** | SSH (Linux, macOS)† | SSH, Orca server, cloud VMs | Remote server, fleet | A bridge on each machine | Any machine running it | Remote server, runners |
-| **Voice** | Dictation; calls to Claude bots†; one web meeting service† | Dictation | Not documented | Voice input; calls to Codex bots (experimental) | Dictation in the terminal | Voice agent in the phone app |
+| **Voice** | Dictation; calls to Claude bots†; one web meeting service† | Partly: dictation | Not documented | Partly: voice input; calls to Codex bots (experimental) | Partly: dictation in the terminal; calls in Desktop and cloud sessions | Voice agent in the phone app (free minutes are limited) |
 | **Phone notifications** | Yes, Web Push | Yes | Partly: through plugins | Yes | Yes | Yes |
 | **Connection** | Your own network or Tailscale; no relay | Your machines; optional relay | Self-hosted | Self-hosted; no relay | Through Anthropic | Encrypted relay or direct |
 | **License** | MIT | MIT | Apache-2.0 | MIT | Proprietary | MIT |
@@ -175,7 +171,7 @@ AG Man runs on top of [herdr](https://herdr.dev) and needs it. herdr keeps the a
 |---|---|---|
 | Terminals that keep running after you disconnect | You read and type in a terminal | A chat per agent, with answers you tap |
 | Use from a phone through an SSH app | No phone app or web page | A web page for phone, tablet, and desktop, with push notifications |
-| Shows which agents are working, blocked, or done | No record of who asked what | Queued messages, history, and delivery checks |
+| Shows which agents are working, blocked, or done, with desktop notifications | No record of who asked what | Queued messages, history, and delivery checks |
 | Commands to start, prompt, wait for, and read agents | You or your agent build the handover | Requests whose result comes back to the sender, across vendors and accounts |
 | Names for agents | No roles documented | Expert mode and clusters |
 | Starts agents with any CLI options | No account, model, or quota screens documented | Account, model, and effort per bot, and a quota strip for all accounts |
@@ -288,7 +284,7 @@ Closing the console window stops the daemon. Startup prints which of herdr and t
 
 There is no installer, no automatic start with Windows, and no one-click update. To update, close the window and replace `agents-managerd.exe`.
 
-Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. Use WSL2 with the Linux quick start for the complete feature set.
+Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. Signing in to additional accounts from the web page does not work on native Windows in v0.6.0. Use WSL2 with the Linux quick start for the complete feature set.
 
 What is tested: every release is started on a Windows CI runner, without herdr, before it is packaged. A separate workflow, run by hand, tests message delivery with Claude Code and Codex. v0.6.0 has not been tested on a physical Windows PC. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
@@ -315,6 +311,7 @@ What is tested: every release is started on a Windows CI runner, without herdr, 
 
 ## Data and security
 
+- Bots created in the web page run commands without asking for permission first. Use them in projects, and on machines, where that is acceptable.
 - Settings and history live in `~/.config/agents-manager/` (override with `AM_DATA_DIR`). This includes the chat history of remote projects; their working files stay on their own host.
 - `ui-token` in that directory grants full control of the UI — keep it private.
 - New installations listen on `127.0.0.1`. To connect a phone over your LAN or Tailscale, open **Settings → Hosts → Allow other devices to connect** and copy an address. **Any device that can reach it gets full control without a password.** The switch takes effect immediately. Existing standalone Linux and macOS installations keep network access after upgrading.
