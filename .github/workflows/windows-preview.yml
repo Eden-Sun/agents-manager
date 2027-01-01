@@ -2,6 +2,15 @@ name: Windows Preview
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 19 * * 0"
+  push:
+    branches: [main]
+    paths:
+      - "godaemon/**/*_windows.go"
+      - "godaemon/**/*_windows_test.go"
+      - "scripts/windows-*"
+      - ".github/workflows/windows-preview.yml"
 
 permissions:
   contents: read
