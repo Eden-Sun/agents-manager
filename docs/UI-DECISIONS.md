@@ -235,8 +235,14 @@
   （`docs/screenshots/quota-popup/after-fits-one-view.png`）。內容再多還是會捲，這是上限不是保證。
 - **撞限窗口在彈出層顯示 0%（2026-12-26）**：CLI 回報的 used_pct 可達 98.78，但 `limit_hit` 已點名該窗口且 `until` 未到時，該窗口實際上用不了——彈出層該列顯示 0%（空條、紅字），倒數只留一行（`until` 與重置時刻不同或重置時刻不明時，列上的 ↻ 與「重置時刻」tooltip 改用 `until`），不再多一行「用完 …」；彈出層下方的撞限明細行（被擋／恢復時刻）也只在該窗口沒有實際畫出的列時才出現（整帳號受限、bucket 不認得、Opus／Sonnet、`until` 已過、被點名的窗缺讀數沒有列），該列 ↻ 的「重置時刻」tooltip 後接 CLI 原文（`limitHitMessage`）。`limit_hit` 無 bucket 且分不出窗（整帳號受限；分得出時進網頁時已補上 bucket，照點名窗處理）、`until` 已過、Opus／Sonnet 單模型註記都不變；格子 tooltip（`label()` 與組別標題）同規則寫 0%。規則集中在 `hitZeroWindow` 一個 helper。
 - **手機的額度彈出層全寬**（2026-10-09 使用者：「按下額度的 pop up 要全螢幕寬度」）：≤640px 的 `.quota-pop` 是 `position: fixed`，
-  左右貼齊視窗、只讓出 `env(safe-area-inset-*)`，圓角拿掉（貼螢幕邊的圓角會露出底色）；超過 `min(60dvh, 480px)` 在彈層內捲。
-  舊版留 8px 邊，使用者看起來不是全寬。桌機 336px 不變。`web/src/components/quotaPopPhoneWidth.test.ts` 鎖住這條規則。
+  左右貼齊視窗、只讓出 `env(safe-area-inset-*)`，圓角拿掉（貼螢幕邊的圓角會露出底色）；超過 `min(72dvh, 560px)` 在彈層內捲，`z-index: 1150`（含 `.main-head:has(.quota-pop)`）高於 toast 層 `.notices`（1100）。
+  舊版留 8px 邊，使用者看起來不是全寬。`web/src/components/quotaPopPhoneWidth.test.ts` 鎖住這條規則。
+- **額度彈出層排版與視覺統一（2027-01-01，NN UI review）**：
+  - **桌機寬度與對齊**：桌機（`>640px`）`.quota-pop` 加寬至 `392px`；所有 `.quota-pop-row` 統一 `padding-left: 10px`，置頂藍條用 `::before` 畫在左緣 3px 不推移欄位，所有區塊的標籤／條／%／重置時間完全對齊。
+  - **手機雙列標頭**：`≤640px` 的 `.quota-pop-head` 固定兩列（第一列：圖示＋完整帳號名 `flex: 0 0 auto`＋方案膠囊；第二列：左對齊 `←`/`→`＋右對齊「標記已用盡」），360px 與 390px 均不截斷帳號名與方案。
+  - **列格線與間距**：`.quota-pop-line` 改 4 欄 CSS Grid（桌機 `46px minmax(80px,1fr) 3.4em 7.4em`、手機 `44px minmax(72px,1fr) 36px 76px`，`row-gap: 2px; column-gap: 8px`），`.quota-worth` 占第 2 列（`grid-column: 1 / -1; margin-top: 0`）；`.has-daily` 上下間距收為 `12px 0 11px`，`.quota-pool-group` 行距拉高到 `8px`（與列間距一致、明顯區隔列內 2px）。
+  - **AGY 標頭與 C 池開關**：AGY 標頭與其他帳號一致（單列右對齊「標記已用盡」，移除 `two-switch`／`.quota-head-break`）；C 池開關移至 C 池明細正上方的虛線子標頭（`C · Claude / GPT 池`＋`ExhaustedToggle`）。
+  - **降噪與對比／無障礙**：UI 顯示層隱藏原始 `plan === 'other'`（不區分大小寫，`quotaBarWorth.ts` 比對邏輯不動），其餘方案改緊湊膠囊；頂部 `.quota-stale-note` 整段文字改為頁尾更新時間旁的琥珀小徽章「舊讀數」（完整說明留 `title`）；「更新於 HH:MM」移進彈窗標題列右側並移除桌機頁尾「↻ 是距離重置還有多久」；無重置時間或尚未開始時省略 `↻`（不再出現 `↻—`）；日用量標記改 `9.5px` `font-weight: 600` `--q-bad`（亮暗主題皆達 WCAG AA）；`.quota-reset` 與 `.quota-worth` 升至 `--text-dim`（空值 `—`／「尚未開始」與頁尾維持 `--text-faint`）；移除 `.quota-bar-pct` 的 `aria-hidden="true"`。
 
 ## 對話
 
