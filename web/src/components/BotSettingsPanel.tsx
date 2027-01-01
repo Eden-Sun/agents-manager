@@ -458,7 +458,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
               idPrefix={`bot-ov-${botId}`}
               value={overrideValue}
               inheritLabel={t('跟角色')}
-              codexNote={bot.kind === 'codex' && !bot.primary}
+              codexNote={bot.kind === 'codex' && !bot.primary && (project?.mode === 'expert' || overrideValue.keep_warm_rounds == null)}
               disabled={saving}
               onChange={(next) => setOverrideDraft(next)}
             />
