@@ -192,7 +192,7 @@ if [ -x "$realgo" ]; then
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "godaemon/internal/golden/testdata/x.json"
-    want="go test -race -count=1 -timeout 20m ${godaemon_mod}/internal/golden"
+    want="go test -race -timeout 20m -parallel=8 ${godaemon_mod}/internal/golden"
     if [ "$rc" != 0 ] || [ "$(go_test_line)" != "$want" ]; then
         printf 'FAIL: testdata 只測它自己的套件，want=%s got=%s rc=%s\n' "$want" "$(go_test_line)" "$rc" >&2
         cat "$tmp/out.log" >&2

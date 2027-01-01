@@ -70,7 +70,7 @@ worktree() {
     /bin/rm -rf "${REPO:?}"
     cp -R "$SRC" "$REPO"
 }
-normalize() { python3 -B "$HERE/go-test-mtimes.py" "$MOD"; }
+normalize() { env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$HERE/go-test-mtimes.py" "$MOD"; }
 age() {
     python3 -B -c 'import os,sys
 for top, dirs, files in os.walk(sys.argv[1], topdown=False):
