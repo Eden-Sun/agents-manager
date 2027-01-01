@@ -6,13 +6,17 @@ import { sharedMock } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
 import type { Bot, Project } from '../api/types'
 import { PHONE_QUERY } from '../hooks/useMediaQuery'
+import { announceStaleBundle, resetStaleBundleForTest } from '../lib/staleBundle'
 import { Notices } from '../App'
 import { ChatPanel } from './ChatPanel'
 
 const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8')
 
 before(setupDom)
-afterEach(unmountAll)
+afterEach(async () => {
+  await unmountAll()
+  resetStaleBundleForTest()
+})
 after(async () => {
   resetStoreForTest()
   await teardownDom()
@@ -146,4 +150,48 @@ test('切換 bot 或切到終端分頁：通知是同一個節點，焦點留在
   assert.equal(document.querySelector('.notice'), toast)
   assert.equal(document.activeElement, close)
   await act(async () => useStore.getState().setRightTab('chat'))
+})
+
+test('更新橫幅跟通知同一個位置：對話欄裡輸入區之前，切到終端是同一個節點、焦點還在', async () => {
+  await mountChat()
+  await act(async () => announceStaleBundle('/assets/index-NEW.js'))
+  const banner = document.querySelector<HTMLElement>('.stale-bundle-banner')!
+  const slot = banner.closest('.notices-slot')!
+  const order = [...slot.parentElement!.children]
+  assert.ok(order.indexOf(document.querySelector('.chat > .msg-list-wrap')!) < order.indexOf(slot))
+  assert.ok(order.indexOf(slot) < order.indexOf(document.querySelector('.chat > .chat-dock')!))
+  assert.equal(document.querySelector('.notices')!.nextElementSibling, banner)
+  const reload = banner.querySelector<HTMLElement>('.stale-bundle-reload')!
+  await act(async () => reload.focus())
+  await act(async () => useStore.getState().setRightTab('terminal'))
+  await until(() => document.querySelector('.notices-slot') === null, '切到終端')
+  assert.equal(document.querySelector('.stale-bundle-banner'), banner)
+  assert.equal(document.activeElement, reload)
+  await act(async () => useStore.getState().setRightTab('chat'))
+})
+
+test('焦點在更新橫幅上、滑鼠停在通知上時換畫面：通知的暫停照樣解除', { timeout: 30_000 }, async () => {
+  await mountChat()
+  await act(async () => announceStaleBundle('/assets/index-NEW.js'))
+  await act(async () => document.querySelector<HTMLElement>('.stale-bundle-reload')!.focus())
+  await over(document.querySelector('.notice')!, 'pointerover')
+  await act(async () => useStore.getState().setRightTab('terminal'))
+  await until(() => document.querySelector('.notices-slot') === null, '切到終端')
+  await act(() => new Promise<void>((r) => setTimeout(r, 6600)))
+  assert.equal(useStore.getState().notices.length, 0)
+  await act(async () => useStore.getState().setRightTab('chat'))
+})
+
+test('手機：更新橫幅不搬進對話欄，維持原本置中的卡片', async () => {
+  const original = window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: q === PHONE_QUERY, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    await mountChat()
+    await act(async () => announceStaleBundle('/assets/index-NEW.js'))
+    const banner = document.querySelector('.stale-bundle-banner')!
+    assert.equal(banner.closest('.chat'), null)
+    assert.equal(banner.querySelector('.stale-bundle-first'), null)
+  } finally {
+    window.matchMedia = original
+  }
 })

@@ -133,7 +133,7 @@ export function Notices() {
   const [host] = useState(createNoticeHost)
   useLayoutEffect(() => mountNoticeHost(host, home.current), [host])
   useLayoutEffect(() => () => {
-    if (!host.contains(document.activeElement)) releaseNotices()
+    if (!host.querySelector('.notices')?.contains(document.activeElement)) releaseNotices()
   }, [slot, host, releaseNotices])
   const expiryAlerts = collectClaudeExpiryAlerts({
     localExpiry: localClaudeLoginExpiresAt,
@@ -230,7 +230,13 @@ export function Notices() {
   return (
     <>
       <div className="notices-host" ref={home} />
-      {createPortal(stack, host)}
+      {createPortal(
+        <>
+          {stack}
+          <StaleBundleBanner />
+        </>,
+        host,
+      )}
     </>
   )
 }
@@ -440,7 +446,6 @@ export default function App() {
       <MobileScreenshot />
       <PreviewColumn />
       <Notices />
-      <StaleBundleBanner />
       <AgmDeleteConfirm />
       <ResetCreditOffer />
       <VoiceCallOverlay />
