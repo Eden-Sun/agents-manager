@@ -1,12 +1,12 @@
 
 body:has(.mobile-preview) .app {
   grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-columns: clamp(288px, 18vw, 344px) minmax(0, 1fr) 213px;
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) 213px;
 }
 
 body:has(.mobile-preview[data-device^='ipad']) .app {
   grid-template-rows: minmax(200px, 1fr) auto;
-  grid-template-columns: clamp(288px, 18vw, 344px) minmax(0, 1fr) clamp(360px, 38vw, 640px);
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) clamp(360px, 38vw, 640px);
 }
 
 body:has(.mobile-preview) .app > .sidebar,

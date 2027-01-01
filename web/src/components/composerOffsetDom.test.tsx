@@ -74,3 +74,44 @@ test('輸入區左緣變數跟著對話欄量；離開對話分頁後移除', as
     HTMLElement.prototype.getBoundingClientRect = real
   }
 })
+
+test('輸入區上方多出一條條列時，--composer-chrome-h 不必等 dock 變高就更新', async () => {
+  mockApi({
+    upload: (...args) => sharedMock.upload(...args),
+    request: (method, path, body) => (method === 'GET' && /\/bots\/[^/]+\/messages(?:\?|$)/.test(path)
+      ? Promise.resolve({ messages: [], has_more: false })
+      : sharedMock.request(method, path, body)),
+  })
+  await useStore.getState().refreshState()
+  const bot = useStore.getState().bots[0]
+  assert.ok(bot)
+  const chrome = () => document.documentElement.style.getPropertyValue('--composer-chrome-h')
+  const rect = (top: number, bottom: number) => ({ top, bottom, height: bottom - top, left: 296, right: 600, width: 304, x: 296, y: top, toJSON: () => ({}) }) as DOMRect
+  let probeTop: number | null = null
+  const real = HTMLElement.prototype.getBoundingClientRect
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    const dock = document.querySelector('.chat-dock')
+    if (this.classList.contains('chat-dock')) return rect(300, 380)
+    if (this.classList.contains('probe-bar') && probeTop !== null) return rect(probeTop, probeTop + 30)
+    if (dock && this.parentElement === dock.parentElement && !this.classList.contains('msg-list-wrap')) return rect(300, 300)
+    return real.call(this)
+  }
+  try {
+    await act(async () => {
+      useStore.getState().setRightTab('chat')
+      useStore.setState({ selectedBotId: bot.id })
+    })
+    await mount(<ChatPanel onOpenSidebar={() => {}} />)
+    await act(async () => {})
+    assert.equal(chrome(), '80px')
+    probeTop = 250
+    const dock = document.querySelector('.chat-dock')!
+    const bar = document.createElement('div')
+    bar.className = 'probe-bar'
+    dock.parentElement!.insertBefore(bar, dock)
+    await act(async () => {})
+    assert.equal(chrome(), '130px')
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = real
+  }
+})

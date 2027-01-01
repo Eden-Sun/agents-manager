@@ -1627,13 +1627,28 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         document.documentElement.style.setProperty('--composer-chrome-h', `${Math.max(h, chrome)}px`)
       }
     }
+    const parent = el.parentElement
     apply()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply)
-    ro?.observe(el)
-    if (el.parentElement) ro?.observe(el.parentElement)
+    const watch = () => {
+      if (!ro) return
+      ro.disconnect()
+      ro.observe(el)
+      if (parent) {
+        ro.observe(parent)
+        for (const child of Array.from(parent.children)) ro.observe(child)
+      }
+    }
+    watch()
+    const mo = typeof MutationObserver === 'undefined' || !parent ? null : new MutationObserver(() => {
+      watch()
+      apply()
+    })
+    if (parent) mo?.observe(parent, { childList: true })
     window.addEventListener('resize', apply)
     return () => {
       ro?.disconnect()
+      mo?.disconnect()
       window.removeEventListener('resize', apply)
       document.documentElement.style.removeProperty('--composer-bottom-offset')
       document.documentElement.style.removeProperty('--composer-bottom-gap')

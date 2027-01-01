@@ -303,7 +303,7 @@ button:disabled {
 .app {
   --sidebar-col: clamp(288px, 18vw, 344px);
   display: grid;
-  grid-template-columns: clamp(288px, 18vw, 344px) minmax(0, 1fr) auto;
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) auto;
   height: 100%;
   overflow: hidden;
   padding-left: env(safe-area-inset-left);
@@ -313,7 +313,6 @@ button:disabled {
 @media (width > 1024px) and (width <= 1366px) {
   .app {
     --sidebar-col: clamp(248px, 21vw, 280px);
-    grid-template-columns: clamp(248px, 21vw, 280px) minmax(0, 1fr) auto;
   }
 }
 
