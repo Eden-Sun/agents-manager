@@ -66,7 +66,7 @@ function KindRowView({ row }: { row: OnbKindRow }) {
         )
       ) : row.state === 'out' ? (
         <div className="onb-act">
-          <QuotaLoginShell host="local" hostLabel={t('本機')} kind={row.kind} command={cliLoginCommand(row.kind, {})} guide={row.kind === 'agy' ? t.tr(AGY_LOGIN_GUIDE) : row.kind === 'codex' ? t.tr(CODEX_LOGIN_GUIDE) : row.kind === 'muse' ? t.tr(MUSE_LOGIN_GUIDE) : undefined} />
+          <QuotaLoginShell host="local" hostLabel={t('本機')} kind={row.kind} command={cliLoginCommand(row.kind, 'local', windows ? 'windows' : '')} guide={row.kind === 'agy' ? t.tr(AGY_LOGIN_GUIDE) : row.kind === 'codex' ? t.tr(CODEX_LOGIN_GUIDE) : row.kind === 'muse' ? t.tr(MUSE_LOGIN_GUIDE) : undefined} />
         </div>
       ) : null}
     </li>

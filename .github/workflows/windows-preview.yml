@@ -69,6 +69,9 @@ jobs:
       - name: Verify Codex message delivery
         if: always()
         run: python scripts/windows-smoke-delivery.py target/release/agents-managerd.exe codex
+      - name: Verify identity sign-in commands in the local shell
+        if: always()
+        run: python scripts/windows-smoke-login.py target/release/agents-managerd.exe
       - name: Smoke test serve with herdr
         if: always()
         run: python scripts/windows-smoke.py target/release/agents-managerd.exe with-herdr

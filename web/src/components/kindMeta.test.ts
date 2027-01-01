@@ -55,11 +55,13 @@ test('muse kind：保底模型含 contributor 變體、minimal~max（spark-1.2 �
   assert.deepEqual([...museEffortsFor('muse-spark-1.2-contributor')], ['minimal', 'low', 'medium', 'high', 'xhigh'])
   assert.equal(shortModel('muse', 'muse-spark-1.3'), 'spark-1.3')
   assert.equal(shortModel('muse', 'muse-wonder-1.0'), 'wonder-1.0')
-  assert.equal(cliLoginCommand('muse', {}), 'MUSE_NO_AUTO_UPDATE=1 muse login')
+  assert.equal(cliLoginCommand('muse', 'local', 'linux'), 'MUSE_NO_AUTO_UPDATE=1 muse login')
+  assert.equal(cliLoginCommand('muse', 'far', 'windows'), 'MUSE_NO_AUTO_UPDATE=1 muse login')
   assert.equal(
-    cliLoginCommand('muse', { XDG_CONFIG_HOME: '/h/.muse-m1' }),
-    "env XDG_CONFIG_HOME='/h/.muse-m1' MUSE_NO_AUTO_UPDATE=1 muse login",
+    cliLoginCommand('muse', 'local', 'windows'),
+    "& { $o0 = $env:MUSE_NO_AUTO_UPDATE; try { $env:MUSE_NO_AUTO_UPDATE = '1'; muse login } finally { $env:MUSE_NO_AUTO_UPDATE = $o0; } }",
   )
+  assert.equal(cliLoginCommand('codex', 'local', 'windows'), 'codex login --device-auth')
   const fallback = ensureCurrentModel([], 'muse-custom', 'muse').models[0]
   assert.deepEqual(fallback.efforts, ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
   assert.equal(fallback.default_effort, 'high')

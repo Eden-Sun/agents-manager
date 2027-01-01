@@ -4984,7 +4984,7 @@ export class MockTransport implements Transport {
       const kind = cmd.split(' ')[0] as BotKind
       s.lines.push('請在瀏覽器完成登入：', 'https://example.test/device?code=AM-MOCK', 'Login successful.')
       later(() => this.finishCliLogin(host, kind), 1500)
-    } else if (cmd === 'agy' || cmd === 'AGY_CLI_DISABLE_AUTO_UPDATE=true agy') {
+    } else if (cmd === 'agy' || cmd.includes('AGY_CLI_DISABLE_AUTO_UPDATE')) {
       s.lines.push('Antigravity CLI — please sign in', 'Open this URL to authorize:', MOCK_AGY_LOGIN_URL, 'Paste the authorization code here, then /quit to leave.')
       this.agyLoginPane = `${host}/${paneId}`
     } else if (cmd === '/quit' && this.agyLoginPane === `${host}/${paneId}`) {

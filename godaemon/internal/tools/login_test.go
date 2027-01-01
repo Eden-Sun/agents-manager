@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -231,42 +232,42 @@ func TestLogoutPaneWritesLoggedOutWhenRecheckCannotTell(t *testing.T) {
 
 func TestIdentityLoginCommandsUseKindAndIdentityEnv(t *testing.T) {
 	env := map[string]string{"CLAUDE_CONFIG_DIR": "/tmp/cc one", "bad name": "must not be emitted"}
-	if got, _ := IdentityLoginCommand("claude", env); got != "env CLAUDE_CONFIG_DIR='/tmp/cc one' claude auth login" {
+	if got, _ := IdentityLoginCommand("claude", env, false); got != "env CLAUDE_CONFIG_DIR='/tmp/cc one' claude auth login" {
 		t.Fatalf("claude login: %q", got)
 	}
-	if got, _ := IdentityLoginCommand("codex", nil); got != "codex login --device-auth" {
+	if got, _ := IdentityLoginCommand("codex", nil, false); got != "codex login --device-auth" {
 		t.Fatalf("codex login: %q", got)
 	}
-	if got, _ := IdentityLoginCommand("grok", nil); got != "grok login" {
+	if got, _ := IdentityLoginCommand("grok", nil, false); got != "grok login" {
 		t.Fatalf("grok login: %q", got)
 	}
-	if got, _ := IdentityLoginCommand("muse", nil); got != "MUSE_NO_AUTO_UPDATE=1 muse login" {
+	if got, _ := IdentityLoginCommand("muse", nil, false); got != "MUSE_NO_AUTO_UPDATE=1 muse login" {
 		t.Fatalf("muse login: %q", got)
 	}
-	if _, ok := IdentityLoginCommand("other", nil); ok {
+	if _, ok := IdentityLoginCommand("other", nil, false); ok {
 		t.Fatal("unknown kind has no login")
 	}
 }
 
 func TestIdentityLogoutCommandsCarrySameConfigDir(t *testing.T) {
 	env := map[string]string{"CLAUDE_CONFIG_DIR": "/tmp/cc one"}
-	if got, _ := IdentityLogoutCommand("claude", env); got != "env CLAUDE_CONFIG_DIR='/tmp/cc one' claude auth logout" {
+	if got, _ := IdentityLogoutCommand("claude", env, false); got != "env CLAUDE_CONFIG_DIR='/tmp/cc one' claude auth logout" {
 		t.Fatalf("claude logout: %q", got)
 	}
-	if got, _ := IdentityLogoutCommand("codex", nil); got != "codex logout" {
+	if got, _ := IdentityLogoutCommand("codex", nil, false); got != "codex logout" {
 		t.Fatalf("codex logout: %q", got)
 	}
-	if got, _ := IdentityLogoutCommand("grok", nil); got != "grok logout" {
+	if got, _ := IdentityLogoutCommand("grok", nil, false); got != "grok logout" {
 		t.Fatalf("grok logout: %q", got)
 	}
-	if got, _ := IdentityLogoutCommand("muse", nil); got != "MUSE_NO_AUTO_UPDATE=1 muse logout" {
+	if got, _ := IdentityLogoutCommand("muse", nil, false); got != "MUSE_NO_AUTO_UPDATE=1 muse logout" {
 		t.Fatalf("muse logout: %q", got)
 	}
-	if _, ok := IdentityLogoutCommand("other", nil); ok {
+	if _, ok := IdentityLogoutCommand("other", nil, false); ok {
 		t.Fatal("unknown kind has no logout")
 	}
-	login, _ := IdentityLoginCommand("claude", env)
-	logout, _ := IdentityLogoutCommand("claude", env)
+	login, _ := IdentityLoginCommand("claude", env, false)
+	logout, _ := IdentityLogoutCommand("claude", env, false)
 	if login[:strings.LastIndex(login, " ")] != logout[:strings.LastIndex(logout, " ")] {
 		t.Fatal("login and logout must share the env prefix")
 	}
@@ -299,10 +300,10 @@ func TestAgyIdentityReadsModelsOutputAndMergesStderr(t *testing.T) {
 
 func TestAgyLoginRunsTUIUnderIdentityHomeAndLogoutRemovesThatHomesToken(t *testing.T) {
 	env := map[string]string{"HOME": "/h/.agy ag2"}
-	if got, _ := IdentityLoginCommand("agy", env); got != "env HOME='/h/.agy ag2' agy" {
+	if got, _ := IdentityLoginCommand("agy", env, false); got != "env HOME='/h/.agy ag2' agy" {
 		t.Fatalf("agy login: %q", got)
 	}
-	out, _ := IdentityLogoutCommand("agy", env)
+	out, _ := IdentityLogoutCommand("agy", env, false)
 	if !strings.HasPrefix(out, "env HOME='/h/.agy ag2' sh -c ") || !strings.Contains(out, ".gemini/antigravity-cli/antigravity-oauth-token") {
 		t.Fatalf("agy logout: %q", out)
 	}
@@ -397,5 +398,29 @@ func TestRecordIdentityLoggedOutClearsAccountAndPlan(t *testing.T) {
 	got := ht.Identities["cc1"]
 	if !eqBool(got.LoggedIn, boolp(false)) || got.Account != nil || got.Plan != nil || !eqStr(got.Reason, strp("剛剛登出")) {
 		t.Fatalf("logged out: %+v", got)
+	}
+}
+
+func TestIdentityCommandsForWindowsPowerShell(t *testing.T) {
+	env := map[string]string{"CODEX_HOME": "C:\\a b\\o'n\u2019é", "bad name": "x"}
+	const wrapped = `& { $o0 = $env:CODEX_HOME; try { $env:CODEX_HOME = 'C:\a b\o''n\u2019\u2019é'; codex %s } finally { $env:CODEX_HOME = $o0; } }`
+	want := strings.NewReplacer(`\u2019`, "\u2019")
+	if got, _ := IdentityLoginCommand("codex", env, true); got != want.Replace(fmt.Sprintf(wrapped, "login --device-auth")) {
+		t.Errorf("login: %s", got)
+	}
+	if got, _ := IdentityLogoutCommand("codex", env, true); got != want.Replace(fmt.Sprintf(wrapped, "logout")) {
+		t.Errorf("logout: %s", got)
+	}
+	if got, _ := IdentityLoginCommand("grok", nil, true); got != "grok login" {
+		t.Errorf("no env: %s", got)
+	}
+	if got, _ := IdentityLoginCommand("muse", nil, true); got != `& { $o0 = $env:MUSE_NO_AUTO_UPDATE; try { $env:MUSE_NO_AUTO_UPDATE = '1'; muse login } finally { $env:MUSE_NO_AUTO_UPDATE = $o0; } }` {
+		t.Errorf("muse: %s", got)
+	}
+	if got, _ := IdentityLogoutCommand("agy", map[string]string{"HOME": "C:/x y"}, true); got != `Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath 'C:/x y/.gemini/antigravity-cli/antigravity-oauth-token'` {
+		t.Errorf("agy identity: %s", got)
+	}
+	if got, _ := IdentityLogoutCommand("agy", nil, true); got != `Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath "$env:USERPROFILE/.gemini/antigravity-cli/antigravity-oauth-token"` {
+		t.Errorf("agy default: %s", got)
 	}
 }

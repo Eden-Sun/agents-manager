@@ -42,7 +42,7 @@ func LoginProbeArgs(kind, host string) []string {
 	return LoginStatusArgs(kind)
 }
 
-func IdentityLoginCommand(kind string, env map[string]string) (string, bool) {
+func IdentityLoginCommand(kind string, env map[string]string, powershell bool) (string, bool) {
 	var login string
 	switch kind {
 	case claudeKind:
@@ -58,10 +58,13 @@ func IdentityLoginCommand(kind string, env map[string]string) (string, bool) {
 	default:
 		return "", false
 	}
+	if powershell {
+		return powerShellCommand(login, env), true
+	}
 	return withIdentityEnv(login, env), true
 }
 
-func IdentityLogoutCommand(kind string, env map[string]string) (string, bool) {
+func IdentityLogoutCommand(kind string, env map[string]string, powershell bool) (string, bool) {
 	var logout string
 	switch kind {
 	case claudeKind:
@@ -77,6 +80,12 @@ func IdentityLogoutCommand(kind string, env map[string]string) (string, bool) {
 	default:
 		return "", false
 	}
+	if powershell {
+		if kind == agyKind {
+			return powerShellAgyLogout(env["HOME"]), true
+		}
+		return powerShellCommand(logout, env), true
+	}
 	return withIdentityEnv(logout, env), true
 }
 
@@ -91,6 +100,50 @@ func withIdentityEnv(cmd string, env map[string]string) string {
 		return cmd
 	}
 	return "env " + strings.Join(prefix, " ") + " " + cmd
+}
+
+func powerShellCommand(cmd string, env map[string]string) string {
+	words := strings.Fields(cmd)
+	var names, values []string
+	for len(words) > 0 {
+		k, v, ok := strings.Cut(words[0], "=")
+		if !ok || !ValidEnvName(k) {
+			break
+		}
+		names, values = append(names, k), append(values, v)
+		words = words[1:]
+	}
+	for _, k := range sortedKeys(env) {
+		if ValidEnvName(k) {
+			names, values = append(names, k), append(values, env[k])
+		}
+	}
+	run := strings.Join(words, " ")
+	if len(names) == 0 {
+		return run
+	}
+	var save, set, restore strings.Builder
+	for i, k := range names {
+		fmt.Fprintf(&save, "$o%d = $env:%s; ", i, k)
+		fmt.Fprintf(&set, "$env:%s = %s; ", k, psQuote(values[i]))
+		fmt.Fprintf(&restore, "$env:%s = $o%d; ", k, i)
+	}
+	return "& { " + save.String() + "try { " + set.String() + run + " } finally { " + restore.String() + "} }"
+}
+
+func powerShellAgyLogout(home string) string {
+	const token = ".gemini/antigravity-cli/antigravity-oauth-token"
+	path := `"$env:USERPROFILE/` + token + `"`
+	if home != "" {
+		path = psQuote(home + "/" + token)
+	}
+	return "Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath " + path
+}
+
+var psSingleQuotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
+func psQuote(v string) string {
+	return "'" + psSingleQuotes.Replace(v) + "'"
 }
 
 func LoginAnswerToCache(local bool, kind string, loggedIn bool) *bool {

@@ -1,5 +1,5 @@
 import type { BotKind } from '../api/types'
-import { identityStatusOfHost, projectHostName, useStore } from '../store/store'
+import { projectHostName, useStore } from '../store/store'
 import { msg } from './i18n'
 
 type StoreState = ReturnType<typeof useStore.getState>
@@ -39,22 +39,13 @@ const CLI_LOGIN: Record<BotKind, string> = {
   'openai-api': '',
 }
 
-export function cliLoginCommand(kind: BotKind, env: Record<string, string>): string {
-  const entries = Object.entries(env)
-  if (entries.length === 0) return CLI_LOGIN[kind]
-  return `env ${entries.map(([k, v]) => `${k}=${shellQuote(v)}`).join(' ')} ${CLI_LOGIN[kind]}`
-}
-
-export function identityEnv(s: StoreState, host: string, kind: BotKind, identity: string | null): Record<string, string> {
-  if (!identity) return {}
-  const cfg = s.identities.find((i) => i.kind === kind && i.name === identity)
-  if (cfg) return cfg.env
-  const dir = identityStatusOfHost(s, host)[identity]?.config_dir
-  return dir && kind === 'claude' ? { CLAUDE_CONFIG_DIR: dir } : {}
-}
-
-function shellQuote(v: string): string {
-  return `'${v.replaceAll("'", `'\\''`)}'`
+export function cliLoginCommand(kind: BotKind, host: string, platform: string): string {
+  const command = CLI_LOGIN[kind]
+  if (platform !== 'windows' || (host && host !== 'local')) return command
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)=(\S+) (.+)$/.exec(command)
+  if (!match) return command
+  const [, name, value, run] = match
+  return `& { $o0 = $env:${name}; try { $env:${name} = '${value}'; ${run} } finally { $env:${name} = $o0; } }`
 }
 
 export const CODEX_LOGIN_GUIDE = msg('終端會印出登入網址和一次性碼：用手機或任何裝置打開網址、輸入那組碼就好，不用貼回終端。')
