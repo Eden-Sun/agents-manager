@@ -34,7 +34,7 @@ arch="$(go env GOARCH 2>/dev/null)" || arch=""
 left_out() {
     local file="$1" os="$2" race="$3" name last prev expr tag value out=""
     name="${file##*/}"
-    name="${name%.go}"
+    name="${name%%.*}"
     name="${name%_test}"
     if [[ "$name" == *_* ]]; then
         name="_${name#*_}"
@@ -53,7 +53,14 @@ left_out() {
                 ;;
         esac
     fi
-    expr="$(sed -n '/^package /q; s#^//go:build ##p' "$file")"
+    expr="$(awk '
+        /^[[:space:]]*$/ { next }
+        /^\/\/go:build[ \t]/ { sub(/^\/\/go:build[ \t]+/, ""); expr = $0; next }
+        /^[[:space:]]*\/\// { next }
+        /^package[ \t]/ { print expr; header = 1 }
+        { exit }
+        END { exit !header }
+    ' "$file")" || return 1
     [ -n "$expr" ] || return 1
     while [[ "$expr" =~ ^([^A-Za-z0-9_.]*)([A-Za-z0-9_.]+)(.*)$ ]]; do
         out+="${BASH_REMATCH[1]}"

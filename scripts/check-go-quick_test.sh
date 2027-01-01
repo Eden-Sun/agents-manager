@@ -407,6 +407,19 @@ sfile mp/mp_linux_test.go 'package mp\n\nimport _ "m/lib"\n'
 broken_list '[ "$GOOS" != linux ] || { "'"$realgo"'" "$@" | jq '"'"'select(.ImportPath != "m/mp")'"'"'; exit 0; }'
 got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
 [ "$got" = "./... " ] && ok "select: a package missing from one listing selects everything" || bad "select: missing from linux listings: $got"
+header_case() {
+    local label="$1" file="$2" body="$3"
+    rm -rf "$sel/godaemon/mp"
+    mkdir -p "$sel/godaemon/mp"
+    sfile mp/mp_windows.go 'package mp\n'
+    sfile "mp/$file" "$body"
+    got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+    [ "$got" = "./... " ] && ok "select: $label" || bad "select: $label: $got"
+}
+header_case "a file name is cut at its first dot" x.y_windows_test.go '//go:build linux\n\npackage mp\n'
+header_case "a block comment before the build line is in doubt" c_test.go '/* c */\n//go:build windows\n\npackage mp\n'
+header_case "a build line after the package line does not count" c_test.go 'package\tmp\n\n//go:build windows\n'
+rm -rf "$sel/godaemon/mp"
 c=cmd/agents-managerd-go
 sfile $c/helper_test.go 'package main\n\nimport "testing"\n\nfunc sharedBox() int { return 1 }\n\nfunc TestHelperFile(t *testing.T) {}\n'
 sfile $c/user_test.go 'package main\n\nimport "testing"\n\nfunc TestUser(t *testing.T) { _ = sharedBox() }\n'
