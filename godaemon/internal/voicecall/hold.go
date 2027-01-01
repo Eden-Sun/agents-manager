@@ -81,7 +81,8 @@ func (c *Call) startHoldLocked(now time.Time) {
 		return
 	}
 	c.held, c.heldAt = true, now
-	c.mic.clear()
+	c.rule.muting, c.rule.ack = false, nil
+	c.clearMicLocked()
 	c.speaker.clear()
 	c.switches++
 }
@@ -132,7 +133,7 @@ func (c *Call) Hold(l *Link) {
 		return
 	}
 	c.link = nil
-	c.mic.clear()
+	c.clearMicLocked()
 	c.startHoldLocked(c.awayStartLocked(time.Now()))
 	select {
 	case l.Events <- c.holdEventLocked():
