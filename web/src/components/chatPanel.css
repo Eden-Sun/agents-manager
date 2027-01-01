@@ -551,7 +551,15 @@
   box-shadow: var(--shadow);
 }
 
-.lastq::after {
+.lastq-shine {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.lastq-shine::after {
   content: '';
   position: absolute;
   top: 0;
@@ -564,18 +572,8 @@
   animation: lastq-sweep 2.4s ease-in-out infinite;
 }
 
-@keyframes lastq-sweep-phone {
-  from {
-    background-position: -150% 0;
-  }
-
-  to {
-    background-position: 250% 0;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .lastq::after {
+  .lastq-shine::after {
     animation: none;
   }
 }
@@ -812,15 +810,6 @@
     padding: 4px 4px 4px 12px;
     border-radius: 12px;
     border-bottom-right-radius: 12px;
-  }
-
-  .lastq::after {
-    width: 100%;
-    border-radius: inherit;
-    background-size: 60% 100%;
-    background-repeat: no-repeat;
-    animation-name: lastq-sweep-phone;
-    will-change: background-position;
   }
 
   .lastq-head {

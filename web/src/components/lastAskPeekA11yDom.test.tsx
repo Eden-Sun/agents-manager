@@ -91,6 +91,9 @@ test('標籤和時間是浮在條上緣、跟訊息時間同一套樣式的小�
   assert.equal(document.querySelector('.lastq-body > .lastq-text')!.textContent, '短問題')
   const css = readFileSync(new URL('./chatPanel.css', import.meta.url), 'utf8')
   assert.match(css, /\.lastq-cap,\s*\.lastq-text \{\s*display: contents;/)
+  assert.ok(document.querySelector('.lastq > .lastq-shine'))
+  assert.match(css, /\.lastq-shine \{[^}]*overflow: hidden;[^}]*border-radius: inherit;/)
+  assert.doesNotMatch(css, /background-position/)
   const phone = css.slice(css.indexOf('.lastq-host {'))
   assert.ok(cap.classList.contains('msg-time'), '沿用訊息時間的字級與顏色')
   const capRule = phone.match(/\n  \.lastq-cap \{([^}]*)\}/)![1]

@@ -623,6 +623,7 @@ export function LastAskPeek({ msg, turnId, onJump }: { msg: Message; turnId: str
   return (
     <div className="lastq-slot">
       <div className={`lastq${ui.open ? ' open' : ''}`} role="region" aria-label={t('這回合的提問')}>
+        <span className="lastq-shine" aria-hidden="true" />
         <div className="lastq-head">
           <span className="lastq-cap msg-time">
             <span className="lastq-tag">{t('這回合的提問')}</span>
