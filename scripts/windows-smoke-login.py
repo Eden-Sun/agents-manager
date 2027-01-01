@@ -78,8 +78,10 @@ def pane_exists(token, pane):
 
 def identity_logged_in(token, name):
     state = ok("GET", "/api/state", token=token)
-    ident = state.get("local_identity_status", {}).get(name, {})
-    return ident.get("logged_in")
+    for host in state.get("hosts", []):
+        if host.get("name") == "local":
+            return host.get("identities", {}).get(name, {}).get("logged_in")
+    return None
 
 
 def main():
