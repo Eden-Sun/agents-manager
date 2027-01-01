@@ -101,8 +101,8 @@ func TestAutoResolveTakesTheFirstPoolByItsRunningModelAndTrack(t *testing.T) {
 		if code, body := e.resolve(target, asPlain); code != 200 || !strings.Contains(body, `"to_bot_id":"`+want+`"`) {
 			t.Fatalf("%s: %d %s", target, code, body)
 		}
+		pickrules.Wait()
 	}
-	pickrules.Wait()
 	for _, req := range spy.seen {
 		for _, c := range req.Candidates {
 			if c.OnTrack != (c.ID == "sx" && req.Target == "bot:auto:cheap:db") {
