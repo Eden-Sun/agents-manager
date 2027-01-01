@@ -428,6 +428,8 @@ export default {
   '原因不明，見 daemon-swap.log': 'unknown reason; see daemon-swap.log',
   '上一次換上 {sha} 已回滾：{reason}（{when}）': 'The last swap to {sha} was rolled back: {reason} ({when})',
   '上一次換上 {sha} 回滾失敗：{reason}（{when}），要人工處理': 'The last swap to {sha} failed to roll back: {reason} ({when}); needs manual handling',
+  '要上線 {sha}：{behind} 個 commit，{code} 個動到程式碼。': 'Will deploy {sha}. Commits: {behind}, touching code: {code}.',
+  '連不上 daemon（可能正在重啟），連上後才能部署。': 'Cannot reach the daemon (it may be restarting). You can deploy once it is back.',
   '這次要上的就是同一顆 {sha}：同一個原因多半會再失敗。': 'This deploys the same commit {sha}; it will most likely fail again for the same reason.',
   '裝好的 daemon-update-kick.sh 還不認得立即部署，要先照 scripts/ops/README.md install 新版。': 'The installed daemon-update-kick.sh does not recognize Deploy now yet. Install the new version first, following scripts/ops/README.md.',
   '設定已改': 'Settings changed',

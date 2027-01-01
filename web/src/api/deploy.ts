@@ -184,10 +184,17 @@ const mock = (): DeployStatus => ({
   auto_decision: mockDecision(),
 })
 let mockStarted = false
+let mockReads = 0
 
 export async function fetchDeployStatus(): Promise<DeploySnapshot> {
   if (rawTransport.mock) {
     const m = mock()
+    const kind = mockKind()
+    mockReads += 1
+    if (kind === 'offline' && mockReads > 2) return { status: null, offline: true }
+    if (kind === 'clean' || kind === 'offline' || kind === 'no_commits') m.last_attempt = null
+    if (kind === 'no_commits') m.commits = []
+    if (kind === 'kick_outdated') m.kick_ready = false
     return { status: mockStarted ? { ...m, running: { kind: 'requested', sha: m.target_sha } } : m, offline: false }
   }
   try {

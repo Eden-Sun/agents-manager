@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { AUTO_REASK_DELAY_MS, useWhatsNew, type WhatsNewFetcher } from '../hooks/useWhatsNew'
 import { fetchDeployStatus, startDeployNow, type DeploySnapshot } from '../api/deploy'
@@ -24,17 +24,20 @@ import { dismissDeployWait, escalateDeployWait } from '../api/deployWait'
 import './deployNow.css'
 
 const POLL_MS = 60_000
+const OFFLINE_RETRY_MS = 5_000
 
 export interface DeployNowBadgeProps {
   fetchStatus?: () => Promise<DeploySnapshot>
   fetchWhatsNew?: WhatsNewFetcher
   autoRetryDelayMs?: number
+  offlineRetryMs?: number
 }
 
 export function DeployNowBadge({
   fetchStatus = fetchDeployStatus,
   fetchWhatsNew = fetchDeployWhatsNew,
   autoRetryDelayMs = AUTO_REASK_DELAY_MS,
+  offlineRetryMs = OFFLINE_RETRY_MS,
 }: DeployNowBadgeProps = {}) {
   const t = useT()
   const lang = useLang()
@@ -47,8 +50,12 @@ export function DeployNowBadge({
   const wait = useDeployWait((s) => s.wait)
   const waiting = heldByPhone(wait) ? 'phone' : wait !== null && wait.phase === 'waiting' && !wait.dismissed
 
+  const readSeq = useRef({ sent: 0, applied: 0 })
   const refresh = useCallback(async () => {
+    const seq = ++readSeq.current.sent
     const snap = await fetchStatus()
+    if (seq < readSeq.current.applied) return
+    readSeq.current.applied = seq
     setOffline(snap.offline)
     if (!snap.offline) {
       setStatus(snap.status)
@@ -60,12 +67,17 @@ export function DeployNowBadge({
   useEffect(() => {
     tick()
   }, [tick])
-  usePollWhileVisible(tick, POLL_MS)
+  usePollWhileVisible(tick, open && offline ? offlineRetryMs : POLL_MS)
 
+  if ((open || confirmCall) && (!deployVisible(status) || status?.running)) {
+    setOpen(false)
+    setConfirmCall(false)
+  }
   const dialogOpen = Boolean(open && status && !status.running)
-  const prefetchWhatsNew = Boolean(status && !status.running && !offline && deployVisible(status) && status.live_sha && status.target_sha)
+  const prefetchWhatsNew = Boolean(status && !status.running && deployVisible(status) && status.live_sha && status.target_sha)
   const wn = useWhatsNew({
     enabled: prefetchWhatsNew,
+    paused: offline,
     from: status?.live_sha ?? null,
     to: status?.target_sha ?? null,
     lang,
@@ -90,7 +102,7 @@ export function DeployNowBadge({
 
   const lastWarn = lastAttemptWarning(status, fmtWhen)
   const targetCi = candidateStateOf(status.auto_decision, status.target_sha)
-  const fallback = wn.failed ? fallbackCommitsList(status, 5) : null
+  const fallback = !wn.loading && !wn.data ? fallbackCommitsList(status, 5) : null
 
   const held = heldByPhone(wait)
   const callBlocker = wait?.blockers.find((b) => b.why === 'call') ?? null
@@ -169,7 +181,7 @@ export function DeployNowBadge({
         title={t('立即部署')}
         width={420}
         confirmLabel={t('立即部署')}
-        confirmDisabled={!status.kick_ready || !status.code_changed}
+        confirmDisabled={offline || !status.kick_ready || !status.code_changed}
         onCancel={() => setOpen(false)}
         onConfirm={confirm}
         body={
@@ -179,6 +191,14 @@ export function DeployNowBadge({
                 <div className="deploy-whats-new-loading" aria-busy="true">
                   {t('載入中…')}
                 </div>
+              ) : fallback && fallback.items.length === 0 ? (
+                <p className="deploy-target-line">
+                  {t('要上線 {sha}：{behind} 個 commit，{code} 個動到程式碼。', {
+                    sha: status.target_short,
+                    behind: status.behind,
+                    code: status.code_commits,
+                  })}
+                </p>
               ) : fallback ? (
                 <WhatsNewList
                   items={fallback.items}
@@ -208,6 +228,11 @@ export function DeployNowBadge({
                 />
               )}
             </div>
+            {offline ? (
+              <p className="deploy-working" role="status">
+                {t('連不上 daemon（可能正在重啟），連上後才能部署。')}
+              </p>
+            ) : null}
             {targetCi && targetCi !== 'success' ? (
               <p className="deploy-ci-line">
                 <span>ubuntu-ci</span> <span className={`deploy-ci deploy-ci-${targetCi}`}>{candidateLabel(targetCi)}</span>

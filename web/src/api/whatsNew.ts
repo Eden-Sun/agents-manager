@@ -15,9 +15,9 @@ export interface DeployWhatsNew {
   retryRefused?: WhatsNewRetryRefused
 }
 
-export type MockWhatsNewMode = 'summary' | 'fallback' | 'fallback-busy' | 'fallback-fail' | 'one' | '12'
+export type MockWhatsNewMode = 'summary' | 'fallback' | 'fallback-busy' | 'fallback-fail' | 'one' | '12' | 'empty'
 
-const MOCK_MODES: readonly MockWhatsNewMode[] = ['summary', 'fallback', 'fallback-busy', 'fallback-fail', 'one', '12']
+const MOCK_MODES: readonly MockWhatsNewMode[] = ['summary', 'fallback', 'fallback-busy', 'fallback-fail', 'one', '12', 'empty']
 
 function parseMockMode(raw: string | null): MockWhatsNewMode | null {
   return raw && (MOCK_MODES as readonly string[]).includes(raw) ? (raw as MockWhatsNewMode) : null
@@ -33,6 +33,7 @@ export function mockWhatsNewMode(): MockWhatsNewMode | null {
 
 function mockData(mode: MockWhatsNewMode, lang: Lang): DeployWhatsNew {
   const en = lang === 'en'
+  if (mode === 'empty') return { from: 'a1b2c3d4e', to: 'f5e6d7c8b', lang, source: 'empty', items: [], total: 0, more: 0 }
   if (mode === 'one') {
     return {
       from: 'a1b2c3d4e',

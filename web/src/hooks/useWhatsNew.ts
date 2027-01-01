@@ -26,6 +26,7 @@ type FetchOutcome = {
 
 export interface UseWhatsNewOptions {
   enabled: boolean
+  paused?: boolean
   from: string | null
   to?: string | null
   lang: Lang
@@ -36,6 +37,7 @@ export interface UseWhatsNewOptions {
 
 export function useWhatsNew({
   enabled,
+  paused = false,
   from,
   to = null,
   lang,
@@ -51,8 +53,13 @@ export function useWhatsNew({
 
   const fetchKey = enabled ? `${scopeKey ?? ''}|${from ?? ''}|${to ?? ''}|${lang}` : null
 
+  const loadedKeyRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!fetchKey) return
+    loadedKeyRef.current = outcome && !outcome.failed ? outcome.key : null
+  }, [outcome])
+
+  useEffect(() => {
+    if (!fetchKey || paused || loadedKeyRef.current === fetchKey) return
     let alive = true
     const opts = to ? { to } : undefined
     void fetchWhatsNew(from, lang, opts).then(
@@ -68,10 +75,10 @@ export function useWhatsNew({
     return () => {
       alive = false
     }
-  }, [fetchKey, from, to, lang, fetchWhatsNew])
+  }, [fetchKey, paused, from, to, lang, fetchWhatsNew])
 
   const currentOutcome = outcome && outcome.key === fetchKey ? outcome : null
-  const loading = Boolean(fetchKey) && currentOutcome === null
+  const loading = Boolean(fetchKey) && !paused && currentOutcome === null
   const failed = currentOutcome?.failed === true
   const data = currentOutcome?.data && currentOutcome.data.items.length > 0 ? currentOutcome.data : null
 
@@ -79,7 +86,7 @@ export function useWhatsNew({
   const busyRefusal = data?.retryRefused === 'busy'
 
   useEffect(() => {
-    if (!fetchKey || data?.source !== 'fallback' || permanentRefusal) return
+    if (!fetchKey || paused || data?.source !== 'fallback' || permanentRefusal) return
     const reasks = autoReaskRef.current?.key === fetchKey ? autoReaskRef.current.count : 0
     if (reasks >= (busyRefusal ? BUSY_REASK_MAX : 1)) return
     let alive = true
@@ -102,7 +109,7 @@ export function useWhatsNew({
       alive = false
       clearTimeout(id)
     }
-  }, [fetchKey, from, to, lang, fetchWhatsNew, currentOutcome, data?.source, permanentRefusal, busyRefusal, autoRetryDelayMs])
+  }, [fetchKey, paused, from, to, lang, fetchWhatsNew, currentOutcome, data?.source, permanentRefusal, busyRefusal, autoRetryDelayMs])
 
   const activeTranslate = translateState && translateState.key === fetchKey ? translateState : null
   const showTranslate = data?.source === 'fallback' && lang !== 'en'

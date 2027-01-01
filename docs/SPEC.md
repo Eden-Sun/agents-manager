@@ -5499,7 +5499,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
   期間不要同時觸發 claude 更新批次重啟。
 - 動 migration 的版本：上線前對正式 DB 的副本跑一次 migrate（推 main 前的驗證負責），換版時 `daemon-swap.sh` 另做 DB 備份。
 - **立即部署**（使用者 2026-09-25：「agm排以外，要我可以在左上角直接點立即部署」；2026-09-29 隨例行部署簡化）：網頁左上角在線上 binary 落後 origin/main **且有程式碼差異**
-  （`build-inputs` 路徑，docs-only 不算）時出現「⇪ 部署 N」。按下去先開確認框（只在打開確認框時查 `GET /api/deploy/whats-new?from=live_sha&to=target_sha&lang=<lang>`，與更新通知橫幅共用同一套 AI 摘要／翻譯／展開清單，不含多餘說明文字；僅在目標 commit 尚未通過 CI 時附一行 CI 狀態，以及有回滾／同 commit 重試／kick 未就緒時各顯示一行短警示），確認後 `POST /api/deploy/now`（API.md）。
+  （`build-inputs` 路徑，docs-only 不算）時出現「⇪ 部署 N」。按下去先開確認框（徽章出現時先查 `GET /api/deploy/whats-new?from=live_sha&to=target_sha&lang=<lang>`，與更新通知橫幅共用同一套 AI 摘要／翻譯／展開清單，不含多餘說明文字；僅在目標 commit 尚未通過 CI 時附一行 CI 狀態，以及有回滾／同 commit 重試／kick 未就緒／連不上 daemon 時各顯示一行短警示；沒有摘要項目時改列 commit 清單，連清單都沒有就寫一行目標 sha 與 commit 數，不留空白），確認後 `POST /api/deploy/now`（API.md）。
   **這一下就是使用者的裁示**：daemon 驗過目標（`origin/main` 的祖先、線上版本是它的祖先或同一顆、有程式碼差異）後寫 `daemon-update.now.json`（要部署的 sha），
   `launchctl kickstart` 同一個 `com.agm.daemon-update` job（Linux 是 `systemctl --user start --no-block com.agm.daemon-update.service`，§18.2e）——
   依 #556 使用者裁示，這裡不做真人證明：持有共用 UI token 視為使用者，接受本機／`allow_lan` 取得 token 的風險（原話「沒關系lan開放」，[裁示留言](https://github.com/Eden-Sun/agents-manager/issues/556#issuecomment-5833272486)）。有效 Bot principal 回 403 `ui_only`；缺值、錯值、只帶一半或跟 `X-AM-Token` 混帶的 Bot 標頭在 `/api` 中介層就回 401（#556），不可退回使用者權限；兩者都沒帶才按此政策視為 UI 使用者。

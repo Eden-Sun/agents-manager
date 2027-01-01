@@ -510,3 +510,225 @@ test('no fetch when the badge is hidden', async () => {
   assert.equal(document.querySelector('.deploy-badge'), null)
   assert.equal(calls.length, 0)
 })
+
+const emptyReply = async (_from: string | null, lang: Lang): Promise<DeployWhatsNew> => ({
+  from: 'aaaa11112',
+  to: '9f3c2a1d0',
+  lang,
+  source: 'empty',
+  items: [],
+  total: 0,
+  more: 0,
+})
+
+const openDialog = async () => {
+  await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+  await settle()
+  return document.querySelector<HTMLElement>('.deploy-confirm')!
+}
+
+const confirmButton = () => document.querySelector<HTMLButtonElement>('.confirm-actions .btn.primary')!
+
+test('a successful reply with no items shows the commit list instead of an empty dialog', async () => {
+  await mount(<DeployNowBadge fetchStatus={async () => ({ status: makeStatus(), offline: false })} fetchWhatsNew={emptyReply} />)
+  await settle()
+  const dialog = await openDialog()
+  assert.deepEqual(
+    [...dialog.querySelectorAll('.deploy-wn-list li')].map((li) => li.textContent),
+    ['simplify deploy dialog', 'keep queued prompts', 'faster scrollback', 'share whats-new hook'],
+  )
+})
+
+test('no items and no commits still says what will be deployed', async () => {
+  await mount(
+    <DeployNowBadge fetchStatus={async () => ({ status: makeStatus({ commits: [] }), offline: false })} fetchWhatsNew={emptyReply} />,
+  )
+  await settle()
+  const dialog = await openDialog()
+  assert.equal(dialog.querySelector('.deploy-wn-list'), null)
+  const text = dialog.textContent ?? ''
+  assert.match(text, /9f3c2a1d/)
+  assert.match(text, /4 個 commit/)
+  assert.match(text, /2 個動到程式碼/)
+})
+
+test('losing the daemon while opening keeps the summary, says why confirm is off, and recovers', async () => {
+  let offline = false
+  let fetches = 0
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => (offline ? { status: null, offline: true } : { status: makeStatus(), offline: false })}
+      fetchWhatsNew={async (_from, lang) => {
+        fetches += 1
+        return { from: '', to: '', lang, source: 'summary', items: ['修正收合規則'], total: 1, more: 0 }
+      }}
+      offlineRetryMs={20}
+    />,
+  )
+  await settle()
+  offline = true
+  const dialog = await openDialog()
+  assert.match(dialog.textContent ?? '', /修正收合規則/)
+  assert.match(dialog.textContent ?? '', /連不上 daemon/)
+  assert.equal(confirmButton().disabled, true)
+
+  offline = false
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 80))
+  })
+  assert.doesNotMatch(dialog.textContent ?? '', /連不上 daemon/)
+  assert.equal(confirmButton().disabled, false)
+  assert.equal(fetches, 1)
+})
+
+const wait = (ms: number) =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, ms))
+  })
+
+test('a summary lost together with the network is fetched again after reconnecting', async () => {
+  let offline = false
+  let fetches = 0
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => (offline ? { status: null, offline: true } : { status: makeStatus(), offline: false })}
+      fetchWhatsNew={async (_from, lang) => {
+        fetches += 1
+        if (fetches === 1) return null
+        return { from: '', to: '', lang, source: 'summary', items: ['修正收合規則'], total: 1, more: 0 }
+      }}
+      offlineRetryMs={20}
+    />,
+  )
+  await settle()
+  offline = true
+  const dialog = await openDialog()
+  assert.match(dialog.textContent ?? '', /simplify deploy dialog/)
+  offline = false
+  await wait(80)
+  assert.match(dialog.textContent ?? '', /修正收合規則/)
+  assert.equal(fetches, 2)
+})
+
+test('a late failed status read does not override a newer good one', async () => {
+  const good = { status: makeStatus(), offline: false }
+  const bad = { status: null, offline: true }
+  const pending: ((snap: { status: DeployStatus | null; offline: boolean }) => void)[] = []
+  let reads = 0
+  await mount(
+    <DeployNowBadge
+      fetchStatus={() => {
+        reads += 1
+        if (reads === 1) return Promise.resolve(good)
+        if (reads === 2) return Promise.resolve(bad)
+        return new Promise((resolve) => pending.push(resolve))
+      }}
+      fetchWhatsNew={emptyReply}
+      offlineRetryMs={20}
+    />,
+  )
+  await settle()
+  const dialog = await openDialog()
+  await wait(80)
+  assert.ok(pending.length >= 2)
+  await act(async () => pending[1](good))
+  assert.equal(confirmButton().disabled, false)
+  await act(async () => pending[0](bad))
+  assert.equal(confirmButton().disabled, false)
+  assert.doesNotMatch(dialog.textContent ?? '', /連不上 daemon/)
+})
+
+test('the fast offline poll stops when the dialog closes', async () => {
+  let offline = false
+  let reads = 0
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => {
+        reads += 1
+        return offline ? { status: null, offline: true } : { status: makeStatus(), offline: false }
+      }}
+      fetchWhatsNew={emptyReply}
+      offlineRetryMs={20}
+    />,
+  )
+  await settle()
+  offline = true
+  await openDialog()
+  await click(document.querySelector<HTMLButtonElement>('.confirm-actions .btn')!)
+  await settle()
+  const before = reads
+  await wait(80)
+  assert.equal(reads, before)
+})
+
+test('a dialog closed by the badge hiding does not reopen on a later commit', async () => {
+  let status = makeStatus()
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status, offline: false })}
+      fetchWhatsNew={emptyReply}
+    />,
+  )
+  await settle()
+  await openDialog()
+  const poll = async () => {
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await settle()
+  }
+  status = makeStatus({ behind: 0, code_changed: false })
+  await poll()
+  assert.equal(document.querySelector('.deploy-badge'), null)
+  status = makeStatus()
+  await poll()
+  assert.ok(document.querySelector('.deploy-badge'))
+  assert.equal(document.querySelector('.deploy-confirm'), null)
+})
+
+test('the automatic re-ask for a summary waits until the daemon is back', async () => {
+  let offline = false
+  const asked: boolean[] = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => (offline ? { status: null, offline: true } : { status: makeStatus(), offline: false })}
+      fetchWhatsNew={async (_from, lang) => {
+        asked.push(offline)
+        if (offline) return null
+        const first = asked.length === 1
+        return { from: '', to: '', lang, source: first ? 'fallback' : 'summary', items: [first ? 'fold reports' : '修正收合規則'], total: 1, more: 0 }
+      }}
+      autoRetryDelayMs={60}
+      offlineRetryMs={150}
+    />,
+  )
+  await settle()
+  offline = true
+  const dialog = await openDialog()
+  await wait(100)
+  assert.deepEqual(asked, [false])
+  offline = false
+  await wait(200)
+  await wait(120)
+  assert.deepEqual(asked, [false, false])
+  assert.match(dialog.textContent ?? '', /修正收合規則/)
+})
+
+test('a deploy starting elsewhere closes the dialog for good', async () => {
+  let status = makeStatus()
+  await mount(<DeployNowBadge fetchStatus={async () => ({ status, offline: false })} fetchWhatsNew={emptyReply} />)
+  await settle()
+  await openDialog()
+  const poll = async () => {
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await settle()
+  }
+  status = makeStatus({ running: { kind: 'requested', sha: '9f3c2a1d' } })
+  await poll()
+  status = makeStatus()
+  await poll()
+  assert.ok(document.querySelector('.deploy-badge'))
+  assert.equal(document.querySelector('.deploy-confirm'), null)
+})
