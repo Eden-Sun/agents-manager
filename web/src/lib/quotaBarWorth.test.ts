@@ -14,8 +14,8 @@ test('claude Ultra 的 7d 與 Fable 各有一筆，帶量測日與預計調降�
 })
 
 test('codex plus 的 5h 與 7d 各有一筆，沒有預計變動日', () => {
-  assert.equal(quotaBarWorth('codex', 'plus', 'five_hour')?.usdPerFull, 16.5)
-  assert.equal(quotaBarWorth('codex', 'plus', 'seven_day')?.usdPerFull, 103)
+  assert.equal(quotaBarWorth('codex', 'plus', 'five_hour')?.usdPerFull, 17.5)
+  assert.equal(quotaBarWorth('codex', 'plus', 'seven_day')?.usdPerFull, 110)
   assert.equal(quotaBarWorth('codex', 'plus', 'seven_day')?.nextChange, null)
   assert.equal(quotaBarWorth('codex', 'pro', 'seven_day'), null)
   assert.equal(quotaBarWorth('claude', 'Ultra', 'five_hour'), null)
@@ -59,7 +59,7 @@ test('推估那一筆只對得上方案 Team 的 claude cc1 的 7d', () => {
 test('登記的月費：Ultra 200、plus 20 算出的倍數', () => {
   assert.equal(worthTimes(quotaBarWorth('claude', 'Ultra', 'seven_day')!), '96.4')
   assert.equal(worthTimes(quotaBarWorth('claude', 'Ultra', 'fable')!), '43.7')
-  assert.equal(worthTimes(quotaBarWorth('codex', 'plus', 'seven_day')!), '22.1')
+  assert.equal(worthTimes(quotaBarWorth('codex', 'plus', 'seven_day')!), '23.6')
   assert.equal(worthTimes(quotaBarWorth('codex', 'plus', 'five_hour')!), null)
 })
 
@@ -71,6 +71,6 @@ test('倍數＝整條價值 ÷（月費 × 7 / 30），一位小數；7d 與 Fab
   assert.equal(worthTimes({ ...week, monthlyFeeUsd: null }), null)
   assert.equal(worthTimes({ ...fable, monthlyFeeUsd: 300 }), '29.1')
   assert.equal(worthTimes({ ...fable, monthlyFeeUsd: null }), null)
-  assert.equal(worthTimes({ ...quotaBarWorth('codex', 'plus', 'seven_day')!, monthlyFeeUsd: 30 }), '14.7')
+  assert.equal(worthTimes({ ...quotaBarWorth('codex', 'plus', 'seven_day')!, monthlyFeeUsd: 30 }), '15.7')
   assert.equal(worthTimes({ ...quotaBarWorth('codex', 'plus', 'five_hour')!, monthlyFeeUsd: 30 }), null)
 })

@@ -59,9 +59,10 @@ test('claude Ultra：7d 與 Fable 列第二行寫整條金額與倍數，5h 列�
 
 test('codex plus：5h 只寫金額、7d 加倍數，tooltip 只有量測日', async () => {
   const lines = await openPop('codex', 'plus')
-  assert.deepEqual(worths(lines), ['約 16.5 美元', '約 103 美元（22.1 倍）'])
+  assert.deepEqual(worths(lines), ['約 17.5 美元', '約 110 美元（23.6 倍）'])
   const title = lines[1].querySelector('.quota-worth')?.getAttribute('title') ?? ''
   assert.match(title, /2027-01-01/)
+  assert.match(title, /兩台主機合計/)
   assert.doesNotMatch(title, /調降|null/)
 })
 
