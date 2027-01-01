@@ -26,6 +26,7 @@ const KILLALLDeny = "擋下 killall：killall 一律不准用（會殺掉同名�
 const HowTo = "只殺自己記下的 PID 或 port：`lsof -ti :PORT | xargs kill`，或 `kill <自己啟動時記下的 PID>`。不要用 pkill／killall 比對寬鬆的字串。"
 
 type ctx struct {
+	mode               Mode
 	notes              []string
 	lenientKillTargets bool
 }
@@ -42,7 +43,11 @@ func CheckCommand(cmd string) Verdict {
 }
 
 func CheckCommandLogged(cmd string) (Verdict, []string) {
-	c := &ctx{}
+	return checkIn(ModePOSIX, cmd)
+}
+
+func checkIn(mode Mode, cmd string) (Verdict, []string) {
+	c := &ctx{mode: mode}
 	v := checkDepth(cmd, 0, c)
 	return v, c.notes
 }
@@ -142,6 +147,9 @@ func checkDepth(cmd string, depth int, c *ctx) Verdict {
 		c.note("指令巢狀（$()／bash -c／eval）超過上限，放行")
 		return allow
 	}
+	if c.mode == ModePowerShell || c.mode == modeCmdShell {
+		return checkWindowsScript(cmd, depth, c)
+	}
 	script := parseShell(cmd)
 	for _, n := range script.notes {
 		c.note(n)
@@ -155,6 +163,14 @@ func checkDepth(cmd string, depth int, c *ctx) Verdict {
 		return v
 	}
 	for i := range script.cmds {
+		if c.mode == ModeWindowsBash {
+			if v, handled := checkWindowsProgram(script.cmds[i].words, depth, c); handled {
+				if v.Denied {
+					return v
+				}
+				continue
+			}
+		}
 		if v := checkSimple(&script.cmds[i], depth, c); v.Denied {
 			return v
 		}
@@ -1263,7 +1279,7 @@ func GuardLogged(provider, event, stdinText string, log func(string)) Guard {
 	if !ok {
 		return Guard{Kind: GuardPass}
 	}
-	verdict, notes, ok := checkSafely(command)
+	verdict, notes, ok := checkSafely(modeFor(provider, payload), command)
 	if !ok {
 		log("判斷時內部錯誤，放行")
 		return Guard{Kind: GuardPass}
@@ -1286,13 +1302,13 @@ func GuardLogged(provider, event, stdinText string, log func(string)) Guard {
 	})}
 }
 
-func checkSafely(command string) (v Verdict, notes []string, ok bool) {
+func checkSafely(mode Mode, command string) (v Verdict, notes []string, ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	v, notes = CheckCommandLogged(command)
+	v, notes = checkIn(mode, command)
 	return v, notes, true
 }
 

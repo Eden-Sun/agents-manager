@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,8 @@ import (
 const RemoteTokenSlot = "-"
 
 var isWindows = runtime.GOOS == "windows"
+
+var windowsClaudeVersion = func(context.Context) string { return "" }
 
 func HookCmdParts(exe string, port uint16, botID, provider, dataDir string) []string {
 	return []string{exe, "hook", provider, "--bot", botID, "--port", strconv.Itoa(int(port)), "--data-dir", dataDir}
@@ -48,12 +51,25 @@ func commandHook(cmd string) map[string]any {
 	return map[string]any{"type": "command", "command": cmd, "timeout": 5}
 }
 
-func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, timeZone string) map[string]any {
-	group := func() []any { return []any{map[string]any{"hooks": []any{commandHook(hookCmd)}}} }
-	matched := func(m string) map[string]any {
-		return map[string]any{"matcher": m, "hooks": []any{commandHook(hookCmd)}}
+func execCommandHook(parts []string) map[string]any {
+	args := make([]any, 0, max(0, len(parts)-1))
+	for _, a := range parts[1:] {
+		args = append(args, a)
 	}
-	hooks := map[string]any{"PostToolUse": []any{matched("Bash"), matched("AskUserQuestion")}}
+	return map[string]any{"type": "command", "command": parts[0], "args": args, "timeout": 5}
+}
+
+func claudeSettingsWith(mkHook func() map[string]any, statusline string, wantsRemote, autoApprove bool, timeZone string, includePowerShell bool) map[string]any {
+	group := func() []any { return []any{map[string]any{"hooks": []any{mkHook()}}} }
+	matched := func(m string) map[string]any {
+		return map[string]any{"matcher": m, "hooks": []any{mkHook()}}
+	}
+	post := []any{matched("Bash")}
+	if includePowerShell {
+		post = append(post, matched("PowerShell"))
+	}
+	post = append(post, matched("AskUserQuestion"))
+	hooks := map[string]any{"PostToolUse": post}
 	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Notification", "Stop", "PreCompact", "PostCompact", "StopFailure", "SubagentStart", "SubagentStop"} {
 		hooks[event] = group()
 	}
@@ -84,6 +100,14 @@ func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, t
 		settings["statusLine"] = map[string]any{"type": "command", "command": statusline}
 	}
 	return settings
+}
+
+func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, timeZone string) map[string]any {
+	return claudeSettingsWith(func() map[string]any { return commandHook(hookCmd) }, statusline, wantsRemote, autoApprove, timeZone, false)
+}
+
+func claudeSettingsWindows(hookParts []string, wantsRemote, autoApprove bool, timeZone string) map[string]any {
+	return claudeSettingsWith(func() map[string]any { return execCommandHook(hookParts) }, "", wantsRemote, autoApprove, timeZone, true)
 }
 
 func withRoleConnectors(settings map[string]any, bot db.Bot) {
@@ -132,9 +156,21 @@ func withKillGuard(settings map[string]any, hookCmd string) {
 	}}}
 }
 
+func withWindowsKillGuard(settings map[string]any, hookParts []string) {
+	h := execCommandHook(hookParts)
+	h["onFailure"] = "block"
+	hooksOf(settings)["PreToolUse"] = []any{map[string]any{"matcher": "Bash|PowerShell", "hooks": []any{h}}}
+}
+
 func withInterruptHook(settings map[string]any, hookCmd string) {
 	if hooks, ok := settings["hooks"].(map[string]any); ok {
 		hooks["Interrupt"] = []any{map[string]any{"hooks": []any{commandHook(hookCmd)}}}
+	}
+}
+
+func withWindowsInterruptHook(settings map[string]any, hookParts []string) {
+	if hooks, ok := settings["hooks"].(map[string]any); ok {
+		hooks["Interrupt"] = []any{map[string]any{"hooks": []any{execCommandHook(hookParts)}}}
 	}
 }
 

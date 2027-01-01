@@ -128,8 +128,11 @@ Phone calls and voice meetings do not work on a Windows daemon either, without t
 Also different on Windows:
 
 - Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot open managed child agents.
+- Claude hooks use exec form (`command` + `args`, requiring Claude Code 2.1.139 or newer; fail-closed kill guard `onFailure: "block"` requires 2.1.295 or newer; below 2.1.139 Claude bots are refused at start with "update Claude Code"; below 2.1.295, or when the version cannot be read, the bot starts, a guard hook that cannot start lets the command through, and the startup check warns), so paths with spaces work with or without Git Bash. The kill guard covers both the `Bash` and `PowerShell` tools (PowerShell commands, and those of Codex and Antigravity, are read with PowerShell quoting), blocking broad kills (`taskkill /IM`, `/FI`, wildcards, `Stop-Process`/`spps`/`kill` by name or piped process objects, `wmic process ... delete`/`terminate`, `Invoke-CimMethod ... Terminate`, including inside `powershell -Command`/`-EncodedCommand` and `cmd /c`) while allowing literal PIDs and `Get-NetTCPConnection -LocalPort <port>` owners.
 - The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
+- Antigravity (`agy`) bots keep the broad-kill guard: their hooks run `agents-managerd.exe` directly, and a bot does not start if the guard does not answer. On a drive without short (8.3) file names this needs agy 1.5.8 or newer.
+- Grok bots on Windows have no kill guard: they start without hooks and replies are read from the terminal.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
 - The signed-in state of a separate account (identity) is not checked on this computer: after a sign-in ends cleanly the page resets any prior "signed out" mark back to unknown so the account's bots can start. Check in a PowerShell window with the account's variable set (for example `$env:CODEX_HOME`) and the CLI's status command (`codex login status`, `claude auth status`).
