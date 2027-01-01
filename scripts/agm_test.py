@@ -2772,6 +2772,7 @@ class QuotaCommandTest(CliCase):
                 "fable": {"forecast": {"verdict": "unknown", "reason": "stale", "left_pct": 50, "reading_age_secs": 5400}},
             },
             "grok": None,
+            "muse": {"forecast": {"main": {"verdict": "short", "window": "unknown", "limit_hit": True}}},
         }}
         FakeDaemon.routes["GET /api/quota"] = (200, quota)
         code, out, err = self.run_cli("quota", "--brief")
@@ -2779,9 +2780,10 @@ class QuotaCommandTest(CliCase):
         self.assertEqual(out, (
             "claude main: ample, about 8% left, reset in about 3.5h, expected use about 2%, limiting window seven_day, provisional\n"
             "claude fable: unknown (stale), about 50% left, limiting window fable, reading 90m old\n"
-            "codex main: limit hit, reset in about 1.2h, limiting window five_hour\n"))
+            "codex main: limit hit, reset in about 1.2h, limiting window five_hour\n"
+            "muse main: limit hit, limiting window unknown\n"))
         FakeDaemon.routes["GET /api/supervisor/health"] = (200, {"status": "ok"})
-        self.assertEqual(self.ok("health"), {"status": "ok", "quota_estimate": "quota estimate: 1 limit hit (codex main), 1 unknown, 1 ample"})
+        self.assertEqual(self.ok("health"), {"status": "ok", "quota_estimate": "quota estimate: 2 limit hit (codex main, muse main), 1 unknown, 1 ample"})
 
     def test_probe_posts_kind_account_and_host(self):
         """#404：statusLine 鎖住的錯值要有手動出口——強制探測、結果直接覆寫 cache。"""

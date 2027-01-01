@@ -2476,13 +2476,20 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
 | 欄位 | 意思 |
 |---|---|
 | `verdict` | `ample`／`watch`／`short`／`unknown` |
-| `reason` | 不是照公式算出時的原因：`limit_hit`、`stale`、`no_samples`、`unstarted`、`missing_reset`、`anomaly`、`old_reading`、`remaining_under_2`、`no_active_window`、`no_clock`、`history_unavailable`、`history_loading` |
+| `reason` | 不是照公式算出時的原因：`limit_hit`、`stale`、`no_samples`、`unstarted`、`missing_reset`、`anomaly`、`old_reading`、`remaining_under_2`、`no_active_window`、`no_clock`、`history_unavailable`、`history_loading`、`too_little_history`、`forecast_failed` |
 | `limit_hit` | 已記錄的撞限（與預測的 `short` 不同） |
 | `provisional` | 週窗還沒看過兩個完整週期 |
 | `left_pct`、`hours_to_reset`、`need_pct`、`cover`、`runout_hours` | 剩餘 %、距重置小時、預估到重置前再用 %、覆蓋倍數、預估幾小時後用完 |
 | `history_hours`、`closed_windows`、`reading_age_secs` | 依據的樣本時數、已結束的窗數、讀數年齡（秒） |
 
-不知道的欄位省略，不會有 `NaN`／`Infinity`。每個 key 另有 `forecast`：`{"main"|"fable"|"argon"|"claude_gpt": {verdict, window, limit_hit?, provisional?}}`，取該池最差的窗（撞限 > `short` > `watch` > `unknown` > `ample`），`window` 是限制它的窗名；撞限的窗沒有讀數時 `window` 仍指向它。同一帳號（讀數的 `account` 相同）的各主機 key 合併樣本與讀數，沒有 `account` 的不合併。樣本來自 `quota_samples` 加目前讀數（同時刻以目前讀數為準），往回看 5h 窗 34 小時、週窗 21 天；`argon_weekly` 沒有歷史樣本。結果最多快取 60 秒，有新讀數就重算；讀樣本在背景做，路由最多等 15 毫秒：重啟後還沒載入完是 `unknown`（`history_loading`），讀失敗是 `unknown`（`history_unavailable`），撞限仍是 `short`，路由照常 200。`quota_updated` 事件不帶 `forecast`。
+不知道的欄位省略，不會有 `NaN`／`Infinity`；`unknown` 不帶 `need_pct`、`cover`、`runout_hours`。每個 key 另有 `forecast`：`{"main"|"fable"|"argon"|"claude_gpt": {verdict, window, limit_hit?, provisional?}}`。`verdict` 取該池最差的窗（撞限 > `short` > `watch` > `unknown` > `ample`）；同一級時 `window` 依序取撞限、剩不到 2%（當成 cover 0）、`cover` 最低的窗。撞限但沒有任何讀數窗時是 `main` 池、`window: "unknown"`。
+
+- **每個 key 各算各的**（主機＋身份＋kind），歷史、撞限、判定都不合併：`account` 是身份名，不是帳號 id。
+- **換帳號切歷史**：樣本裡已用 % 掉超過 3 或重置時間移動、而前一個重置時間還沒到（沒有重置能解釋），只算切點之後的樣本。閒置滑動窗（已用 0、重置＝觀測＋整窗）移動不算。
+- **資料太少＝`unknown`**（`too_little_history`）：該窗切點後最早的儲存樣本距今不到 1 小時（`argon_weekly` 沒有歷史樣本，一律如此）。例外：撞限、剩不到 2% 仍是 `short`；未起算的 5h 窗有新鮮讀數時仍是 `ample`。
+- **舊讀數**：標了 stale 的讀數一律 `unknown`（撞限除外）；超過 30 分鐘的讀數不回 `ample`。
+- 樣本來自 `quota_samples` 加目前讀數（目前讀數優先），往回看 5h 窗 34 小時、週窗 21 天。結果最多快取 60 秒，有新讀數就重算。
+- 讀樣本與計算在背景做，路由最多等 15 毫秒（含鎖）：來不及是 `unknown`（`history_loading`）；讀失敗或 panic 是 `unknown`（`history_unavailable`），最快一分鐘後重試；單窗計算 panic 是 `forecast_failed`。路由一律照常 200。`quota_updated` 事件不帶 `forecast`。
 
 ### 12.4 額度 `GET /api/quota?refresh=1&host=<name>`
 
