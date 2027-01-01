@@ -1,6 +1,6 @@
 # Agents Manager on Windows 11 x64
 
-`agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Nearly all testing happens on GitHub-hosted Windows runners, not on a physical PC: see [What has not been tried](#what-has-not-been-tried). The `windows-preview` workflow builds the daemon there, runs the Windows tests and the herdr tests with a real herdr, and starts Claude Code, Codex and Antigravity bots without real accounts.
+`agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Nearly all testing happens on GitHub-hosted Windows runners, not on a physical PC: see [What has not been tried](#what-has-not-been-tried). The `windows-preview` workflow builds the daemon there, runs the Windows tests and the herdr tests with a real herdr, and starts Claude Code, Codex and Antigravity bots without real accounts. An upgrade from v0.6.0 and the first page load were also tried on such a runner.
 
 **Where to get the Windows build.** Download `agents-managerd-v0.6.1-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The release workflow smoke-tests `serve` without herdr before packaging.
 
@@ -71,7 +71,7 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
-1. Close the running `agents-managerd.exe` console window (or press Ctrl-C if started from PowerShell).
+1. Stop the old version first: close the running `agents-managerd.exe` console window (or press Ctrl-C if started from PowerShell). If you double-click the new version while the old one runs, it only says "already running" and opens the old one.
 2. Replace `agents-managerd.exe` with the new build. Your settings and history stay in `%APPDATA%\agents-manager`.
 3. Update `herdr` and your agent CLIs with winget:
 
@@ -120,7 +120,7 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - Share links for bots.
 - Trusted transcript promotion.
 - Running POSIX shell commands on the local host.
-- Signing in to or out of a separate Antigravity (`agy`) account on this computer. Use the default account only, and do not run bots on a separate one: `agy` on Windows would probably use the default account anyway.
+- Signing in to or out of a separate Antigravity (`agy`) account on this computer. Signing in could overwrite the default account, so Agents Manager refuses it. Use the default account only, and do not run bots on a separate one: they would probably use the default account.
 
 Phone calls and voice meetings do not work on a Windows daemon either, without that error code:
 
@@ -139,7 +139,8 @@ Also different on Windows:
 - Grok bots on Windows have no kill guard: they start without hooks and replies are read from the terminal. Starting one was tested only with a stand-in program, not the real Grok CLI.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
-- A separate Claude Code or Codex account can be signed in and out from the web page. Its signed-in state is not checked on this computer: after a completed sign-in the page shows it as unknown and its bots can start. To check it yourself, set the account's variable in PowerShell (for example `$env:CODEX_HOME`) and run `codex login status` or `claude auth status`.
+- A separate Claude Code, Codex or Grok account can be signed in and out from the web page. Muse Code accounts are not supported here. The signed-in state of a separate account is not checked on this computer: once a sign-in has saved new credentials, the page changes "signed out" to unknown and the account's bots can start. To check it yourself, set the account's variable in PowerShell (for example `$env:CODEX_HOME`) and run `codex login status` or `claude auth status`.
+- If you installed a CLI after herdr started, restart herdr before signing in to that CLI's default account from the web page, so the terminal finds the new command. Or sign in from a new PowerShell window.
 - Windows Service, an installer, running in the background, automatic start and code signing do not exist.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
