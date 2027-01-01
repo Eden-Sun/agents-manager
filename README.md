@@ -71,6 +71,7 @@ You may still need a terminal once, to install AG Man.
 ### 3. Agents on different accounts and models can ask each other
 
 - Each agent, called a **bot** here, has its own CLI, account, and model. A Claude bot on one subscription, a Claude bot on another, and a Codex bot can work side by side in the same project.
+- You choose the CLI, account, model, and effort level for each bot, mix them freely, and change them later (some changes restart the bot). The quota strip shows what each account has left, so you decide where the next task goes.
 - One bot can send another a question or a task. AG Man delivers it, waits for the answer, and brings the result back to the bot that asked. If the other bot is busy, the request waits in line. You can read both sides in the chats.
 - This works between all the CLI kinds: Claude Code, Codex, Grok, Antigravity, and Muse Code. Claude and OpenAI API bots can be asked for advice too, but they don't hand out work themselves.
 - A bot can also start a helper of another kind or on another account, give it part of the job, and hear back when it is done.
@@ -88,7 +89,7 @@ sequenceDiagram
   V-->>M: 4. Advice
 ```
 
-A single CLI session runs one vendor's tool under one login. AG Man connects separate sessions, so the one that writes the code and the one that checks it can come from different companies and use different subscriptions. Who may ask whom depends on the project's mode, and bots on a native Windows daemon can't do this yet (use WSL2).
+A single CLI session runs one vendor's tool under one login. AG Man connects separate sessions, so the one that writes the code and the one that checks it can come from different companies and use different subscriptions. Who may ask whom depends on the project's mode, and bots need Linux, macOS, or WSL2 to ask each other; native Windows can't do this yet.
 
 <a id="features"></a>
 
