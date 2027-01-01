@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 )
 
 func redirectedFrom(t *testing.T, e *env, id string) string {
@@ -85,7 +86,7 @@ func TestAClusterOfOnlyExhaustedAgyClaudeMembersResolvesToOneWithACC0Fallback(t 
 	e.f.scope = &all
 	blocked := func(id string) expertcluster.Member {
 		m := member(id, true, true)
-		m.Kind, m.QuotaBlocked = "agy", true
+		m.Kind, m.QuotaBlocked, m.BlockDrop = "agy", true, pickrules.DropLimitHit
 		return m
 	}
 	e.f.clusters = []expertcluster.Cluster{{Name: "agy-sonnet", Members: []expertcluster.Member{blocked("b"), blocked("cx")}}}
@@ -95,5 +96,20 @@ func TestAClusterOfOnlyExhaustedAgyClaudeMembersResolvesToOneWithACC0Fallback(t 
 	e.f.agyFallback = map[string]*expertcluster.ClaudeFallback{"cx": {To: "plain2", Reason: "r"}}
 	if code, body := e.resolve("bot:cluster:agy-sonnet", asPlain); code != http.StatusOK || body != `{"to_agent":null,"to_bot_id":"cx","to_run_id":null}` {
 		t.Fatalf("%d %s", code, body)
+	}
+}
+
+func TestOnlyAUsedUpMemberIsOfferedForTheClaudeFallback(t *testing.T) {
+	for _, drop := range []string{pickrules.DropSafetyStop, pickrules.DropModelDenied, pickrules.DropAccountUnknown} {
+		e := resolveEnv(t)
+		all := expertcluster.ScopeAll()
+		e.f.scope = &all
+		m := member("cx", true, true)
+		m.Kind, m.QuotaBlocked, m.BlockDrop = "agy", true, drop
+		e.f.clusters = []expertcluster.Cluster{{Name: "agy-sonnet", Members: []expertcluster.Member{m}}}
+		e.f.agyFallback = map[string]*expertcluster.ClaudeFallback{"cx": {To: "plain2", Reason: "r"}}
+		if code, body := e.resolve("bot:cluster:agy-sonnet", asPlain); code != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", drop, code, body)
+		}
 	}
 }

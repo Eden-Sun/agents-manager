@@ -31,8 +31,17 @@ type Member struct {
 	Queue        int
 	Since        *string
 	QuotaBlocked bool
+	BlockDrop    string
+	RunModel     *string
 	ContextPct   *float64
 	MenuPos      *int
+}
+
+func (m Member) PickModel() *string {
+	if m.RunModel != nil {
+		return m.RunModel
+	}
+	return m.Model
 }
 
 type Cluster struct {

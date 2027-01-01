@@ -67,6 +67,7 @@ func wireAPIRelay(c *core) {
 		Store: c.store, Quotas: late, Identities: late, FiveHour: late,
 		Menu: apiRelayMenu{c}, Deputy: d, Starter: apiRelayStarter{c.lcRun.start}, Clock: c.rt.Clock,
 	}
+	c.wirePickerBlock(cluster.deps)
 	c.api.relay = apiRelayWiring{deps: d, watch: watch, cluster: cluster}
 	deps.SetChildAuthenticator(apiChildAuth{d})
 }

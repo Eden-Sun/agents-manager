@@ -645,3 +645,15 @@ func TestAReusedMusePromptKeepsItsReplyOutOfTheOriginalRequest(t *testing.T) {
 func (e env) museTurnByUser(prompt string) string {
 	return e.one("SELECT t.id FROM turns t JOIN messages m ON m.turn_id=t.id AND m.role='user' WHERE m.content=? ORDER BY t.created_at DESC LIMIT 1", prompt)
 }
+
+func TestAMuseQuotaRefusalStopFailureRecordsOneHit(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	const line = "API error 429 [request_id=abc]: Subscription quota exhausted. Your usage window resets at 2026-12-14T00:00:00Z. (rate_limit_error)"
+	e.museEvent(museSubmit(museTurnOne, "go"), e.real(3*time.Second))
+	e.museEvent(map[string]any{"hook_event_name": "StopFailure", "session_id": museSessionID, "turn_id": museTurnOne, "error": "rate_limit", "error_details": line}, e.real(0))
+	if !strings.Contains(strings.Join(e.log.all(), "\n"), "muse_limit c "+line) {
+		t.Fatal(e.log.all())
+	}
+}

@@ -81,6 +81,8 @@ type Deps struct {
 type Service struct {
 	d Deps
 
+	loginRefused func(ctx context.Context, bot db.Bot, run *db.Run)
+
 	mu       sync.Mutex
 	starting map[ports.BotID]bool
 	watching []ports.RunID

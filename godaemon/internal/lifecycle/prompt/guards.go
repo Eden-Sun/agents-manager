@@ -91,6 +91,8 @@ type GuardDeps struct {
 type Guards struct {
 	d GuardDeps
 
+	loginRefused func(ctx context.Context, bot db.Bot, run *db.Run)
+
 	beforeAutoAnswer func()
 	grokBeforeHost   func()
 	grokBeforeAnswer func()
@@ -103,6 +105,16 @@ func NewGuards(d GuardDeps) (*Guards, error) {
 		return nil, ErrMissingDeps
 	}
 	return &Guards{d: d}, nil
+}
+
+func (g *Guards) SetLoginRefused(fn func(ctx context.Context, bot db.Bot, run *db.Run)) {
+	g.loginRefused = fn
+}
+
+func (g *Guards) noteLogin(ctx context.Context, reason any, bot db.Bot, run db.Run) {
+	if reason == "needs_login" && g.loginRefused != nil {
+		g.loginRefused(ctx, bot, &run)
+	}
 }
 
 func paneGuardRetry(run db.Run, reason string) *ports.LcError {
@@ -191,6 +203,12 @@ func agentSessionPresent(raw []byte) bool {
 }
 
 func (g *Guards) FinalAgentPromptGuard(ctx context.Context, c Client, run db.Run, bot db.Bot, target string) (string, bool) {
+	reason, ok := g.finalGuard(ctx, c, run, bot, target)
+	g.noteLogin(ctx, reason, bot, run)
+	return reason, ok
+}
+
+func (g *Guards) finalGuard(ctx context.Context, c Client, run db.Run, bot db.Bot, target string) (string, bool) {
 	if !g.d.Hosts.IsCurrent(ctx, c.Fence()) {
 		return "host_changed", false
 	}
@@ -246,6 +264,15 @@ func (g *Guards) FinalAgentPromptGuard(ctx context.Context, c Client, run db.Run
 }
 
 func (g *Guards) PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run, conv string) error {
+	err := g.paneReady(ctx, bot, run, conv)
+	var lc *ports.LcError
+	if errors.As(err, &lc) {
+		g.noteLogin(ctx, lc.Body["reason"], bot, run)
+	}
+	return err
+}
+
+func (g *Guards) paneReady(ctx context.Context, bot db.Bot, run db.Run, conv string) error {
 	if stopIdlePending(ctx, g.d.Store, g.d.Runs, bot.Kind, run) {
 		return paneGuardRetry(run, ports.ReasonStopUnconfirmed)
 	}

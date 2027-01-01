@@ -105,6 +105,9 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 	if strings.Contains(lower, "argon") {
 		weekly = append(weekly, view.ArgonWeekly)
 	}
+	for i, w := range weekly {
+		weekly[i] = view.UsableWeekly(w, now)
+	}
 	var blocked string
 	switch {
 	case q.LimitHit != nil && !qm.LimitHitExpired(q.LimitHit, now) && qm.LimitHitBlocksModel(q.LimitHit, m):
@@ -119,7 +122,7 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 		return out
 	}
 	windows := slices.Clone(weekly)
-	if view.SevenDay == nil && !noFiveHour {
+	if weekly[0] == nil && !noFiveHour {
 		windows = append(windows, view.FiveHour)
 	}
 	var tight *qm.Window

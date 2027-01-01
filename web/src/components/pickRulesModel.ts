@@ -11,6 +11,8 @@ const DROP_LABELS: Record<string, string> = {
   five_hour_exhausted: msg('5 小時額度用完'),
   seven_day_exhausted: msg('7 天額度用完'),
   limit_hit: msg('已撞到用量上限'),
+  safety_stop: msg('連續失敗暫停派工'),
+  account_unknown: msg('讀不到帳號'),
   disabled: msg('已停用派工'),
   quota_blocked: msg('額度用盡'),
   not_allowed: msg('目前不能派'),

@@ -62,7 +62,7 @@ test('預覽順序與試跑紀錄標記會更新統計', async () => {
 })
 
 test('後端會送的每一種剔除代碼都有中文', () => {
-  for (const code of ['never', 'model_denied', 'under_reserve', 'small_tasks_only', 'five_hour_exhausted', 'seven_day_exhausted', 'limit_hit', 'disabled', 'quota_blocked', 'not_allowed', 'not_eligible']) {
+  for (const code of ['never', 'model_denied', 'under_reserve', 'small_tasks_only', 'five_hour_exhausted', 'seven_day_exhausted', 'limit_hit', 'safety_stop', 'account_unknown', 'disabled', 'quota_blocked', 'not_allowed', 'not_eligible']) {
     assert.notEqual(dropText(code), code, code)
   }
 })

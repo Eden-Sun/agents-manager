@@ -88,3 +88,20 @@ func TestLogKeepsTheNewestRowsAcrossReloads(t *testing.T) {
 		ids = append(ids, added)
 	}
 }
+
+func TestAJudgedCandidateKeepsTheLiveVerdictOnTheRow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "picks.jsonl")
+	r := &Recorder{
+		Rules: func(context.Context) ([]config.ExecutorRuleCfg, error) {
+			return []config.ExecutorRuleCfg{rule("claude", config.ExecutorRuleFields{Use: "first"})}, nil
+		},
+		Quotas: fakeQuotas{"claude": {UpdatedAt: now.Format(time.RFC3339), SevenDay: &qm.Window{UsedPct: 100}}},
+		Now:    func() time.Time { return now },
+		Log:    &Log{Path: path},
+	}
+	r.Record(context.Background(), Request{ProjectID: "p", Target: "t", Actual: "a", Candidates: []Candidate{{ID: "a", Kind: "claude", Key: "claude", Judged: true}}})
+	rows, err := (&Log{Path: path}).Rows()
+	if err != nil || len(rows) != 1 || rows[0].Candidates[0].Drop != "" || rows[0].Choice != "a" {
+		t.Fatalf("%+v %v", rows, err)
+	}
+}

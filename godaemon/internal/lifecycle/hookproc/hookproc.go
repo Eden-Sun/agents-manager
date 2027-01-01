@@ -23,6 +23,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -55,6 +56,7 @@ type Host interface {
 	TargetEpoch(ctx context.Context, fence ports.HostFence) (int64, bool)
 	MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line string) error
 	MarkAgyLimitHit(ctx context.Context, bot db.Bot, line string) error
+	MarkMuseLimitHit(ctx context.Context, bot db.Bot, line string) error
 	SettleOwedDeliveries(ctx context.Context, bot ports.BotID) error
 	ContextLost(ctx context.Context, bot db.Bot, reason string, expected *string) error
 	RetireContextLost(ctx context.Context, bot ports.BotID, session string)
@@ -528,6 +530,8 @@ func (p *Processor) markLimitHit(ctx context.Context, bot db.Bot, line string) e
 		return p.Host.MarkClaudeLimitHit(ctx, bot, line)
 	case "agy":
 		return p.Host.MarkAgyLimitHit(ctx, bot, line)
+	case muse.Kind:
+		return p.Host.MarkMuseLimitHit(ctx, bot, line)
 	}
 	return nil
 }
