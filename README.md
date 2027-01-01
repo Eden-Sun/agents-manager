@@ -26,7 +26,7 @@ flowchart TD
 
 You start several coding agents, then step away from your desk. One finishes, another needs your approval, and a third is stuck. You find out an hour later, back at the computer, looking for the right terminal window.
 
-Agents from different companies don't talk to each other by default, so you copy text between windows. With several accounts, you also have to remember which one has quota left.
+Each terminal runs one vendor's CLI under one login, so getting a Claude agent and a Codex agent to work on one task means copying text between windows yourself. With several accounts, you also have to remember which one has quota left.
 
 ```mermaid
 flowchart TD
@@ -46,16 +46,16 @@ flowchart TD
 
 ### 1. Control every agent from your phone
 
-See which agents are working, finished, or waiting for you. Send the next task, tap an answer, or stop one that went wrong. Your agents keep running on your computers while you are away.
+Open one web page and see every agent on every connected machine: which is working, finished, or waiting for you. Send the next task, tap an answer, or stop one that went wrong. Your agents keep running on your computers while you are away.
 
 - Get a push notification when a bot needs you, or when one of your primary (starred) bots finishes. It names the bot and project, and tapping it opens that chat.
 - Type or dictate (dictation needs an OpenAI or Gemini API key), or call a Claude bot and talk while it works ([requirements](#call-requirements)).
 
 The phone reaches your computer over your own network or Tailscale; turn on **Settings → Hosts → Allow other devices to connect** first, and read the [security note](#security): there is no password. That switch gives an `http` address. Push notifications and the microphone need HTTPS, for example with `tailscale serve` in front, and an iPhone also needs the page added to its home screen.
 
-### 2. No terminal in your daily work
+### 2. No terminal to watch
 
-Each agent is a chat, like a contact in a messaging app: type, attach files, tap to answer its questions. Adding projects and agents, signing in, and switching models happen in the same web page. The real CLI still runs underneath, and its terminal is one tap away.
+Each agent is a chat, like a contact in a messaging app: you type and attach files. Permission prompts and multiple-choice questions become cards you tap, and replies are formatted text you can quote. Adding projects and agents, signing in, and switching models happen in the same web page. The real CLI still runs underneath, and its terminal is one tap away.
 
 The old way in a terminal, and what you do in AG Man:
 
@@ -79,7 +79,7 @@ You may still need a terminal to install AG Man, and now and then to sign in aga
 
 ### 3. Agents on different accounts and models can ask each other
 
-Ask a Claude Code agent to plan a change, have Codex write it, and let a Claude agent on your second account review it. They send each other the work and get the results back in their own chats, without you copying messages between them.
+Ask a Claude Code agent to plan a change, have Codex write it, and let a Claude agent on your second account review it. They send each other the work and get the results back in their own chats, without you copying messages between them. Or put a manager bot in charge, and it hands out the work and asks advisors by itself.
 
 ```mermaid
 sequenceDiagram
@@ -138,6 +138,7 @@ Who may ask whom depends on the project's mode. Bots need Linux, macOS, or WSL2 
 - A built-in guard blocks broad `pkill`/`killall` commands that could take down other agents.
 
 The page works on desktop, iPad (portrait and landscape, with Apple Pencil hover preview), and phones, in English and Chinese (**Settings → Display**). Full behavior and limits are in [`docs/SPEC.md`](docs/SPEC.md).
+
 
 
 
