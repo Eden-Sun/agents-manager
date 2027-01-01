@@ -531,6 +531,11 @@ func knownClaudePlan(raw string) (string, bool) {
 
 func ClaudePlanLabel(subscription, tier *string) *string {
 	raw := tier
+	if raw != nil {
+		if v := strings.TrimSpace(*raw); v == "" || strings.EqualFold(v, "other") {
+			raw = nil
+		}
+	}
 	if raw == nil {
 		raw = subscription
 	}

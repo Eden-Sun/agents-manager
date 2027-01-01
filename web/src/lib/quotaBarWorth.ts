@@ -23,7 +23,7 @@ const ULTRA_WEEK: QuotaBarWorth = { kind: 'claude', plan: 'Ultra', pool: 'seven_
 export function cc1WeekFromUltra(monthlyFeeUsd: number | null): QuotaBarWorth[] {
   if (!monthlyFeeUsd) return []
   const usdPerFull = (ULTRA_WEEK.usdPerFull * monthlyFeeUsd) / CLAUDE_ULTRA_MONTHLY_FEE_USD
-  return [{ ...ULTRA_WEEK, plan: 'other', identity: 'cc1', usdPerFull, monthlyFeeUsd, derived: true }]
+  return [{ ...ULTRA_WEEK, plan: 'Team', identity: 'cc1', usdPerFull, monthlyFeeUsd, derived: true }]
 }
 
 export const QUOTA_BAR_WORTH: readonly QuotaBarWorth[] = [
