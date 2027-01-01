@@ -122,6 +122,11 @@
   opacity: 0.72;
 }
 
+.call-line.live {
+  outline: 1px dashed var(--border);
+  outline-offset: -1px;
+}
+
 .call-who {
   font-size: 12px;
   line-height: 1.2;

@@ -32,8 +32,8 @@ export interface DailyMarksLayout {
 
 const MAX_SINGLE_GAP_MS = 3 * HOUR_MS
 const MAX_BRACKET_GAP_MS = 6 * HOUR_MS
-const LABEL_CHAR_PX = 5.2
-const DELTA_CHAR_PX = 4.9
+const LABEL_CHAR_PX = 6.0
+const DELTA_CHAR_PX = 5.8
 const LABEL_PAD_PX = 2
 const MIN_GAP_MARGIN_PX = 2
 

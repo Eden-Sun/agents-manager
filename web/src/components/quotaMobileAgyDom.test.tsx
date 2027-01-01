@@ -203,16 +203,14 @@ it('手機 Claude 與 Codex 與桌機同格：兩列窗，沒有小卡', async (
   })
 })
 
-test('手機 ≤640px：popover 重置時間欄固定寬度，量表與 % 欄對齊（CSS）', () => {
+test('手機 ≤640px：popover 列使用固定 4 欄 CSS Grid，量表與 % 與重置時間欄對齊（CSS）', () => {
   const css = readFileSync(new URL('./quotaStrip.css', import.meta.url), 'utf8')
   const phoneIdx = css.indexOf('.quota-pop .quota-pop-line {', css.indexOf('.quota-pop {'))
   assert.ok(phoneIdx > 0, '手機 popover 規則在')
-  const block = css.slice(phoneIdx, phoneIdx + 3000)
-  const ruleIdx = block.indexOf('.quota-pop .quota-pop-line .quota-reset')
-  assert.ok(ruleIdx >= 0, '手機有 .quota-pop .quota-pop-line .quota-reset 規則')
-  const rule = block.slice(ruleIdx, block.indexOf('}', ruleIdx))
-  assert.match(rule, /width:\s*7\.8em/, '重置時間欄固定 7.8em（最長「23 小時 59 分」101px，英文最長 95px）')
-  assert.match(css, /\.quota-pop \.quota-bar-pct \{[^}]*min-width:\s*3\.2em/, '數字欄固定寬度右對齊，量表起訖對齊')
+  const rule = css.slice(phoneIdx, css.indexOf('}', phoneIdx))
+  assert.match(rule, /grid-template-columns:\s*44px minmax\(72px,\s*1fr\) 36px 7\.8em/, '手機 4 欄固定格線')
+  assert.match(css, /\.quota-pop-line \{[^}]*grid-template-columns:\s*46px minmax\(80px,\s*1fr\) 3\.4em 7\.4em/, '桌機 4 欄固定格線')
+  assert.match(css, /\.quota-pop \.quota-bar-pct \{[^}]*text-align:\s*right/, '數字欄右對齊')
 })
 
 test('popover 列游標：列空白處一律預設游標，只有已用盡開關標籤是 pointer（CSS）', () => {
