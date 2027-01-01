@@ -126,6 +126,7 @@ const dict: Dict = {
   '{label}：{detail}': '{label}: {detail}',
   '目前選取的 {title}': 'Currently selected {title}',
   '無上限': 'No limit',
+  '每日用量': 'Daily usage',
   '已停用': 'Disabled',
   '停用': 'Disable',
   '已用盡': 'Exhausted',

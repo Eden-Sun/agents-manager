@@ -258,6 +258,12 @@ async function mountAgyPopover(agy: Record<string, unknown>): Promise<{ restore:
   await until(() => document.querySelector('.quota-hp.agy .quota-bars-open') !== null, 'agy 額度條')
   await click(document.querySelector<HTMLElement>('.quota-hp.agy .quota-bars-open')!)
   const agyRow = () => [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
+  await until(() => agyRow()?.querySelector('.quota-daily-toggle') != null, '每日用量開關')
+  const toggle = () => agyRow().querySelector<HTMLButtonElement>('.quota-daily-toggle')!
+  assert.equal(toggle().getAttribute('aria-expanded'), 'false', '預設收合')
+  assert.equal(agyRow().querySelectorAll('[data-daily-tick], [data-daily-label], [data-daily-delta], .has-daily').length, 0, '收合時沒有每日標記')
+  await click(toggle())
+  assert.equal(toggle().getAttribute('aria-expanded'), 'true')
   await until(() => agyRow()?.querySelector('[data-daily-tick]') != null, 'agy 7d daily marks')
   return { restore, agyRow }
 }
@@ -312,6 +318,21 @@ test('bucketless limit hit on the agy 7d PopWindow fallback: summary uses the ze
     assert.equal(withTicks.length, 1, 'only the 7d PopWindow carries daily marks')
     const expected = formatDailySummary(computeDailyMarks({ samples: samplesOf(G_POINTS, now), currentLeftPct: 0, resetsAt: new Date(now + 44 * HOUR).toISOString(), now }).gaps)
     assert.equal(withTicks[0]!.title, expected, '7d PopWindow summary is computed from the zero bar')
+  } finally {
+    restore()
+  }
+})
+
+test('每日用量每次打開彈出層都從收合開始', { timeout: 30_000 }, async () => {
+  const { restore, agyRow } = await mountAgyPopover({})
+  const opener = () => document.querySelector<HTMLElement>('.quota-hp.agy .quota-bars-open')!
+  try {
+    await click(opener())
+    await until(() => document.querySelector('.quota-pop-row') === null, '彈出層關掉')
+    await click(opener())
+    await until(() => agyRow()?.querySelector('.quota-daily-toggle') != null, '重新打開')
+    assert.equal(agyRow().querySelector('.quota-daily-toggle')!.getAttribute('aria-expanded'), 'false')
+    assert.equal(agyRow().querySelector('[data-daily-tick]'), null)
   } finally {
     restore()
   }

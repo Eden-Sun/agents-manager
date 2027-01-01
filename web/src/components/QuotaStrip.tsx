@@ -6,7 +6,7 @@ import { QuotaRowFoot } from './QuotaWeekRatio'
 import { useCodexReset } from '../store/codexReset'
 import { leftFill, leftPct, leftText } from '../lib/quotaLeft'
 import { claudeGptPool, type ClaudeGptPool, type PoolTag, type PoolWindow } from '../lib/claudeGptPool'
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BotKind, Identity, KindQuota, QuotaLimitHit, QuotaMap, QuotaResetCredits, QuotaWindow } from '../api/types'
 import { BOT_KINDS, LOCAL_HOST, quotaKey } from '../api/types'
 import { identityPrefKey, kindPrefKey } from '../api'
@@ -444,6 +444,8 @@ function scaleDesc(name: string, pct: number, left: number, unit: QuotaScaleUnit
   })
 }
 
+const ShowDailyMarks = createContext(false)
+
 function Bar({
   pct,
   hit = false,
@@ -462,12 +464,14 @@ function Bar({
   now?: number
 }) {
   const wrapRef = useRef<HTMLSpanElement>(null)
+  const showDaily = useContext(ShowDailyMarks)
   const rounded = pct === null ? null : Math.round(pct)
   const lv = rounded === null ? 'nodata' : rounded <= 5 ? 'crit' : rounded <= 30 ? 'warn' : 'ok'
   const effectivePct = pct === null ? null : hit ? 0 : pct
   const fillPct = pct === null ? 0 : leftFill(hit || pct === 0 ? pct : scaledFillPct(pct, factor))
   const hasDaily = Boolean(
-    dailySamples?.length &&
+    showDaily &&
+      dailySamples?.length &&
       effectivePct !== null &&
       now !== undefined &&
       computeDailyMarks({ samples: dailySamples, currentLeftPct: effectivePct, resetsAt, now, factor }).ticks.length > 0,
@@ -1409,6 +1413,8 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
     known &&
     (five !== null || seven !== null || fable !== null || (entry.kind === 'agy' && (remaining(q?.argon_weekly) !== null || pool !== null)))
   const dailyHistory = useQuotaDailyHistory(host, entry.kind, entry.identity, entry.fullKey, hasReadings)
+  const [showDaily, setShowDaily] = useState(false)
+  const hasDailyHistory = Object.values(dailyHistory).some((samples) => samples?.length)
   const hitZeroDrawn =
     entry.kind === 'agy'
       ? (pairPool
@@ -1441,6 +1447,7 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
         <ExhaustedToggle on={exhausted} label={entryLabel(entry)} onToggle={toggle} />
         {entry.kind === 'agy' && pool ? <ExhaustedToggle on={cExhausted} label="C" onToggle={cToggle} cPool /> : null}
       </div>
+      <ShowDailyMarks.Provider value={showDaily}>
       {staleNote ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleNote })}</p> : null}
       {!supported ? (
         <p className="quota-pop-note">{t('CLI 不支援額度查詢')}</p>
@@ -1547,6 +1554,12 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
         </>
         )
       )}
+      </ShowDailyMarks.Provider>
+      {hasDailyHistory ? (
+        <button type="button" className="quota-daily-toggle" aria-expanded={showDaily} onClick={() => setShowDaily((v) => !v)}>
+          {t('每日用量')} <span aria-hidden="true">{showDaily ? '▾' : '▸'}</span>
+        </button>
+      ) : null}
       {hasReadings && rowAgeText ? <QuotaRowFoot quota={q} pools={pool !== null} ageText={t('{age}前更新', { age: rowAgeText })} /> : null}
       {}
       {loggedOut && !loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
