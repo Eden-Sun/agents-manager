@@ -1,5 +1,6 @@
 #!/bin/bash
 set -u
+unset CHECK_GO_UNCACHED
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PASS=0
 FAIL=0
@@ -780,6 +781,7 @@ new_baseline
 go_flag() { sed -n 's/^go //p' "$FIX/uncached" | tail -1; }
 clock_age() { echo $(( $(date +%s) - $(cat "$CI/$1") < 100 )); }
 equals "第一次整樹跑是不快取的" "$(go_flag)" "1"
+equals "其他段拿不到 CHECK_GO_UNCACHED" "$(grep -v '^go ' "$FIX/uncached" | awk '$2 != 0' | wc -l | tr -d ' ')" "0"
 equals "成功就記下不快取的時間" "$(clock_age uncached-success-at)" "1"
 push_file godaemon/a.go fresh-clock
 run >/dev/null

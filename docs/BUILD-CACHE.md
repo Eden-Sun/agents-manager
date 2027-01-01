@@ -2,6 +2,14 @@
 
 正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go。Rust 原始碼（含 desktop（Tauri）與 Cargo 檔）已自 main 刪除（#2644）；舊 Rust 版只剩分支 `rust-legacy` 可供退回與對照，不再改。
 
+## Go 測試結果重用
+
+- `check.sh` 先跑 `scripts/go-test-mtimes.py`：`godaemon/` 下檔案與目錄的 mtime 設成內容雜湊推出的值（內容相同＝mtime 相同）。結束時重走整棵樹：新的或 ctime 變了卻帶舊 mtime 的項目讓這次檢查失敗。
+- 可快取的那組（含單獨重試）在 `/tmp` 的臨時 git repo 裡跑，裡面只有 `godaemon/` 的副本；go 包裝的沙箱只掛這個 repo，所以讀 module 外的檔不論寫法都紅。沒有沙箱（macOS、無 bwrap）就整輪 `-count=1`。
+- 子行程讀 `godaemon/` **裡面**的檔，Go 仍看不到：這類套件列進 `scripts/go-uncached.txt`，或在 `internal/repoguard` 的 `reviewedStarts` 記名（以 import 判斷誰起得了子行程）。名單不是證明；**ubuntu-ci 每 24 小時的不快取整樹跑是最後防線**。
+- 整輪 `-count=1` 的條件：清單空白／壞掉／指到不存在的東西／整個 `cmd/agents-managerd-go` 一行、`godaemon/` 下有 symlink、同一 worktree 另一個檢查持鎖（`<git dir>/am-go-check.lock`）、腳本失敗。`internal/repoguard` 寫死不快取。
+- 快取鹽在 `~/.cache/agents-manager/go-local/test-salt`（反映在 `-timeout`）：缺檔寫隨機值；不快取那輪的 go test 紅了、或結束驗證失敗才換。
+
 ## Go
 
 Go 版 daemon 在 `godaemon/`（module `github.com/Eden-Sun/agents-manager/godaemon`），是正式版。工具鏈裝在 `~/.local/go`，不用 sudo、不改系統套件：

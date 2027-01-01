@@ -8,7 +8,7 @@ import time
 
 BASE_NS = 978307200 * 10**9
 SPAN_NS = 315360000 * 10**9
-CLOCK_SLACK_NS = 60 * 10**9
+CLOCK_SLACK_NS = 2 * 10**9
 
 
 def stamp(data):
@@ -34,7 +34,7 @@ def normalize(path, st, read):
         if stamp(read(path)) != want:
             os.utime(path)
     st = os.lstat(path)
-    return [path, read is read_dir, st.st_size, st.st_mtime_ns, hashlib.sha256(data).hexdigest()]
+    return [path, st.st_ctime_ns, st.st_mtime_ns, hashlib.sha256(data).hexdigest()]
 
 
 def fail(error):
@@ -58,24 +58,27 @@ def stamp_tree(root, manifest):
                 rows.append(normalize(path, st, read_file))
         rows.append(normalize(top, os.lstat(top), read_dir))
     with open(manifest, "w", encoding="utf-8") as f:
-        json.dump({"started": started, "rows": rows}, f)
+        json.dump({"root": root, "started": started, "rows": rows}, f)
 
 
 def verify(manifest):
     with open(manifest, encoding="utf-8") as f:
         data = json.load(f)
-    if not data["rows"]:
+    rows = {row[0]: row[1:] for row in data["rows"]}
+    if not rows:
         raise ValueError("empty manifest")
     bad = []
-    for path, is_dir, size, mtime, digest in data["rows"]:
-        try:
+    for top, dirs, files in os.walk(data["root"], onerror=fail):
+        for path in [top] + [os.path.join(top, n) for n in files] + [os.path.join(top, n) for n in dirs if os.path.islink(os.path.join(top, n))]:
             st = os.lstat(path)
-        except FileNotFoundError:
-            continue
-        plain = stat.S_ISDIR(st.st_mode) if is_dir else stat.S_ISREG(st.st_mode)
-        same = plain and (is_dir or st.st_size == size)
-        same = same and hashlib.sha256((read_dir if is_dir else read_file)(path)).hexdigest() == digest
-        if not same and (st.st_mtime_ns == mtime or st.st_mtime_ns < data["started"] - CLOCK_SLACK_NS):
+            if st.st_mtime_ns >= data["started"] - CLOCK_SLACK_NS:
+                continue
+            if path in rows:
+                ctime, mtime, digest = rows[path]
+                read = read_dir if stat.S_ISDIR(st.st_mode) else read_file
+                plain = stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)
+                if plain and (st.st_ctime_ns, st.st_mtime_ns) == (ctime, mtime) and hashlib.sha256(read(path)).hexdigest() == digest:
+                    continue
             bad.append(path)
     return bad
 

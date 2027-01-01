@@ -453,7 +453,7 @@ go_plan_cmd() {
         [ -n "$sel" ] || continue
         printf '%s\n' "$sel" >>"$dir/union"
         logs+=("$dir/shard$i.log")
-        (gorun go test $(go_count_flag) -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$sel"))$" ./cmd/agents-managerd-go/) >"$dir/shard$i.log" 2>&1 &
+        (gorun go_cached go test $(go_count_flag) -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$sel"))$" ./cmd/agents-managerd-go/) >"$dir/shard$i.log" 2>&1 &
         pids+=("$!")
     done
     for i in "${!pids[@]}"; do
@@ -465,7 +465,7 @@ go_plan_cmd() {
         return 1
     fi
     [ "${#failed[@]}" -eq 0 ] || preserve_failed_shard_logs "${failed[@]}"
-    [ "${#failed[@]}" -eq 0 ] || go_retry_failed "${failed[@]}" || rc=1
+    [ "${#failed[@]}" -eq 0 ] || go_retry_failed "${failed[@]}" || { rc=1; go_note_red "${failed[@]}"; }
     return "$rc"
 }
 

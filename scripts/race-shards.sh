@@ -14,6 +14,8 @@ GO_SALT_FILE="${AM_GO_SALT_FILE:-${HOME:-/nonexistent}/.cache/agents-manager/go-
 GO_TEST_TIMEOUT=20m
 GO_MANIFEST=""
 GO_CACHE_PREPARED=0
+GO_MIRROR=""
+GO_FAIL_FLAG=""
 
 GO_RETRY_MAX=5
 if [ -f "$(dirname "${BASH_SOURCE[0]}")/flake-record.sh" ]; then
@@ -68,7 +70,12 @@ go_retry_failed() {
         names="$(printf '%s\n' "$plan" | awk -v pkg="$pkg" '$1 == pkg { print $2 }')"
         pattern="$(printf '%s\n' "$names" | paste -sd '|' -)"
         printf '\n==> go 重試（單獨跑一次，-race）：%s %s\n' "$pkg" "$(printf '%s' "$names" | tr '\n' ' ')" >&2
-        if ! gorun env GOFLAGS="${GOFLAGS:-$RACE_GOFLAGS}" go test -race -count=1 -timeout 20m -v -run "^(${pattern})$" "$pkg" >"$out" 2>&1; then
+        local -a where=()
+        if [ -n "${GO_MIRROR:-}" ] && ! go_uncached_package "$pkg" &&
+            ! { case "$pkg" in */"$GO_CMD_PKG") go_uncached_cmd_tests | grep -qxF -f <(printf '%s\n' $names) ;; *) false ;; esac; }; then
+            where=(go_cached)
+        fi
+        if ! gorun ${where[@]+"${where[@]}"} env GOFLAGS="${GOFLAGS:-$RACE_GOFLAGS}" go test -race -count=1 -timeout 20m -v -run "^(${pattern})$" "$pkg" >"$out" 2>&1; then
             cat "$out"
             /bin/rm -f "$out"
             go_retry_refused "單獨重跑仍紅：$pkg"
@@ -97,6 +104,7 @@ go_test_retrying() {
     log="$(mktemp "${TMPDIR:-/tmp}/am-go-test.XXXXXX")"
     "$@" 2>&1 | tee "$log" && rc=0 || rc=${PIPESTATUS[0]}
     if [ "$rc" != 0 ] && go_retry_failed "$log"; then rc=0; fi
+    if [ "$rc" != 0 ]; then go_note_red "$log"; fi
     /bin/rm -f "$log"
     return "$rc"
 }
@@ -107,7 +115,7 @@ go_uncached_list_valid() {
     while read -r line || [ -n "$line" ]; do
         [ -n "$line" ] || continue
         read -r dir file extra <<<"$line"
-        [ -z "$extra" ] && compgen -G "$GO_SCRIPTS_DIR/../godaemon/$dir/*.go" >/dev/null || return 1
+        [ -z "$extra" ] && [ "$dir $file" != "$GO_CMD_PKG " ] && compgen -G "$GO_SCRIPTS_DIR/../godaemon/$dir/*.go" >/dev/null || return 1
         if [ -n "$file" ]; then
             case "$file" in *_test.go) ;; *) return 1 ;; esac
             grep -qE '^func (Test|Fuzz|Example)' "$GO_SCRIPTS_DIR/../godaemon/$dir/$file" || return 1
@@ -117,52 +125,86 @@ go_uncached_list_valid() {
     [ "$n" -gt 0 ]
 }
 
+go_salt_write() {
+    mkdir -p "$(dirname "$GO_SALT_FILE")" && printf '%s\n' "$1" >"$GO_SALT_FILE.$$" && mv -f "$GO_SALT_FILE.$$" "$GO_SALT_FILE"
+}
+
 go_salt_read() {
-    [ -e "$GO_SALT_FILE" ] || { echo 0; return 0; }
+    [ -e "$GO_SALT_FILE" ] || go_salt_write "$((RANDOM % 3599 + 1))" || return 1
     local salt
     salt="$(cat "$GO_SALT_FILE")" || return 1
-    case "$salt" in '' | *[!0-9]* | 0[0-9]* | ?????*) return 1 ;; esac
+    case "$salt" in '' | *[!0-9]* | 0* | ?????*) return 1 ;; esac
     echo "$salt"
 }
 
 go_salt_bump() {
     local salt
-    salt="$(go_salt_read)" || salt=$((RANDOM % 3600))
-    salt=$(((salt + 1) % 3600))
-    mkdir -p "$(dirname "$GO_SALT_FILE")" && printf '%s\n' "$salt" >"$GO_SALT_FILE.$$" &&
-        mv -f "$GO_SALT_FILE.$$" "$GO_SALT_FILE" ||
+    salt="$(go_salt_read)" || salt=$((RANDOM % 3599))
+    go_salt_write "$((salt % 3599 + 1))" ||
         echo "!! go: 寫不下 ${GO_SALT_FILE}：舊的測試快取沒有作廢，請用 CHECK_GO_UNCACHED=1 重跑" >&2
+}
+
+go_note_red() {
+    if [ -n "$GO_FAIL_FLAG" ] && grep -qE '^(--- FAIL:|panic: |fatal error: |WARNING: DATA RACE)' "$@"; then : >"$GO_FAIL_FLAG"; fi
+}
+
+go_lock() {
+    local dir
+    command -v flock >/dev/null 2>&1 && dir="$(git -C "$GO_SCRIPTS_DIR" rev-parse --absolute-git-dir)" &&
+        exec 6>"$dir/am-go-check.lock" && flock -n 6
+}
+
+go_hiding_available() {
+    [ "${AGM_GO_LOCAL:-0}" != 1 ] && command -v bwrap >/dev/null 2>&1 &&
+        [ -x "${AGM_GO_SHIM_LOCAL:-${HOME:-/nonexistent}/.config/agents-manager/go-shim-local.sh}" ] &&
+        grep -q AGM_GO_SHIM_LOCAL "$(command -v go)"
+}
+
+go_mirror() {
+    GO_MIRROR="$(mktemp -d "${TMPDIR:-/tmp}/am-go-mirror.XXXXXX")" &&
+        (unset GIT_DIR GIT_WORK_TREE && git init -q "$GO_MIRROR") &&
+        cp -Rp "$GO_SCRIPTS_DIR/../godaemon" "$GO_MIRROR/godaemon"
+}
+
+go_cached() {
+    if [ -n "${GO_MIRROR:-}" ]; then (cd "$GO_MIRROR/godaemon" && "$@"); else "$@"; fi
+}
+
+go_cache_drop() {
+    if [ -n "$GO_MANIFEST" ]; then /bin/rm -f "$GO_MANIFEST"; GO_MANIFEST=""; fi
+    if [ -n "$GO_MIRROR" ]; then /bin/rm -rf "${GO_MIRROR:?}"; GO_MIRROR=""; fi
 }
 
 go_cache_prepare() {
     local salt
+    [ "$GO_CACHE_PREPARED" = 0 ] || return 0
     GO_CACHE_PREPARED=1
+    GO_FAIL_FLAG="${TMPDIR:-/tmp}/am-go-red.$$"
+    /bin/rm -f "$GO_FAIL_FLAG"
     [ "${CHECK_GO_UNCACHED:-0}" != 1 ] || return 0
-    if go_uncached_list_valid && salt="$(go_salt_read)" &&
+    if go_hiding_available && go_lock && go_uncached_list_valid && salt="$(go_salt_read)" &&
         GO_MANIFEST="$(mktemp "${TMPDIR:-/tmp}/am-go-manifest.XXXXXX")" &&
-        python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" "$GO_SCRIPTS_DIR/../godaemon" "$GO_MANIFEST"; then
-        if [ "$salt" != 0 ]; then GO_TEST_TIMEOUT="$((1200 + salt))s"; fi
+        python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" "$GO_SCRIPTS_DIR/../godaemon" "$GO_MANIFEST" &&
+        go_mirror; then
+        GO_TEST_TIMEOUT="$((1200 + salt))s"
         return 0
     fi
-    if [ -n "$GO_MANIFEST" ]; then /bin/rm -f "$GO_MANIFEST"; GO_MANIFEST=""; fi
-    echo "!! go: 無法讓測試快取可信（go-uncached.txt、$GO_SALT_FILE 或 go-test-mtimes.py 有問題），這次全部 -count=1 重跑" >&2
+    go_cache_drop
+    echo "!! go: 這次全部 -count=1 重跑（沒有本機沙箱可遮蔽 repo、同一 worktree 有另一個檢查、或 go-uncached.txt／${GO_SALT_FILE}／go-test-mtimes.py 有問題）" >&2
     export CHECK_GO_UNCACHED=1
 }
 
 go_cache_finish() {
-    local rc="$1" manifest="$GO_MANIFEST" stale=0
-    GO_MANIFEST=""
-    if [ -n "$manifest" ]; then
-        python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" --verify "$manifest" || stale=1
-        /bin/rm -f "$manifest"
-    fi
+    local rc="$1" stale=0 red=0
+    if [ -n "$GO_MANIFEST" ]; then python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" --verify "$GO_MANIFEST" || stale=1; fi
+    go_cache_drop
+    if [ -n "$GO_FAIL_FLAG" ] && [ -e "$GO_FAIL_FLAG" ]; then red=1; /bin/rm -f "$GO_FAIL_FLAG"; fi
+    if [ "$stale" = 1 ] || { [ "$rc" != 0 ] && [ "$red" = 1 ] && [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; }; then go_salt_bump; fi
+    if [ "$GO_CACHE_PREPARED" = 1 ]; then exec 6>&-; GO_CACHE_PREPARED=0; fi
     if [ "$stale" = 1 ]; then
         echo "!! go: 檢查進行中有檔案換了內容卻帶著舊 mtime（或清單讀不回來）：這次的結果不算數，請重跑" >&2
-        go_salt_bump
         return 1
     fi
-    if [ "$rc" != 0 ] && [ "$GO_CACHE_PREPARED" = 1 ] && [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; then go_salt_bump; fi
-    return 0
 }
 
 go_uncached_package() {
@@ -195,7 +237,7 @@ go_test_split() {
     while IFS= read -r p; do
         if go_uncached_package "$p"; then uncached+=("$p"); else cached+=("$p"); fi
     done <<<"$listed"
-    if [ "${#cached[@]}" -gt 0 ]; then "${run[@]}" "${cached[@]}" || rc=$?; fi
+    if [ "${#cached[@]}" -gt 0 ]; then "${run[0]}" go_cached "${run[@]:1}" "${cached[@]}" || rc=$?; fi
     if [ "${#uncached[@]}" -gt 0 ]; then "${run[@]}" -count=1 "${uncached[@]}" || rc=$?; fi
     return "$rc"
 }
@@ -211,15 +253,15 @@ go_cmd_split() {
         return
     fi
     if [ -z "$names" ]; then
-        if [ -z "$un" ]; then "${run[@]}" "./$GO_CMD_PKG/"; return; fi
+        if [ -z "$un" ]; then "${run[0]}" go_cached "${run[@]:1}" "./$GO_CMD_PKG/"; return; fi
         un="$(paste -sd '|' - <<<"$un")"
-        "${run[@]}" -skip "^(${un})$" "./$GO_CMD_PKG/" || rc=$?
+        "${run[0]}" go_cached "${run[@]:1}" -skip "^(${un})$" "./$GO_CMD_PKG/" || rc=$?
         "${run[@]}" -count=1 -run "^(${un})$" "./$GO_CMD_PKG/" || rc=$?
         return "$rc"
     fi
     keep="$(LC_ALL=C comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$un"))"
     only="$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(printf '%s\n' "$un"))"
-    if [ -n "$keep" ]; then "${run[@]}" -run "^($(paste -sd '|' - <<<"$keep"))$" "./$GO_CMD_PKG/" || rc=$?; fi
+    if [ -n "$keep" ]; then "${run[0]}" go_cached "${run[@]:1}" -run "^($(paste -sd '|' - <<<"$keep"))$" "./$GO_CMD_PKG/" || rc=$?; fi
     if [ -n "$only" ]; then "${run[@]}" -count=1 -run "^($(paste -sd '|' - <<<"$only"))$" "./$GO_CMD_PKG/" || rc=$?; fi
     return "$rc"
 }
@@ -346,7 +388,7 @@ run_go_race_tests() {
         pattern="$(printf '%s\n' "$sel" | paste -sd '|' -)"
         logs+=("$tmpdir/shard${s}.log")
         labels+=("cmd/agents-managerd-go shard ${s}/${RACE_CMD_SHARDS}")
-        (gorun go test -race $(go_count_flag) -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^(${pattern})$" ./cmd/agents-managerd-go/) >"$tmpdir/shard${s}.log" 2>&1 &
+        (gorun go_cached go test -race $(go_count_flag) -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^(${pattern})$" ./cmd/agents-managerd-go/) >"$tmpdir/shard${s}.log" 2>&1 &
         pids+=("$!")
     done
     if [ -n "$un" ]; then
@@ -373,6 +415,7 @@ run_go_race_tests() {
     done
     if [ "$rc" != 0 ]; then preserve_failed_shard_logs "${failed_logs[@]}"; fi
     if [ "$rc" != 0 ] && go_retry_failed "${failed_logs[@]}"; then rc=0; fi
+    if [ "$rc" != 0 ]; then go_note_red "${failed_logs[@]}"; fi
     /bin/rm -rf "$tmpdir"
     if [ "$rc" != 0 ]; then
         echo "!! go test -race 失敗：${failed[*]}" >&2

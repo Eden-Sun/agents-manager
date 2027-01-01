@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset CHECK_GO_UNCACHED
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-go-quick.XXXXXX")"
@@ -105,8 +106,15 @@ for t in gofmt staticcheck exhaustive; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"
     chmod +x "$tmp/fake/$t"
 done
+mkdir -p "$tmp/home/.config/agents-manager" "$tmp/home/.cache/agents-manager/go-local"
+echo 1 >"$tmp/home/.cache/agents-manager/go-local/test-salt"
+for t in "$tmp/home/.config/agents-manager/go-shim-local.sh" "$tmp/fake/bwrap"; do
+    printf '#!/bin/sh\nexit 0\n' >"$t"
+    chmod +x "$t"
+done
 cat >"$tmp/fake/go" <<EOF
 #!/usr/bin/env bash
+: AGM_GO_SHIM_LOCAL
 echo "go GOMAXPROCS=\${GOMAXPROCS:-} \$*" >> "$tmp/calls.log"
 if [ "\$1" = list ] && [[ " \$* " == *" -json "* ]]; then
     printf '{"ImportPath":"$m/internal/quota","Dir":"%s/godaemon/internal/quota","Imports":[]}\n' "$repo"
@@ -133,9 +141,9 @@ printf '\n' >>"$repo/godaemon/internal/quota/q.go"
 rc=0
 env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/quick.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
-    && grep -q "go GOMAXPROCS=4 test -race -timeout 20m -p=4 -parallel=8 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
+    && grep -q "go GOMAXPROCS=4 test -race -timeout 1201s -p=4 -parallel=8 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
     && ! grep -q 'internal/twohop' "$tmp/calls.log" \
-    && grep -q 'go GOMAXPROCS=4 test -timeout 20m -p=4 -parallel=8 -run ' "$tmp/calls.log" \
+    && grep -q 'go GOMAXPROCS=4 test -timeout 1201s -p=4 -parallel=8 -run ' "$tmp/calls.log" \
     && ! grep -q 'test -race.*agents-managerd-go' "$tmp/calls.log"; then
     ok "check.sh quick: runs direct+self with -race (4 cores), skips 2-hop, runs cmd without -race"
 else

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+unset CHECK_GO_UNCACHED
 ROOT="$(pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-race-shards.XXXXXX")"
 trap '/bin/rm -rf "$tmp"' EXIT
@@ -46,7 +47,7 @@ export FAKE_FAIL_NAME=""
 rm -f "$tmp/calls.log"
 run_check
 [ "$rc" = 0 ] || { bad "全綠情境 rc 要 0，實際 ${rc}"; cat "$tmp/out.log" >&2; }
-others_line="$(grep '^test -race -timeout 20m -parallel=8 \(-p=16 \)\{0,1\}github' "$tmp/calls.log" || true)"
+others_line="$(grep '^test -race -timeout 20m -parallel=8 \(-p=16 \)\{0,1\}\(-count=1 \)\{0,1\}github' "$tmp/calls.log" || true)"
 case "$others_line" in
     *internal/a*internal/b*) ;;
     *) bad "其餘套件那行要含 internal/a 與 internal/b：${others_line}" ;;
@@ -145,7 +146,7 @@ rc=0
     run_go_race_tests ./...
 ) >"$tmp/out.log" 2>&1 || rc=$?
 [ "$rc" = 0 ] || { bad "套件排序壞掉時照原順序跑，rc=${rc}"; cat "$tmp/out.log" >&2; }
-grep '^test -race -timeout 20m -parallel=8 \(-p=16 \)\{0,1\}github' "$tmp/calls.log" | grep -q 'internal/a .*internal/b$' || bad "套件排序壞掉時每個套件仍要跑到"
+grep '^test -race -timeout 20m -parallel=8 \(-p=16 \)\{0,1\}\(-count=1 \)\{0,1\}github' "$tmp/calls.log" | grep -q 'internal/a .*internal/b$' || bad "套件排序壞掉時每個套件仍要跑到"
 
 if [ "$fail" = 0 ]; then echo "check_race_shards_test: ok"; fi
 exit "$fail"

@@ -23,66 +23,189 @@ var reviewedUnresolved = map[string]bool{
 	"internal/runners/reconcile/childretire.go":    true,
 }
 
-var reviewedStarts = map[string]int{
-	"cmd/agents-managerd-go":              78,
-	"contract":                            17,
-	"internal/agycopy":                    16,
-	"internal/api/misc":                   2,
-	"internal/api/projgit":                75,
-	"internal/apibot/tools":               16,
-	"internal/appstate":                   1,
-	"internal/bottrash":                   3,
-	"internal/calltalk":                   1,
-	"internal/cmd/hook":                   9,
-	"internal/cmd/statusline":             5,
-	"internal/codexhook":                  7,
-	"internal/config":                     5,
-	"internal/deploywhatsnew":             32,
-	"internal/github":                     4,
-	"internal/herdr":                      8,
-	"internal/herdrport":                  1,
-	"internal/hostexec":                   17,
-	"internal/hosts":                      5,
-	"internal/hosts/hostloops":            5,
-	"internal/hosts/mgr":                  4,
-	"internal/idalias":                    1,
-	"internal/killguard":                  19,
-	"internal/lifecycle/agytty":           2,
-	"internal/lifecycle/clihooks":         25,
-	"internal/lifecycle/hookproc":         1,
-	"internal/lifecycle/hookrecv":         1,
-	"internal/lifecycle/remoterollout":    14,
-	"internal/lifecycle/setup":            49,
-	"internal/lifecycle/spoolreplay":      2,
-	"internal/lifecycle/start":            19,
-	"internal/lifecycle/stop":             1,
-	"internal/lifecycle/transcript":       4,
-	"internal/localfs":                    31,
-	"internal/meeting/intro":              1,
-	"internal/meeting/joiner":             15,
-	"internal/memproc":                    13,
-	"internal/muse":                       6,
-	"internal/outbox/remote":              74,
-	"internal/quotaagy":                   5,
-	"internal/runners/agyinstall":         16,
-	"internal/runners/cliupdate":          2,
-	"internal/runners/identitysync":       18,
-	"internal/runners/paneidentity":       2,
-	"internal/runners/quota":              5,
-	"internal/runners/remotetrash":        1,
-	"internal/runners/shellidentity":      12,
-	"internal/runners/shimrefresh":        1,
-	"internal/services/ai/consolebalance": 1,
-	"internal/share/admin":                2,
-	"internal/share/portal":               1,
-	"internal/shellstream":                39,
-	"internal/tools":                      18,
-	"internal/transcriptread":             1,
-	"internal/transcriptstage":            1,
-	"internal/trust":                      1,
-	"internal/voicecall":                  9,
-	"internal/winenv":                     1,
-	"internal/ws":                         14,
+var reviewedStarts = map[string]bool{
+	"cmd/agents-managerd-go":              true,
+	"contract":                            true,
+	"internal/agycopy":                    true,
+	"internal/agylive":                    true,
+	"internal/api/aiapi":                  true,
+	"internal/api/aitext":                 true,
+	"internal/api/botops":                 true,
+	"internal/api/buildslots":             true,
+	"internal/api/cclass":                 true,
+	"internal/api/core":                   true,
+	"internal/api/deploy":                 true,
+	"internal/api/github":                 true,
+	"internal/api/hostchain":              true,
+	"internal/api/hostcrud":               true,
+	"internal/api/hostgh":                 true,
+	"internal/api/hostherdr":              true,
+	"internal/api/hostidentity":           true,
+	"internal/api/hostlogin":              true,
+	"internal/api/hostupdate":             true,
+	"internal/api/lineage":                true,
+	"internal/api/meetingapi":             true,
+	"internal/api/misc":                   true,
+	"internal/api/miscreads":              true,
+	"internal/api/miscwrites":             true,
+	"internal/api/outbox":                 true,
+	"internal/api/panes":                  true,
+	"internal/api/peers":                  true,
+	"internal/api/pickapi":                true,
+	"internal/api/projgit":                true,
+	"internal/api/quotaapi":               true,
+	"internal/api/releasetriage":          true,
+	"internal/api/rewind":                 true,
+	"internal/api/schedules":              true,
+	"internal/api/share":                  true,
+	"internal/apibot/anthropic":           true,
+	"internal/apibot/apicap":              true,
+	"internal/apibot/core":                true,
+	"internal/apibot/core/pricing":        true,
+	"internal/apibot/openai":              true,
+	"internal/apibot/preflight":           true,
+	"internal/apibot/runtime":             true,
+	"internal/apibot/tools":               true,
+	"internal/apibot/turnenv":             true,
+	"internal/appstate":                   true,
+	"internal/auth":                       true,
+	"internal/bottrash":                   true,
+	"internal/cacheclock":                 true,
+	"internal/calltalk":                   true,
+	"internal/changelog":                  true,
+	"internal/cmd/hook":                   true,
+	"internal/cmd/statusline":             true,
+	"internal/codexhook":                  true,
+	"internal/config":                     true,
+	"internal/configcheck":                true,
+	"internal/deploynow":                  true,
+	"internal/deploywait":                 true,
+	"internal/deploywhatsnew":             true,
+	"internal/extaccess":                  true,
+	"internal/github":                     true,
+	"internal/gitsh":                      true,
+	"internal/groklive":                   true,
+	"internal/herdr":                      true,
+	"internal/herdrport":                  true,
+	"internal/hookinbox":                  true,
+	"internal/hostauth":                   true,
+	"internal/hostbaseline":               true,
+	"internal/hostexec":                   true,
+	"internal/hosts":                      true,
+	"internal/hosts/hostloops":            true,
+	"internal/hosts/mgr":                  true,
+	"internal/hostwire":                   true,
+	"internal/idalias":                    true,
+	"internal/intents":                    true,
+	"internal/keepwarm":                   true,
+	"internal/killguard":                  true,
+	"internal/ledger/ingest":              true,
+	"internal/lifecycle/agyimages":        true,
+	"internal/lifecycle/agytty":           true,
+	"internal/lifecycle/askanswers":       true,
+	"internal/lifecycle/clihooks":         true,
+	"internal/lifecycle/codexwarnings":    true,
+	"internal/lifecycle/compaction":       true,
+	"internal/lifecycle/composerdraft":    true,
+	"internal/lifecycle/delivery":         true,
+	"internal/lifecycle/hookproc":         true,
+	"internal/lifecycle/hookrecv":         true,
+	"internal/lifecycle/lateproof":        true,
+	"internal/lifecycle/lcaux":            true,
+	"internal/lifecycle/limitmenu":        true,
+	"internal/lifecycle/live":             true,
+	"internal/lifecycle/messages":         true,
+	"internal/lifecycle/observed":         true,
+	"internal/lifecycle/observewire":      true,
+	"internal/lifecycle/owed":             true,
+	"internal/lifecycle/poller":           true,
+	"internal/lifecycle/prompt":           true,
+	"internal/lifecycle/queue":            true,
+	"internal/lifecycle/recheck":          true,
+	"internal/lifecycle/remoterollout":    true,
+	"internal/lifecycle/rmconfirm":        true,
+	"internal/lifecycle/runwire":          true,
+	"internal/lifecycle/sendwire":         true,
+	"internal/lifecycle/setup":            true,
+	"internal/lifecycle/spoolreplay":      true,
+	"internal/lifecycle/start":            true,
+	"internal/lifecycle/stop":             true,
+	"internal/lifecycle/stuckturns":       true,
+	"internal/lifecycle/surveydismiss":    true,
+	"internal/lifecycle/transcript":       true,
+	"internal/lifecycle/turnerror":        true,
+	"internal/lifecycle/turnports":        true,
+	"internal/localfs":                    true,
+	"internal/meeting":                    true,
+	"internal/meeting/intro":              true,
+	"internal/meeting/joiner":             true,
+	"internal/memproc":                    true,
+	"internal/metaautostop":               true,
+	"internal/msgtranslate":               true,
+	"internal/muse":                       true,
+	"internal/outbox/remote":              true,
+	"internal/pendingquestion":            true,
+	"internal/ports":                      true,
+	"internal/projection":                 true,
+	"internal/promptcache":                true,
+	"internal/quotaagy":                   true,
+	"internal/relay/pickrules":            true,
+	"internal/resetsnooze":                true,
+	"internal/runners/agyauth":            true,
+	"internal/runners/agyinstall":         true,
+	"internal/runners/cliupdate":          true,
+	"internal/runners/codexmigration":     true,
+	"internal/runners/dboptimize":         true,
+	"internal/runners/dbpool":             true,
+	"internal/runners/events":             true,
+	"internal/runners/ghauth":             true,
+	"internal/runners/herdrintegration":   true,
+	"internal/runners/identitykind":       true,
+	"internal/runners/identitylogin":      true,
+	"internal/runners/identitysync":       true,
+	"internal/runners/paneidentity":       true,
+	"internal/runners/promote":            true,
+	"internal/runners/quota":              true,
+	"internal/runners/reconcile":          true,
+	"internal/runners/relay":              true,
+	"internal/runners/remotepurge":        true,
+	"internal/runners/remotetrash":        true,
+	"internal/runners/rewind":             true,
+	"internal/runners/runaux":             true,
+	"internal/runners/runwire":            true,
+	"internal/runners/shellidentity":      true,
+	"internal/runners/shimrefresh":        true,
+	"internal/runners/supapi":             true,
+	"internal/runners/toolinstall":        true,
+	"internal/runners/updatechain":        true,
+	"internal/runtimeoverlay":             true,
+	"internal/schedules":                  true,
+	"internal/services/ai/balance":        true,
+	"internal/services/ai/changelogtext":  true,
+	"internal/services/ai/claudeapi":      true,
+	"internal/services/ai/consolebalance": true,
+	"internal/services/ai/review":         true,
+	"internal/services/ai/voice":          true,
+	"internal/share/admin":                true,
+	"internal/share/compose":              true,
+	"internal/share/portal":               true,
+	"internal/share/svgcheck":             true,
+	"internal/shellstream":                true,
+	"internal/supervisor/maint":           true,
+	"internal/supervisor/responder":       true,
+	"internal/supervisor/supwire":         true,
+	"internal/supervisorinbox":            true,
+	"internal/tools":                      true,
+	"internal/transcriptread":             true,
+	"internal/transcriptstage":            true,
+	"internal/trust":                      true,
+	"internal/turbo":                      true,
+	"internal/turbo/turbostate":           true,
+	"internal/upstreamupdate":             true,
+	"internal/voicecall":                  true,
+	"internal/webpush":                    true,
+	"internal/winenv":                     true,
+	"internal/ws":                         true,
 }
 
 func TestEveryInputTheGoTestCacheCannotSeeIsListed(t *testing.T) {
@@ -110,8 +233,26 @@ func TestUncachedGuard(t *testing.T) {
 			"godaemon/internal/p/p_test.go": "package p\n" + head + "func f() { exec.Command(\"sh\", \"-c\", \"test $(cat testdata/b) = good\") }\n",
 		},
 		"helper of this repo": {
-			"godaemon/internal/h/h.go":      "package h\n" + head + "func Run(s string) { run(s) }\nfunc run(s string) { exec.Command(\"sh\", \"-c\", s) }\n",
+			"godaemon/internal/h/h.go":      "package h\nimport \"os/exec\"\nfunc Run(s string) { exec.Command(\"sh\", \"-c\", s) }\n",
 			"godaemon/internal/p/p_test.go": "package p\nimport \"example.com/m/internal/h\"\nfunc f() { h.Run(\"cat testdata/b\") }\n",
+		},
+		"method starts it": {
+			"godaemon/internal/p/p_test.go": "package p\nimport \"os/exec\"\ntype s struct{}\nfunc (s) Run() { exec.Command(\"sh\", \"-c\", \"cat testdata/b\") }\n",
+		},
+		"method calls a starter": {
+			"godaemon/internal/p/p_test.go": "package p\nimport \"os/exec\"\ntype s struct{}\nfunc run() { exec.Command(\"sh\", \"-c\", \"cat testdata/b\") }\nfunc (s) Run() { run() }\n",
+		},
+		"function in a variable": {
+			"godaemon/internal/p/p_test.go": "package p\nimport \"os/exec\"\nvar Run = func() { exec.Command(\"sh\", \"-c\", \"cat testdata/b\") }\n",
+		},
+		"command as a value": {
+			"godaemon/internal/p/p_test.go": "package p\nimport \"os/exec\"\nfunc f() { start := exec.Command; start(\"sh\", \"-c\", \"cat testdata/b\") }\n",
+		},
+		"aliased import": {
+			"godaemon/internal/p/p_test.go": "package p\nimport osx \"os/exec\"\nfunc f() { osx.Command(\"sh\", \"-c\", \"cat testdata/b\") }\n",
+		},
+		"struct literal": {
+			"godaemon/internal/p/p_test.go": "package p\nimport \"os/exec\"\nfunc f() { _ = &exec.Cmd{Path: \"/bin/sh\"} }\n",
 		},
 		"unresolved in a test": {
 			"godaemon/internal/p/p_test.go": "package p\nimport \"runtime\"\nfunc f() { runtime.Caller(0) }\n",
@@ -161,7 +302,7 @@ func loadUncached(t *testing.T, path, godaemon string) map[string]bool {
 	return listed
 }
 
-func uncachedProblems(t *testing.T, godaemon, repo string, listed, unresolved map[string]bool, starts map[string]int) []string {
+func uncachedProblems(t *testing.T, godaemon, repo string, listed, unresolved, starts map[string]bool) []string {
 	t.Helper()
 	var out []string
 	isListed := func(rel string) bool { return listed[rel] || listed[filepath.ToSlash(filepath.Dir(rel))] }
@@ -187,21 +328,19 @@ func uncachedProblems(t *testing.T, godaemon, repo string, listed, unresolved ma
 	}
 	got := processSites(t, godaemon, listed)
 	for _, pkg := range slices.Sorted(maps.Keys(got)) {
-		if !listed[pkg] && got[pkg] != starts[pkg] {
-			out = append(out, pkg+" has "+strconv.Itoa(got[pkg])+" process start sites in tests, reviewed "+strconv.Itoa(starts[pkg]))
+		if !listed[pkg] && !starts[pkg] {
+			out = append(out, pkg+" can start a process in tests and is not reviewed")
 		}
 	}
 	for _, pkg := range slices.Sorted(maps.Keys(starts)) {
-		if got[pkg] == 0 {
+		if !got[pkg] {
 			out = append(out, pkg+" is reviewed but starts no process any more")
 		}
 	}
 	return out
 }
 
-type funcRef struct{ pkg, name string }
-
-func processSites(t *testing.T, godaemon string, listed map[string]bool) map[string]int {
+func processSites(t *testing.T, godaemon string, listed map[string]bool) map[string]bool {
 	t.Helper()
 	mod, err := os.ReadFile(filepath.Join(godaemon, "go.mod"))
 	if err != nil {
@@ -209,11 +348,7 @@ func processSites(t *testing.T, godaemon string, listed map[string]bool) map[str
 	}
 	_, after, _ := strings.Cut(string(mod), "module ")
 	module, _, _ := strings.Cut(after, "\n")
-	type source struct {
-		pkg, rel string
-		file     *ast.File
-	}
-	var sources []source
+	starters, tested, uses := map[string]bool{}, map[string]bool{}, map[string][]string{}
 	err = filepath.WalkDir(godaemon, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -232,86 +367,39 @@ func processSites(t *testing.T, godaemon string, listed map[string]bool) map[str
 		if err != nil {
 			return err
 		}
-		sources = append(sources, source{filepath.ToSlash(filepath.Dir(rel)), filepath.ToSlash(rel), file})
+		rel = filepath.ToSlash(rel)
+		pkg, test := filepath.ToSlash(filepath.Dir(rel)), strings.HasSuffix(rel, "_test.go")
+		if test && !listed[rel] {
+			tested[pkg] = true
+		}
+		for _, imp := range file.Imports {
+			name, _ := strconv.Unquote(imp.Path.Value)
+			if name == "os/exec" || name == "github.com/creack/pty" {
+				starters[pkg] = true
+			}
+			if dep, ok := strings.CutPrefix(name, module+"/"); ok && test {
+				uses[pkg] = append(uses[pkg], dep)
+			}
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				switch selectorName(sel) {
+				case "os.StartProcess", "syscall.Exec", "syscall.ForkExec", "syscall.StartProcess":
+					starters[pkg] = true
+				}
+			}
+			return true
+		})
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	starters := map[funcRef]bool{}
-	direct := func(call *ast.CallExpr) bool {
-		switch selectorName(call.Fun) {
-		case "exec.Command", "exec.CommandContext", "os.StartProcess", "syscall.Exec", "syscall.ForkExec", "syscall.StartProcess", "pty.Start":
-			return true
-		}
-		return false
-	}
-	starts := func(s source, imports map[string]string, call *ast.CallExpr) bool {
-		if direct(call) {
-			return true
-		}
-		switch fun := call.Fun.(type) {
-		case *ast.Ident:
-			return starters[funcRef{s.pkg, fun.Name}]
-		case *ast.SelectorExpr:
-			x, ok := fun.X.(*ast.Ident)
-			return ok && starters[funcRef{imports[x.Name], fun.Sel.Name}]
-		}
-		return false
-	}
-	importsOf := func(f *ast.File) map[string]string {
-		out := map[string]string{}
-		for _, imp := range f.Imports {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			pkg, ok := strings.CutPrefix(path, module+"/")
-			if !ok {
-				continue
-			}
-			name := pkg[strings.LastIndex(pkg, "/")+1:]
-			if imp.Name != nil {
-				name = imp.Name.Name
-			}
-			out[name] = pkg
-		}
-		return out
-	}
-	calls := func(n ast.Node, visit func(*ast.CallExpr)) {
-		ast.Inspect(n, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok {
-				visit(call)
-			}
-			return true
-		})
-	}
-	for grew := true; grew; {
-		grew = false
-		for _, s := range sources {
-			imports := importsOf(s.file)
-			for _, decl := range s.file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Recv != nil || starters[funcRef{s.pkg, fn.Name.Name}] {
-					continue
-				}
-				calls(fn, func(call *ast.CallExpr) {
-					if starts(s, imports, call) && !starters[funcRef{s.pkg, fn.Name.Name}] {
-						starters[funcRef{s.pkg, fn.Name.Name}] = true
-						grew = true
-					}
-				})
-			}
+	found := map[string]bool{}
+	for pkg := range tested {
+		if starters[pkg] || slices.ContainsFunc(uses[pkg], func(dep string) bool { return starters[dep] }) {
+			found[pkg] = true
 		}
 	}
-	count := map[string]int{}
-	for _, s := range sources {
-		if !strings.HasSuffix(s.rel, "_test.go") || listed[s.rel] {
-			continue
-		}
-		imports := importsOf(s.file)
-		calls(s.file, func(call *ast.CallExpr) {
-			if starts(s, imports, call) {
-				count[s.pkg]++
-			}
-		})
-	}
-	return count
+	return found
 }
