@@ -38,6 +38,7 @@ type meetings struct {
 	mac  *voicecall.Mac
 	say  *intro.Maker
 	line *intro.Maker
+	rule *intro.Maker
 
 	again *intro.Maker
 	share *intro.Maker
@@ -53,6 +54,7 @@ func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *
 	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
 	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
 	m.line = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "line-", Min: voicecall.SampleRate / 2, Tight: true}
+	m.rule = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "rule-", Min: voicecall.SampleRate / 2, Tight: true}
 	m.again = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "again-", Min: voicecall.SampleRate / 2}
 	m.share = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "share-", Min: voicecall.SampleRate / 2}
 	found, _ := os.ReadDir(m.dir)
@@ -257,6 +259,24 @@ func (m *meetings) greeting() [][]byte {
 func (m *meetings) prepareLine(ctx context.Context) {
 	if m.greets() {
 		m.line.PrepareText(ctx, introline.Opening)
+	}
+}
+
+func (m *meetings) ruled() bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	return err == nil && cfg.VoiceCall.LanguageRule
+}
+
+func (m *meetings) language() [][]byte {
+	if m == nil || !m.ruled() {
+		return nil
+	}
+	return m.rule.Text(introline.Language)
+}
+
+func (m *meetings) prepareLanguage(ctx context.Context) {
+	if m.ruled() {
+		m.rule.PrepareText(ctx, introline.Language)
 	}
 }
 

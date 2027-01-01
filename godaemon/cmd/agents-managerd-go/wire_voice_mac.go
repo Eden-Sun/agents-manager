@@ -497,6 +497,7 @@ func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecal
 		c.meetings.open(ctx)
 		c.meetings.prepareName(ctx)
 		c.meetings.prepareLine(ctx)
+		c.meetings.prepareLanguage(ctx)
 		select {
 		case <-ctx.Done():
 		case <-t.C:

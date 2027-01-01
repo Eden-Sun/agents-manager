@@ -14,7 +14,7 @@ func TestTheUnusedCueSoundIsRemovedAndTheOtherSoundsStay(t *testing.T) {
 	}
 	names := map[string]bool{
 		"cue-568e3dc47c892bff.pcm": false, "line-a.pcm": true, "again-a.pcm": true, "name-a.pcm": true,
-		"cue-notes.txt": true, "cue-568e3dc47c892bff.pcm.bak": true, "cue-568E3DC47C892BFF.pcm": true, "cue-568e3dc47c892bf.pcm": true,
+		"cue-notes.txt": true, "cue-568e3dc47c892bff.pcm.bak": true, "cue-0000000000000ABC.pcm": true, "cue-568e3dc47c892bf.pcm": true,
 	}
 	for _, name := range []string{"cue-x", "cue-0123456789abcdef.pcm"} {
 		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
