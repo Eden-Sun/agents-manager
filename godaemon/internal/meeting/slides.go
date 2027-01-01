@@ -489,7 +489,11 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 				s.slideLog(r, "finish", "meeting_changed", nil, false, false)
 				return 0, ErrChanged
 			}
-			s.slideLog(r, "finish", "invalid", nil, false, false)
+			var extra []any
+			if ok {
+				extra = []any{"restored", s.restoreFinish(ctx, r)}
+			}
+			s.slideLog(r, "finish", "invalid", nil, false, false, "", extra)
 			return 0, ErrInvalid
 		}
 	}
@@ -588,6 +592,19 @@ func (s *Service) restoreSlide(ctx context.Context, r *session, page int, jpeg [
 	}
 	_, err = s.writeTurnFrame(ctx, r, slideTurnBudget)
 	return err == nil
+}
+
+func (s *Service) restoreFinish(ctx context.Context, r *session) bool {
+	jpeg, page, ok := r.slides.page()
+	restored := ok && s.restoreSlide(ctx, r, page, jpeg)
+	if !ok {
+		_, _ = s.cfg.Joiner.Slides(ctx, r.view.ID, "invalidate", "")
+	}
+	if !restored {
+		r.slides.setScreenUnknown(true)
+	}
+	r.slides.setMarkUnknown(!restored)
+	return restored
 }
 
 func (s *Service) slideStateInfo(ctx context.Context, meetingID string) (bool, string, string, error) {
