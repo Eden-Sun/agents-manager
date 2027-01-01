@@ -92,11 +92,15 @@ func (c *Call) greet(ctx context.Context) {
 	} else if !wait {
 		c.stopLineLocked()
 	}
+	if !wait {
+		c.startRuleLocked()
+	}
+	ruled := c.rule.muting
 	c.mu.Unlock()
 	switch {
 	case start:
 		spawn("voice call opening line", func() { c.playLine(ctx, link) })
-	case !wait:
+	case !wait && !ruled:
 		c.logConnect()
 	}
 }
@@ -104,6 +108,9 @@ func (c *Call) greet(ctx context.Context) {
 func (c *Call) greetLater(ctx context.Context) {
 	c.mu.Lock()
 	waiting := c.meeting == nil && !c.line.started && !c.line.over
+	if !waiting {
+		c.startRuleLocked()
+	}
 	c.mu.Unlock()
 	if waiting {
 		c.greet(ctx)
@@ -158,6 +165,14 @@ func (c *Call) botSound(frame []byte, since uint64) {
 	if c.redialling {
 		clear(frame)
 	}
+	if c.muteAckLocked(frame) {
+		if !c.linePlayingLocked() {
+			c.speaker.push(make([]byte, FrameBytes))
+		}
+		c.mu.Unlock()
+		return
+	}
+	frame = c.lateFrameLocked(frame)
 	if framePeak(frame) < botSoundPeak {
 		if !c.linePlayingLocked() {
 			c.speaker.push(frame)

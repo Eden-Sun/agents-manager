@@ -50,7 +50,7 @@ func startVoiceRecovery(t *testing.T, release chan struct{}) (*voicecall.Pool, s
 	b := recoveryBots{entered: make(chan struct{}), release: release}
 	svc.Bots, svc.Audio, svc.HostOf = b, unavailableCallAudio{}, nil
 	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(func() { cancel(); c.state.Stop(); c.state.Wait() })
+	t.Cleanup(func() { cancel(); c.state.Stop(); c.state.Wait(); c.opts.live = false })
 	if err := c.start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,7 @@ func TestVoiceCallRecoveryGateDoesNotStrandCalls(t *testing.T) {
 	}
 	check(c.calls)
 	c.opts.live = true
+	t.Cleanup(func() { c.opts.live = false })
 	c.loops = nil
 	svc := c.wireVoiceCalls(t.TempDir())
 	ctx, cancel := context.WithCancel(t.Context())

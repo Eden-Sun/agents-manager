@@ -20,12 +20,15 @@ const (
 	stepIntroduced
 	stepLineStart
 	stepLineEnd
+	stepRuleStart
+	stepRuleEnd
+	stepRuleAck
 	stepSpeaking
 	stepBotSound
 	stepCount
 )
 
-var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms", "introduced_ms", "line_start_ms", "line_end_ms", "speaking_ms", "first_bot_sound_ms"}
+var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms", "introduced_ms", "line_start_ms", "line_end_ms", "rule_start_ms", "rule_end_ms", "rule_reply_ms", "speaking_ms", "first_bot_sound_ms"}
 
 const maxClientMillis = 10 * 60 * 1000
 
