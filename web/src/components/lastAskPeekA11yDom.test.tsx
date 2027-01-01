@@ -84,7 +84,7 @@ test('手機上提問浮窗是輸入列上方的正常流條，不再浮在訊�
   assert.match(phone, /\.lastq-text \{[^}]*-webkit-line-clamp: 2;/)
 })
 
-test('標籤和時間包成一個騎在上邊框的小標題，提問文字吃滿整條寬度', async () => {
+test('標籤和時間是浮在條上緣、跟訊息時間同一套樣式的小字，提問文字吃滿整條寬度', async () => {
   await renderAsk('短問題')
   const cap = document.querySelector('.lastq-cap')!
   assert.deepEqual([...cap.children].map((c) => c.className), ['lastq-tag', 'lastq-time'])
@@ -92,6 +92,10 @@ test('標籤和時間包成一個騎在上邊框的小標題，提問文字吃�
   const css = readFileSync(new URL('./chatPanel.css', import.meta.url), 'utf8')
   assert.match(css, /\.lastq-cap,\s*\.lastq-text \{\s*display: contents;/)
   const phone = css.slice(css.indexOf('.lastq-host {'))
-  assert.match(phone, /\.lastq-cap \{[^}]*position: absolute;[^}]*top: 0;[^}]*right: 12px;[^}]*background: var\(--bg-panel\);[^}]*transform: translateY\(-50%\);/)
+  assert.ok(cap.classList.contains('msg-time'), '沿用訊息時間的字級與顏色')
+  const capRule = phone.match(/\n  \.lastq-cap \{([^}]*)\}/)![1]
+  assert.match(capRule, /position: absolute;[^}]*bottom: 100%;[^}]*right: 4px;/)
+  assert.doesNotMatch(capRule, /background|border|font-size|color|font-weight/)
+  assert.match(phone, /\.lastq-tag,\s*\.lastq-time \{\s*font: inherit;\s*color: inherit;/)
   assert.match(phone, /\.lastq \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;[^}]*overflow: visible;/)
 })

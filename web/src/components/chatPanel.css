@@ -794,7 +794,7 @@
     z-index: auto;
     max-width: none;
     margin: 0;
-    padding: 9px 10px 6px;
+    padding: 16px 10px 6px;
     pointer-events: auto;
     display: block;
   }
@@ -833,40 +833,23 @@
 
   .lastq-cap {
     display: flex;
-    align-items: center;
-    gap: 5px;
+    gap: 4px;
     position: absolute;
-    top: 0;
-    right: 12px;
-    z-index: 1;
-    height: 14px;
-    padding: 0 6px;
-    border: 1px solid var(--bubble-user);
-    border-radius: 999px;
-    background: var(--bg-panel);
-    transform: translateY(-50%);
+    bottom: 100%;
+    right: 4px;
+    line-height: 14px;
+    white-space: nowrap;
     pointer-events: none;
   }
 
   .lastq-tag,
   .lastq-time {
-    font-size: 10px;
-    line-height: 12px;
-    color: var(--text);
-  }
-
-  .lastq-tag {
-    gap: 4px;
+    font: inherit;
+    color: inherit;
   }
 
   .lastq-tag::before {
-    width: 5px;
-    height: 5px;
-    background: var(--bubble-user);
-  }
-
-  .lastq-time {
-    color: var(--text-dim);
+    content: none;
   }
 
   .lastq .lastq-x {

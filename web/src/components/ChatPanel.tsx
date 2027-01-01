@@ -624,7 +624,7 @@ export function LastAskPeek({ msg, turnId, onJump }: { msg: Message; turnId: str
     <div className="lastq-slot">
       <div className={`lastq${ui.open ? ' open' : ''}`} role="region" aria-label={t('這回合的提問')}>
         <div className="lastq-head">
-          <span className="lastq-cap">
+          <span className="lastq-cap msg-time">
             <span className="lastq-tag">{t('這回合的提問')}</span>
             <time className="lastq-time" dateTime={msg.created_at} title={msgTimeTitle(msg.created_at)}>
               {msgTimeLabel(msg.created_at, today)}
