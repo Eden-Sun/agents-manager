@@ -165,6 +165,13 @@ func TestLimitHitAndWorstWindowOfAPool(t *testing.T) {
 	}
 }
 
+func TestEqualVerdictsNameTheTighterWindow(t *testing.T) {
+	f := &fake{now: base, readings: map[string]quota.Quota{"claude": reading(win(40, at(2*time.Hour)), win(92, at(3*time.Hour)))}}
+	if p := pool(run(t, f), "claude", "main"); p.Verdict != "ample" || p.Window != winSeven {
+		t.Fatalf("limiting window = %+v", p)
+	}
+}
+
 func TestAFailedHistoryReadIsNeverAmple(t *testing.T) {
 	f := &fake{now: base, err: errors.New("locked"), readings: map[string]quota.Quota{"codex": reading(win(0, ""), nil)}}
 	s := f.service()

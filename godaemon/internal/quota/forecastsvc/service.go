@@ -145,6 +145,7 @@ func (s *Service) Annotate(ctx context.Context, snap map[string]any) {
 
 func attach(cell map[string]any, q quota.Quota, res cached, now time.Time) {
 	pools := map[string]PoolSummary{}
+	covers := map[string]float64{}
 	for _, w := range windows {
 		v, ok := res.views[w.name]
 		if !ok {
@@ -162,7 +163,13 @@ func attach(cell map[string]any, q quota.Quota, res cached, now time.Time) {
 			win["forecast"] = v
 		}
 		old, had := pools[w.pool]
-		if !had || rank(v.Verdict, v.LimitHit) > rank(old.Verdict, old.LimitHit) {
+		cover := math.Inf(1)
+		if v.Cover != nil {
+			cover = *v.Cover
+		}
+		worse := !had || rank(v.Verdict, v.LimitHit) > rank(old.Verdict, old.LimitHit)
+		if worse || rank(v.Verdict, v.LimitHit) == rank(old.Verdict, old.LimitHit) && cover < covers[w.pool] {
+			covers[w.pool] = cover
 			pools[w.pool] = PoolSummary{Verdict: v.Verdict, Window: w.name, LimitHit: v.LimitHit, Provisional: v.Provisional}
 		}
 	}
