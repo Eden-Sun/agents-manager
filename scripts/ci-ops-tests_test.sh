@@ -9,6 +9,7 @@ check() {
     actual=$(printf '%s\n' "$@" | python3 -B "$selector")
     [ "$actual" = "$expected" ] || { printf 'FAIL: %s → [%s], expected [%s]\n' "$*" "$actual" "$expected"; exit 1; }
 }
+printf 'scripts/ci-rules.tsv\n' | env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B scripts/ci-ops-tests.py | grep -qx scripts/check-go-quick_test.sh || { echo "FAIL: ci-rules.tsv alone must run check-go-quick_test.sh" >&2; exit 1; }
 check "$(printf '%s\nscripts/ops/outbox-gc_test.sh\n' "$guards" | sort)" scripts/ops/outbox-gc.sh
 check "$(printf '%s\nscripts/ops/outbox-gc_test.sh\nscripts/ops/pane-gc_test.sh\n' "$guards" | sort)" scripts/ops/outbox-gc.sh scripts/ops/pane-gc.sh web/src/x.ts
 check "$(printf '%s\nscripts/ops/browser-gc-linux_test.sh\n' "$guards" | sort)" scripts/ops/browser_gc_linux.py

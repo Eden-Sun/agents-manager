@@ -22,6 +22,7 @@ setup() {
 part="${1%%-*}"
 echo "$*" >> "$FIX/modes"
 echo "$part ${CHECK_GO_UNCACHED:-0}" >> "$FIX/uncached"
+if [ -n "${AM_CHECK_REUSE_OFF_FILE:-}" ] && [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; then echo "CHECK_GO_UNCACHED=1" > "$AM_CHECK_REUSE_OFF_FILE"; fi
 echo "==> fake $part"
 echo "start $part" >> "$FIX/events"
 [ -e "$AGM_CI_ROOT/part-pending/$part" ] || echo "$part" >> "$FIX/no-pending"
@@ -781,11 +782,13 @@ new_baseline
 go_flag() { sed -n 's/^go //p' "$FIX/uncached" | tail -1; }
 clock_age() { echo $(( $(date +%s) - $(cat "$CI/$1") < 100 )); }
 equals "第一次整樹跑是不快取的" "$(go_flag)" "1"
+check "狀態文字說快取停用" "state=success.*go 快取停用" "$FIX/gh.log"
 equals "其他段拿不到 CHECK_GO_UNCACHED" "$(grep -v '^go ' "$FIX/uncached" | awk '$2 != 0' | wc -l | tr -d ' ')" "0"
 equals "成功就記下不快取的時間" "$(clock_age uncached-success-at)" "1"
 push_file godaemon/a.go fresh-clock
 run >/dev/null
 equals "24 小時內的跑法可以用快取" "$(go_flag)" "0"
+equals "用快取的跑法不說停用" "$(tail -1 "$FIX/gh.log" | grep -c "快取停用")" "0"
 echo 1 > "$CI/uncached-success-at"; echo 1 > "$CI/uncached-attempt-at"; date +%s > "$CI/full-success-at"; date +%s > "$CI/full-attempt-at"
 : > "$FIX/gh.log"
 run >/dev/null

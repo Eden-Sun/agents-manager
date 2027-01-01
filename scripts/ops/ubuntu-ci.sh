@@ -197,6 +197,7 @@ uncached_full_due() {
     [ "${go_uncached}" = 1 ] && [ $(($(date +%s) - $(epoch_in uncached-attempt-at))) -ge "${FULL_INTERVAL}" ]
 }
 
+rm -f -- "${CI_ROOT}/go-reuse-off"
 sha="$(git rev-parse origin/main)"
 last="$(cat "${CI_ROOT}/last-sha" 2>/dev/null || true)"
 
@@ -478,6 +479,7 @@ run_part() {
     local part="$1" out="$2" prc=0
     local -a clean_env=(env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH)
     if [ "${go_uncached}" = 1 ] && [ "${part}" = go ]; then clean_env+=(CHECK_GO_UNCACHED=1); fi
+    if [ "${part}" = go ]; then clean_env+=(AM_CHECK_REUSE_OFF_FILE="${CI_ROOT}/go-reuse-off"); fi
     if [ "${part}" = go ] && [ ! -f web/dist/index.html ]; then
         printf '\n==> [ubuntu-ci] web bundle for go（本輪 HEAD 重建）\n' >> "${out}"
         bounded "${out}" "${clean_env[@]}" bash -c "${WEB_BUNDLE_CMD}" || prc=$?
@@ -801,6 +803,10 @@ else
     fi
     desc="${fail_prefix}${desc}${red_range}"
     if [ -n "${red_range}" ]; then printf '\n==> [ubuntu-ci] full run red range=%s..%s\n' "${full_success}" "${sha}" >> "${log}"; fi
+fi
+if [ -s "${CI_ROOT}/go-reuse-off" ]; then
+    reuse_note="；go 快取停用"
+    desc="$(clip_chars "$((120 - ${#reuse_note}))" "${desc}")${reuse_note}"
 fi
 final_status "${state}" "${desc}"
 printf '{"sha":"%s","state":"%s","rc":%s,"started":"%s","finished":"%s","log":"%s","description":"%s",%s}\n' \
