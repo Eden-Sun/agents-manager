@@ -6,17 +6,32 @@ import (
 	"time"
 )
 
-func effectiveLatest(clean []Sample, now time.Time, staleAfter time.Duration) Sample {
+func isZeroUnstarted(s Sample, defaultLen time.Duration) bool {
+	if s.Used > 0 {
+		return false
+	}
+	return s.ResetsAt.IsZero() || isIdleSlidingSample(s, defaultLen)
+}
+
+func effectiveLatest(clean []Sample, now time.Time, staleAfter, defaultLen time.Duration) Sample {
 	latest := clean[len(clean)-1]
-	if !latest.ResetsAt.IsZero() || latest.Used > 0 || latest.Source == "" {
+	if latest.Source == "" || !isZeroUnstarted(latest, defaultLen) {
 		return latest
 	}
+	hostAgreed := map[string]bool{latest.Source: true}
 	for i := len(clean) - 2; i >= 0; i-- {
 		s := clean[i]
-		if now.Sub(s.At) > staleAfter {
-			break
+		if s.Source == "" {
+			continue
 		}
-		if s.Source != latest.Source && (!s.ResetsAt.IsZero() && s.ResetsAt.After(now) || s.Used > 0) {
+		if isZeroUnstarted(s, defaultLen) {
+			hostAgreed[s.Source] = true
+			continue
+		}
+		if hostAgreed[s.Source] {
+			continue
+		}
+		if !s.ResetsAt.IsZero() && s.ResetsAt.After(now) && now.Sub(s.At) <= staleAfter {
 			return s
 		}
 	}
@@ -56,7 +71,7 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 		return sanitizeReading(r)
 	}
 
-	latest := effectiveLatest(clean, now, cfg.StaleAfter)
+	latest := effectiveLatest(clean, now, cfg.StaleAfter, cfg.Class.DefaultLen())
 	age := now.Sub(latest.At)
 	if age < 0 {
 		age = 0
@@ -90,6 +105,13 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 	}
 
 	if age > cfg.StaleAfter {
+		if latest.Used >= 98.0 && !latest.ResetsAt.IsZero() && latest.ResetsAt.After(now) {
+			base.Verdict = VerdictShort
+			base.Reason = "old_reading"
+			base.HoursToReset = latest.ResetsAt.Sub(now).Hours()
+			base.Cover = 0
+			return sanitizeReading(base)
+		}
 		base.Verdict = VerdictUnknown
 		base.Reason = "stale"
 		return sanitizeReading(base)
@@ -274,24 +296,41 @@ func preResetRate(wins []Window, cur *Window, fallback float64) float64 {
 	return fallback
 }
 
-func windowStartedInLookback(w Window, since time.Time, class PoolClass) bool {
+func windowStart(w Window, class PoolClass) time.Time {
 	winLen := w.ObservedLen
 	if winLen <= 0 {
 		winLen = class.DefaultLen()
 	}
-	winStart := w.ResetsAt.Add(-winLen)
-	return !winStart.Before(since)
+	return w.ResetsAt.Add(-winLen)
+}
+
+type resetHighWater struct {
+	reset time.Time
+	used  float64
+}
+
+func findResetHighWater(seen []resetHighWater, reset time.Time) int {
+	for i := range seen {
+		if isSameResetWindow(seen[i].reset, reset) {
+			return i
+		}
+	}
+	return -1
 }
 
 func recentAvgRate(wins []Window, now time.Time, lookback time.Duration, class PoolClass) float64 {
 	since := now.Add(-lookback)
 	var totalDelta float64
 	var earliest time.Time
+	var seen []resetHighWater
+
 	for _, w := range wins {
 		if len(w.Samples) == 0 || w.LastAt.Before(since) {
 			continue
 		}
-		beganInLookback := windowStartedInLookback(w, since, class)
+		wStart := windowStart(w, class)
+		beganInLookback := !wStart.Before(since)
+		seenIdx := findResetHighWater(seen, w.ResetsAt)
 		var prev *Sample
 		for i := range w.Samples {
 			s := &w.Samples[i]
@@ -302,12 +341,29 @@ func recentAvgRate(wins []Window, now time.Time, lookback time.Duration, class P
 			if earliest.IsZero() || s.At.Before(earliest) {
 				earliest = s.At
 			}
+			var d float64
 			if prev != nil {
-				if d := s.Used - prev.Used; d > 0 {
-					totalDelta += d
-				}
+				d = s.Used - prev.Used
 			} else if s.Used > 0 && beganInLookback {
-				totalDelta += s.Used
+				if seenIdx >= 0 {
+					d = s.Used - seen[seenIdx].used
+				} else {
+					d = s.Used
+					if wStart.Before(earliest) {
+						earliest = wStart
+					}
+				}
+			}
+			if d > 0 {
+				totalDelta += d
+			}
+			if seenIdx >= 0 {
+				if s.Used > seen[seenIdx].used {
+					seen[seenIdx].used = s.Used
+				}
+			} else {
+				seen = append(seen, resetHighWater{reset: w.ResetsAt, used: s.Used})
+				seenIdx = len(seen) - 1
 			}
 			prev = s
 		}
@@ -331,14 +387,17 @@ func hourlyBurstQuantile(wins []Window, now time.Time, lookback time.Duration, q
 		return 0
 	}
 	buckets := make([]float64, hours)
-	seen := make([]bool, hours)
+	seenBucket := make([]bool, hours)
 	since := now.Add(-time.Duration(hours) * time.Hour)
+	var seenReset []resetHighWater
 
 	for _, w := range wins {
 		if len(w.Samples) == 0 || w.LastAt.Before(since) {
 			continue
 		}
-		beganInLookback := windowStartedInLookback(w, since, class)
+		wStart := windowStart(w, class)
+		beganInLookback := !wStart.Before(since)
+		seenIdx := findResetHighWater(seenReset, w.ResetsAt)
 		var prev *Sample
 		for i := range w.Samples {
 			s := &w.Samples[i]
@@ -353,20 +412,34 @@ func hourlyBurstQuantile(wins []Window, now time.Time, lookback time.Duration, q
 			if idx < 0 {
 				idx = 0
 			}
-			seen[idx] = true
+			seenBucket[idx] = true
+			var d float64
 			if prev != nil {
-				if d := s.Used - prev.Used; d > 0 {
-					buckets[idx] += d
-				}
+				d = s.Used - prev.Used
 			} else if s.Used > 0 && beganInLookback {
-				buckets[idx] += s.Used
+				if seenIdx >= 0 {
+					d = s.Used - seenReset[seenIdx].used
+				} else {
+					d = s.Used
+				}
+			}
+			if d > 0 {
+				buckets[idx] += d
+			}
+			if seenIdx >= 0 {
+				if s.Used > seenReset[seenIdx].used {
+					seenReset[seenIdx].used = s.Used
+				}
+			} else {
+				seenReset = append(seenReset, resetHighWater{reset: w.ResetsAt, used: s.Used})
+				seenIdx = len(seenReset) - 1
 			}
 			prev = s
 		}
 	}
 
 	var rates []float64
-	for i, ok := range seen {
+	for i, ok := range seenBucket {
 		if ok {
 			rates = append(rates, buckets[i])
 		}

@@ -146,9 +146,9 @@ func TestObservedWindowLengthAndResetJitter(t *testing.T) {
 	t0 := mustTime(t, "2026-12-27T00:00:00.000Z")
 	samples := []Sample{
 		{At: t0.Add(10 * time.Minute), Used: 10, ResetsAt: t0.Add(24 * time.Hour)},
-		{At: t0.Add(12 * time.Hour), Used: 40, ResetsAt: t0.Add(24*time.Hour + 2*time.Minute)},
+		{At: t0.Add(23*time.Hour + 30*time.Minute), Used: 40, ResetsAt: t0.Add(24*time.Hour + 2*time.Minute)},
 		{At: t0.Add(24*time.Hour + 10*time.Minute), Used: 15, ResetsAt: t0.Add(48 * time.Hour)},
-		{At: t0.Add(36 * time.Hour), Used: 30, ResetsAt: t0.Add(48*time.Hour - 90*time.Second)},
+		{At: t0.Add(47*time.Hour + 30*time.Minute), Used: 30, ResetsAt: t0.Add(48*time.Hour - 90*time.Second)},
 		{At: t0.Add(48*time.Hour + 10*time.Minute), Used: 10, ResetsAt: t0.Add(72 * time.Hour)},
 	}
 	cfg := DefaultConfig(PoolWeekly)
@@ -479,5 +479,115 @@ func TestHistoryHoursMeasuresCoveredSpanNotFirstToLast(t *testing.T) {
 	assertFiniteReading(t, r)
 	if r.HistoryHours < 3.9 || r.HistoryHours > 4.2 {
 		t.Fatalf("expected ~4h covered history (not 74h first-to-last), got %v", r.HistoryHours)
+	}
+}
+
+func TestTwoHostsSlidingZeroDoesNotOverrideLiveHost(t *testing.T) {
+	liveReset := mustTime(t, "2026-12-30T05:00:00.000Z")
+	t1 := mustTime(t, "2026-12-30T01:21:00.000Z")
+	t2 := mustTime(t, "2026-12-30T01:42:00.000Z")
+	cfg := DefaultConfig(Pool5h)
+
+	samples := []Sample{
+		{At: t1, Used: 25, ResetsAt: liveReset, Source: "hostA"},
+		{At: t2, Used: 0, ResetsAt: t2.Add(5 * time.Hour), Source: "hostB"},
+	}
+	rHold := Evaluate(samples, t2.Add(30*time.Second), cfg, false)
+	assertFiniteReading(t, rHold)
+	if rHold.Unstarted || rHold.RemainingPct != 75.0 {
+		t.Fatalf("sliding 0%% from hostB must not override live hostA window: %+v", rHold)
+	}
+
+	bothAgreed := append(samples,
+		Sample{At: t2.Add(1 * time.Minute), Used: 0, ResetsAt: t2.Add(5*time.Hour + time.Minute), Source: "hostA"},
+	)
+	rFresh := Evaluate(bothAgreed, t2.Add(2*time.Minute), cfg, false)
+	assertFiniteReading(t, rFresh)
+	if !rFresh.Unstarted || rFresh.Verdict != VerdictAmple {
+		t.Fatalf("real early reset when both hosts agree must start fresh: %+v", rFresh)
+	}
+
+	onlyHost := []Sample{
+		{At: t1, Used: 25, ResetsAt: liveReset, Source: "hostA"},
+		{At: t2, Used: 0, ResetsAt: t2.Add(5 * time.Hour), Source: "hostA"},
+	}
+	rSingle := Evaluate(onlyHost, t2.Add(30*time.Second), cfg, false)
+	assertFiniteReading(t, rSingle)
+	if !rSingle.Unstarted || rSingle.Verdict != VerdictAmple {
+		t.Fatalf("single host early reset must start fresh: %+v", rSingle)
+	}
+}
+
+func TestRecentAvgRateDividesFromWindowStartAndCountsFlipOnce(t *testing.T) {
+	winStart := mustTime(t, "2026-12-27T02:01:00.000Z")
+	reset := winStart.Add(5 * time.Hour)
+	now := reset.Add(-1 * time.Minute)
+	samples := []Sample{
+		{At: winStart.Add(3*time.Hour + 10*time.Minute), Used: 55.0, ResetsAt: reset, Source: "local"},
+		{At: now.Add(-1 * time.Minute), Used: 69.5, ResetsAt: reset, Source: "local"},
+	}
+	r := Evaluate(samples, now, DefaultConfig(Pool5h), false)
+	assertFiniteReading(t, r)
+	if math.Abs(r.Avg24hPerHour-13.9) > 0.5 {
+		t.Fatalf("expected ~13.9%%/h (69.5/5h from winStart), got %v", r.Avg24hPerHour)
+	}
+
+	flipReset := reset.Add(2 * time.Hour)
+	flipped := []Sample{
+		{At: winStart.Add(1 * time.Hour), Used: 30.0, ResetsAt: reset, Source: "local"},
+		{At: winStart.Add(2 * time.Hour), Used: 10.0, ResetsAt: flipReset, Source: "remote"},
+		{At: winStart.Add(3 * time.Hour), Used: 35.0, ResetsAt: reset, Source: "local"},
+	}
+	rFlip := Evaluate(flipped, winStart.Add(3*time.Hour+1*time.Minute), DefaultConfig(Pool5h), false)
+	assertFiniteReading(t, rFlip)
+	if rFlip.Avg24hPerHour > 16.0 {
+		t.Fatalf("split window must not be double-counted, got avg24h=%v", rFlip.Avg24hPerHour)
+	}
+}
+
+func TestWeeklyLengthRequiresFullShorterWindowAndTolerates12mResetShift(t *testing.T) {
+	now := mustTime(t, "2027-01-01T02:30:00.000Z")
+	r1 := now.Add(3*time.Hour + 30*time.Minute)
+	r2 := r1.Add(12 * time.Minute)
+	samples := []Sample{
+		{At: now.Add(-20 * time.Minute), Used: 92, ResetsAt: r1},
+		{At: now.Add(-5 * time.Minute), Used: 92, ResetsAt: r2},
+	}
+	r := Evaluate(samples, now, DefaultConfig(PoolWeekly), false)
+	assertFiniteReading(t, r)
+	if r.WindowLenHours != 168.0 {
+		t.Fatalf("12m reset shift without full shorter cycle must stay 168h, got %v", r.WindowLenHours)
+	}
+	if r.Verdict != VerdictAmple || !r.Provisional {
+		t.Fatalf("fixed 92%%/3.5h case must stay ample+provisional across 12m shift, got %+v", r)
+	}
+}
+
+func TestStaleExhaustedWithResetAheadIsShortOldReading(t *testing.T) {
+	now := mustTime(t, "2026-12-30T12:00:00.000Z")
+	cfg := DefaultConfig(Pool5h)
+
+	rOldExh := Evaluate([]Sample{
+		{At: now.Add(-60 * time.Minute), Used: 99, ResetsAt: now.Add(2 * time.Hour)},
+	}, now, cfg, false)
+	assertFiniteReading(t, rOldExh)
+	if rOldExh.Verdict != VerdictShort || rOldExh.Reason != "old_reading" {
+		t.Fatalf("stale >=98%% with reset ahead must be short (old_reading), got %+v", rOldExh)
+	}
+
+	rOldPast := Evaluate([]Sample{
+		{At: now.Add(-60 * time.Minute), Used: 99, ResetsAt: now.Add(-5 * time.Minute)},
+	}, now, cfg, false)
+	assertFiniteReading(t, rOldPast)
+	if rOldPast.Verdict != VerdictUnknown || rOldPast.Reason != "stale" {
+		t.Fatalf("stale >=98%% with reset already passed must be unknown (stale), got %+v", rOldPast)
+	}
+
+	rOldHalf := Evaluate([]Sample{
+		{At: now.Add(-60 * time.Minute), Used: 50, ResetsAt: now.Add(2 * time.Hour)},
+	}, now, cfg, false)
+	assertFiniteReading(t, rOldHalf)
+	if rOldHalf.Verdict != VerdictUnknown || rOldHalf.Reason != "stale" {
+		t.Fatalf("stale <98%% must stay unknown (stale), got %+v", rOldHalf)
 	}
 }

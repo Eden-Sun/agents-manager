@@ -205,10 +205,33 @@ func inferWindowLength(wins []Window, class PoolClass) time.Duration {
 	if maxRem <= 0 {
 		return defaultLen
 	}
-	if len(wins) >= 2 || maxRem > defaultLen {
+	if maxRem > defaultLen {
+		return roundWindowLen(maxRem)
+	}
+	if hasFullShorterWindow(wins, defaultLen) {
 		return roundWindowLen(maxRem)
 	}
 	return defaultLen
+}
+
+func hasFullShorterWindow(wins []Window, defaultLen time.Duration) bool {
+	for i := 1; i < len(wins); i++ {
+		prev := wins[i-1]
+		w := wins[i]
+		if !w.Closed || len(w.Samples) == 0 {
+			continue
+		}
+		cycle := w.ResetsAt.Sub(prev.ResetsAt)
+		if cycle < 12*time.Hour || cycle >= defaultLen-2*time.Hour {
+			continue
+		}
+		startedAfterPrev := !w.FirstAt.Before(prev.ResetsAt.Add(-ResetStepJitter)) && w.FirstAt.Sub(prev.ResetsAt) <= 2*time.Hour
+		observedToReset := w.ResetsAt.Sub(w.LastAt) <= 2*time.Hour
+		if startedAfterPrev && observedToReset {
+			return true
+		}
+	}
+	return false
 }
 
 func roundWindowLen(d time.Duration) time.Duration {

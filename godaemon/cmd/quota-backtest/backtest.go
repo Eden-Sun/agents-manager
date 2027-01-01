@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +31,9 @@ type evalStats struct {
 	Series           string  `json:"series"`
 	Pool             string  `json:"pool"`
 	ClosedWindows    int     `json:"closed_windows"`
+	EmptyWindows     int     `json:"empty_windows"`
 	CutShort         int     `json:"cut_short"`
+	CutShortZero     int     `json:"cut_short_zero"`
 	StartExhausted   int     `json:"start_exhausted"`
 	Unfinished       int     `json:"unfinished"`
 	Scored           int     `json:"scored"`
@@ -40,6 +44,7 @@ type evalStats struct {
 	RanOut99         int     `json:"ran_out_99"`
 	RealLimitHits    int     `json:"real_limit_hits"`
 	RanOutAny        int     `json:"ran_out_any"`
+	RanOutAmpleAny   int     `json:"ran_out_ample_any_reading"`
 	Ample            int     `json:"ample"`
 	Watch            int     `json:"watch"`
 	Short            int     `json:"short"`
@@ -76,6 +81,7 @@ type backtestReport struct {
 	RawKeys          int             `json:"raw_keys"`
 	LimitHitCacheCnt int             `json:"limit_hit_cache_count"`
 	LimitHitMsgCnt   int             `json:"limit_hit_msg_count"`
+	NoFiveHourAccts  []string        `json:"no_five_hour_accounts"`
 	Summaries        []methodSummary `json:"summaries"`
 	Holdout          []holdoutFold   `json:"holdout"`
 }
@@ -143,6 +149,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		stream []forecast.Sample
 	}
 	var allSeries []seriesData
+	has5h := map[string]bool{}
 	for _, b := range bases {
 		streams := forecast.ExtractHistorySamples(byAccount[b])
 		pools := make([]string, 0, len(streams))
@@ -153,6 +160,9 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		for _, p := range pools {
 			st := streams[p]
 			slices.SortStableFunc(st.Samples, func(x, y forecast.Sample) int { return x.At.Compare(y.At) })
+			if st.Class == forecast.Pool5h {
+				has5h[maskByBase[b]] = true
+			}
 			allSeries = append(allSeries, seriesData{
 				masked: maskByBase[b],
 				base:   b,
@@ -163,12 +173,20 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		}
 	}
 
+	var no5h []string
+	for _, b := range bases {
+		m := maskByBase[b]
+		if !has5h[m] {
+			no5h = append(no5h, m)
+		}
+	}
+
 	spanDays := maxAt.Sub(minAt).Hours() / 24.0
 	if spanDays <= 0 {
 		spanDays = 1
 	}
 
-	evalSeries := func(sd seriesData, method forecast.Method, frac float64) evalStats {
+	evalSeries := func(sd seriesData, method forecast.Method, frac float64, checkAllReadings bool) evalStats {
 		cfg := forecast.DefaultConfig(sd.class)
 		cfg.Method = method
 		wins := forecast.CleanWindows(sd.stream, cfg, maxAt)
@@ -179,6 +197,9 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		for i, w := range wins {
 			if i+1 < len(wins) && wins[i+1].FirstAt.Before(w.ResetsAt.Add(-forecast.ResetStepJitter)) {
 				st.CutShort++
+				if w.MaxUsed == 0 {
+					st.CutShortZero++
+				}
 				continue
 			}
 			if !w.Closed {
@@ -190,6 +211,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 				continue
 			}
 			if w.MaxUsed == 0 {
+				st.EmptyWindows++
 				continue
 			}
 			st.ClosedWindows++
@@ -219,6 +241,9 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 			}
 			if ranOut {
 				st.RanOutAny++
+				if checkAllReadings && wasAmpleAtAnyReading(sd.stream, w, cfg, hits, sd.pool) {
+					st.RanOutAmpleAny++
+				}
 			}
 
 			tScore := w.ResetsAt.Add(-time.Duration(float64(winLen) * (1.0 - frac)))
@@ -227,7 +252,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 				continue
 			}
 			prefix := samplesUpTo(sd.stream, tScore)
-			latest, ok := latestSampleForTarget(prefix, tScore, w.ResetsAt, cfg.StaleAfter)
+			latest, ok := latestSampleForTarget(prefix, tScore, w.ResetsAt, sd.class.DefaultLen())
 			if !ok {
 				st.WrongWindow++
 				continue
@@ -269,6 +294,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		RawKeys:          rawKeys,
 		LimitHitCacheCnt: len(cacheHits),
 		LimitHitMsgCnt:   len(msgHits),
+		NoFiveHourAccts:  no5h,
 	}
 
 	points := []struct {
@@ -280,11 +306,12 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 	for _, pt := range points {
 		for _, m := range methods5h {
 			sum := methodSummary{Method: string(m), Point: pt.label, Class: "5h"}
+			checkAny := m == forecast.MethodHand && pt.label == "50%"
 			for _, sd := range allSeries {
 				if sd.class != forecast.Pool5h {
 					continue
 				}
-				st := evalSeries(sd, m, pt.frac)
+				st := evalSeries(sd, m, pt.frac, checkAny)
 				if st.ClosedWindows > 0 || st.Unfinished > 0 || st.StartExhausted > 0 || st.CutShort > 0 {
 					sum.Rows = append(sum.Rows, st)
 					addStats(&sum.Total, st)
@@ -302,7 +329,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 			if sd.class != forecast.PoolWeekly {
 				continue
 			}
-			st := evalSeries(sd, forecast.MethodHand, pt.frac)
+			st := evalSeries(sd, forecast.MethodHand, pt.frac, false)
 			if st.ClosedWindows > 0 || st.Unfinished > 0 || st.StartExhausted > 0 || st.CutShort > 0 {
 				sumW.Rows = append(sumW.Rows, st)
 				addStats(&sumW.Total, st)
@@ -347,7 +374,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 			var tot evalStats
 			for _, sd := range allSeries {
 				if sd.class == forecast.Pool5h && trainSet[sd.masked] {
-					addStats(&tot, evalSeries(sd, m, frac))
+					addStats(&tot, evalSeries(sd, m, frac, false))
 				}
 			}
 			finalizeTotal(&tot)
@@ -357,7 +384,7 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 		var testTot evalStats
 		for _, sd := range allSeries {
 			if sd.class == forecast.Pool5h && testSet[sd.masked] {
-				addStats(&testTot, evalSeries(sd, bestMethod, frac))
+				addStats(&testTot, evalSeries(sd, bestMethod, frac, false))
 			}
 		}
 		finalizeTotal(&testTot)
@@ -382,6 +409,20 @@ func runBacktest(ctx context.Context, conn *sql.DB) (*backtestReport, error) {
 	}
 
 	return rep, nil
+}
+
+func wasAmpleAtAnyReading(stream []forecast.Sample, w forecast.Window, cfg forecast.Config, hits []limitHitEvent, pool string) bool {
+	for _, s := range w.Samples {
+		if s.Used >= 98.0 || !s.At.Before(w.ResetsAt) {
+			continue
+		}
+		prefix := samplesUpTo(stream, s.At)
+		r := forecast.Evaluate(prefix, s.At, cfg, limitHitActiveAt(hits, s.At, pool))
+		if r.Verdict == forecast.VerdictAmple {
+			return true
+		}
+	}
+	return false
 }
 
 func methodSimplicityRank(m forecast.Method) int {
@@ -515,6 +556,74 @@ func loadSamples(ctx context.Context, conn *sql.DB) ([]quota.HistorySample, int,
 	return out, len(keys), minAt, maxAt, rows.Err()
 }
 
+var (
+	reTryAgainAt = regexp.MustCompile(`(?i)try again at (\d{1,2}):(\d{2})\s*(AM|PM)`)
+	reResetsIn   = regexp.MustCompile(`Resets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?`)
+	taipeiLoc    = time.FixedZone("UTC+8", 8*3600)
+)
+
+func inferHitBucket(base, kind, content string, at time.Time, cacheHits []limitHitEvent) (string, time.Time) {
+	for _, ch := range cacheHits {
+		if ch.Base == base && ch.Bucket != "" && ch.At.Sub(at).Abs() <= 30*time.Minute {
+			return ch.Bucket, ch.Until
+		}
+	}
+	if kind == "codex" {
+		if m := reTryAgainAt.FindStringSubmatch(content); len(m) == 4 {
+			hr, _ := strconv.Atoi(m[1])
+			mn, _ := strconv.Atoi(m[2])
+			ampm := strings.ToUpper(m[3])
+			if ampm == "AM" && hr == 12 {
+				hr = 0
+			} else if ampm == "PM" && hr != 12 {
+				hr += 12
+			}
+			bestDelta := time.Duration(math.MaxInt64)
+			var bestUntil time.Time
+			for _, loc := range []*time.Location{time.UTC, taipeiLoc} {
+				ref := at.In(loc)
+				for dayOff := -1; dayOff <= 1; dayOff++ {
+					d := ref.AddDate(0, 0, dayOff)
+					cand := time.Date(d.Year(), d.Month(), d.Day(), hr, mn, 0, 0, loc).UTC()
+					delta := cand.Sub(at)
+					if delta >= -5*time.Minute && delta < bestDelta {
+						bestDelta = delta
+						bestUntil = cand
+					}
+				}
+			}
+			if !bestUntil.IsZero() {
+				if bestDelta <= 5*time.Hour+15*time.Minute {
+					return "five_hour", bestUntil
+				}
+				return "seven_day", bestUntil
+			}
+		}
+	}
+	if kind == "agy" {
+		if m := reResetsIn.FindStringSubmatch(content); len(m) == 4 && (m[1] != "" || m[2] != "" || m[3] != "") {
+			h, _ := strconv.Atoi(m[1])
+			mn, _ := strconv.Atoi(m[2])
+			sec, _ := strconv.Atoi(m[3])
+			dur := time.Duration(h)*time.Hour + time.Duration(mn)*time.Minute + time.Duration(sec)*time.Second
+			until := at.Add(dur)
+			thirdParty := strings.Contains(content, "Third-party quota")
+			weekly := dur > 5*time.Hour+15*time.Minute
+			switch {
+			case thirdParty && weekly:
+				return quota.AgyClaudeGPTWeeklyBucket, until
+			case thirdParty:
+				return quota.AgyClaudeGPTBucket, until
+			case weekly:
+				return quota.AgyGeminiWeeklyBucket, until
+			default:
+				return quota.AgyGeminiBucket, until
+			}
+		}
+	}
+	return "", time.Time{}
+}
+
 func loadLimitHitMessages(ctx context.Context, conn *sql.DB, since time.Time, cacheHits []limitHitEvent) ([]limitHitEvent, error) {
 	sinceStr := ""
 	if !since.IsZero() {
@@ -569,19 +678,10 @@ func loadLimitHitMessages(ctx context.Context, conn *sql.DB, since time.Time, ca
 			}
 		}
 		base := quota.QuotaBase(kind, idPtr)
-		bucket := inferBucketFromCache(base, at, cacheHits)
-		hits = append(hits, limitHitEvent{Base: base, At: at, Bucket: bucket, Source: "messages"})
+		bucket, until := inferHitBucket(base, kind, content, at, cacheHits)
+		hits = append(hits, limitHitEvent{Base: base, At: at, Until: until, Bucket: bucket, Source: "messages"})
 	}
 	return hits, rows.Err()
-}
-
-func inferBucketFromCache(base string, at time.Time, cacheHits []limitHitEvent) string {
-	for _, ch := range cacheHits {
-		if ch.Base == base && ch.Bucket != "" && ch.At.Sub(at).Abs() <= 30*time.Minute {
-			return ch.Bucket
-		}
-	}
-	return ""
 }
 
 func bucketMatchesPool(bucket, pool string) bool {
@@ -646,26 +746,37 @@ func limitHitActiveAt(hits []limitHitEvent, t time.Time, pool string) bool {
 	return false
 }
 
-func latestSampleForTarget(prefix []forecast.Sample, tScore, targetReset time.Time, staleAfter time.Duration) (forecast.Sample, bool) {
+func isZeroUnstartedSample(s forecast.Sample, defaultLen time.Duration) bool {
+	if s.Used > 0 {
+		return false
+	}
+	return s.ResetsAt.IsZero() || s.ResetsAt.Sub(s.At) >= defaultLen-quotaratio.Slack
+}
+
+func latestSampleForTarget(prefix []forecast.Sample, tScore, targetReset time.Time, defaultLen time.Duration) (forecast.Sample, bool) {
 	if len(prefix) == 0 {
 		return forecast.Sample{}, false
 	}
-	var latest forecast.Sample
-	found := false
-	for i := len(prefix) - 1; i >= 0; i-- {
-		s := prefix[i]
-		if tScore.Sub(s.At) > staleAfter {
-			break
+	latest := prefix[len(prefix)-1]
+	if latest.Source != "" && isZeroUnstartedSample(latest, defaultLen) {
+		agreed := map[string]bool{latest.Source: true}
+		for i := len(prefix) - 2; i >= 0; i-- {
+			s := prefix[i]
+			if s.Source == "" {
+				continue
+			}
+			if isZeroUnstartedSample(s, defaultLen) {
+				agreed[s.Source] = true
+				continue
+			}
+			if agreed[s.Source] {
+				continue
+			}
+			if !s.ResetsAt.IsZero() && s.ResetsAt.After(tScore) {
+				latest = s
+				break
+			}
 		}
-		if s.ResetsAt.IsZero() && s.Used == 0 && s.Source != "" {
-			continue
-		}
-		latest = s
-		found = true
-		break
-	}
-	if !found {
-		return forecast.Sample{}, false
 	}
 	if latest.ResetsAt.IsZero() {
 		return forecast.Sample{}, false
@@ -685,7 +796,9 @@ func samplesUpTo(all []forecast.Sample, t time.Time) []forecast.Sample {
 
 func addStats(dst *evalStats, src evalStats) {
 	dst.ClosedWindows += src.ClosedWindows
+	dst.EmptyWindows += src.EmptyWindows
 	dst.CutShort += src.CutShort
+	dst.CutShortZero += src.CutShortZero
 	dst.StartExhausted += src.StartExhausted
 	dst.Unfinished += src.Unfinished
 	dst.Scored += src.Scored
@@ -696,6 +809,7 @@ func addStats(dst *evalStats, src evalStats) {
 	dst.RanOut99 += src.RanOut99
 	dst.RealLimitHits += src.RealLimitHits
 	dst.RanOutAny += src.RanOutAny
+	dst.RanOutAmpleAny += src.RanOutAmpleAny
 	dst.Ample += src.Ample
 	dst.Watch += src.Watch
 	dst.Short += src.Short
@@ -726,20 +840,24 @@ func wilson95(k, n int) (lo, hi float64) {
 
 func formatReport(rep *backtestReport) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Span: %.2f days | Raw keys: %d -> Merged accounts: %d | Limit hits: cache=%d msg=%d\n\n",
-		rep.SpanDays, rep.RawKeys, rep.MergedAccounts, rep.LimitHitCacheCnt, rep.LimitHitMsgCnt)
+	fmt.Fprintf(&b, "Span: %.2f days | Raw keys: %d -> Merged accounts: %d | No-5h accounts: %v | Limit hits: cache=%d msg=%d\n\n",
+		rep.SpanDays, rep.RawKeys, rep.MergedAccounts, rep.NoFiveHourAccts, rep.LimitHitCacheCnt, rep.LimitHitMsgCnt)
 	for _, s := range rep.Summaries {
 		fmt.Fprintf(&b, "=== %s | %s | %s ===\n", s.Class, s.Method, s.Point)
-		fmt.Fprintf(&b, "%-10s %-18s %4s %3s %3s %3s | %4s %3s %3s %3s %3s | %3s %3s | %4s %4s %4s %4s | %7s %15s | %7s %15s\n",
-			"Series", "Pool", "Clsd", "Cut", "Ex0", "Unf", "Scrd", "Unc", "Aft", "Wrg", "A98", "R99", "Hit",
+		fmt.Fprintf(&b, "%-10s %-18s %4s %3s %3s %3s | %4s %3s %3s %3s %3s | %3s %3s %3s | %4s %4s %4s %4s | %7s %15s | %7s %15s\n",
+			"Series", "Pool", "Clsd", "Cut", "Ex0", "Unf", "Scrd", "Unc", "Aft", "Wrg", "A98", "R99", "Hit", "Any",
 			"Ampl", "Wtch", "Shrt", "Unkn", "AmpFail", "AmpFail95%CI", "ShtFals", "ShtFals95%CI")
 		for _, r := range s.Rows {
 			writeRow(&b, r)
 		}
 		writeRow(&b, s.Total)
 		if s.Class == "5h" && s.DaysTo100 > 0 {
-			fmt.Fprintf(&b, "Pace: %.1f ample 5h/day -> ~%.1f days for 100 closed ample 5h windows\n",
-				float64(s.Total.Ample)/rep.SpanDays, s.DaysTo100)
+			fmt.Fprintf(&b, "Pace: %.1f ample 5h/day -> ~%.1f days for 100 closed ample 5h windows | Empty=0%% left out: %d | CutShort(zero=%d, active=%d)",
+				float64(s.Total.Ample)/rep.SpanDays, s.DaysTo100, s.Total.EmptyWindows, s.Total.CutShortZero, s.Total.CutShort-s.Total.CutShortZero)
+			if s.Method == "hand" && s.Point == "50%" {
+				fmt.Fprintf(&b, " | RunOut ample at any reading: %d/%d", s.Total.RanOutAmpleAny, s.Total.RanOutAny)
+			}
+			b.WriteByte('\n')
 		}
 		b.WriteByte('\n')
 	}
@@ -761,10 +879,10 @@ func formatReport(rep *backtestReport) string {
 }
 
 func writeRow(b *strings.Builder, r evalStats) {
-	fmt.Fprintf(b, "%-10s %-18s %4d %3d %3d %3d | %4d %3d %3d %3d %3d | %3d %3d | %4d %4d %4d %4d | %3d/%-3d [%5.1f%%,%5.1f%%] | %3d/%-3d [%5.1f%%,%5.1f%%]\n",
+	fmt.Fprintf(b, "%-10s %-18s %4d %3d %3d %3d | %4d %3d %3d %3d %3d | %3d %3d %3d | %4d %4d %4d %4d | %3d/%-3d [%5.1f%%,%5.1f%%] | %3d/%-3d [%5.1f%%,%5.1f%%]\n",
 		r.Series, r.Pool, r.ClosedWindows, r.CutShort, r.StartExhausted, r.Unfinished,
 		r.Scored, r.OutcomeUncertain, r.FirstAfterPoint, r.WrongWindow, r.AlreadyExhausted,
-		r.RanOut99, r.RealLimitHits,
+		r.RanOut99, r.RealLimitHits, r.RanOutAny,
 		r.Ample, r.Watch, r.Short, r.Unknown,
 		r.AmpleRanOut, r.Ample, r.AmpleFailLo*100, r.AmpleFailHi*100,
 		r.ShortDidNot, r.Short, r.ShortFalseLo*100, r.ShortFalseHi*100)

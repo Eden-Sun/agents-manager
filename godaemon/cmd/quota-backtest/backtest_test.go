@@ -71,7 +71,7 @@ func TestTargetWindowMatchAndHoldoutOrder(t *testing.T) {
 	prefix := []forecast.Sample{
 		{At: t0.Add(2 * time.Hour), Used: 40, ResetsAt: wrongReset, Source: "local"},
 	}
-	if _, ok := latestSampleForTarget(prefix, t0.Add(2*time.Hour+10*time.Minute), targetReset, 45*time.Minute); ok {
+	if _, ok := latestSampleForTarget(prefix, t0.Add(2*time.Hour+10*time.Minute), targetReset, 5*time.Hour); ok {
 		t.Fatalf("reading from wrong window must not be scored for target window")
 	}
 
@@ -87,5 +87,46 @@ func TestTargetWindowMatchAndHoldoutOrder(t *testing.T) {
 	}
 	if !tooSmall {
 		t.Fatalf("ample<30 fold should report tooSmall=true")
+	}
+}
+
+func TestStaleReadingOfRightWindowIsNotWrongWindow(t *testing.T) {
+	t0 := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	targetReset := t0.Add(5 * time.Hour)
+	prefix := []forecast.Sample{
+		{At: t0.Add(1 * time.Hour), Used: 30, ResetsAt: targetReset, Source: "local"},
+	}
+	tScore := t0.Add(2*time.Hour + 30*time.Minute)
+	got, ok := latestSampleForTarget(prefix, tScore, targetReset, 5*time.Hour)
+	if !ok {
+		t.Fatalf("stale reading of right window must still match target window (so Evaluate scores it as unknown)")
+	}
+	if got.Used != 30 {
+		t.Fatalf("expected used=30, got %v", got.Used)
+	}
+}
+
+func TestInferHitBucketFromCodexAndAgyText(t *testing.T) {
+	atUTC := time.Date(2026, 12, 27, 6, 1, 56, 0, time.UTC)
+	b1, _ := inferHitBucket("codex", "codex", "ERROR: You’ve hit your usage limit. ... or try again at 6:35 AM.", atUTC, nil)
+	if b1 != "five_hour" {
+		t.Fatalf("expected five_hour for 6:01Z -> 6:35 AM, got %q", b1)
+	}
+
+	atLocal := time.Date(2026, 12, 30, 16, 55, 11, 0, time.UTC)
+	b2, _ := inferHitBucket("codex", "codex", "ERROR: You’ve hit your usage limit. ... or try again at 1:26 AM.", atLocal, nil)
+	if b2 != "five_hour" {
+		t.Fatalf("expected five_hour for 16:55Z (00:55+8) -> 1:26 AM (+8), got %q", b2)
+	}
+
+	atAgy := time.Date(2026, 12, 28, 22, 33, 59, 0, time.UTC)
+	b3, _ := inferHitBucket("agy", "agy", "Third-party quota reached. Resets in 149h2m57s.", atAgy, nil)
+	if b3 != "claude_gpt_weekly" {
+		t.Fatalf("expected claude_gpt_weekly, got %q", b3)
+	}
+
+	b4, _ := inferHitBucket("agy", "agy", "Individual quota reached. Resets in 1h5m32s.", atAgy, nil)
+	if b4 != "gemini" {
+		t.Fatalf("expected gemini, got %q", b4)
 	}
 }
