@@ -284,7 +284,7 @@ Closing the console window stops the daemon. Startup prints which of herdr and t
 
 There is no installer, no automatic start with Windows, and no one-click update. To update, close the window and replace `agents-managerd.exe`; then restart any Antigravity bot that kept running.
 
-Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. You can sign in to additional Claude Code and Codex accounts from the web page, but separate Antigravity accounts are not supported. Use WSL2 with the Linux quick start for the complete feature set.
+Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. You can sign in to additional Claude Code, Codex, and Grok accounts from the web page, but separate Antigravity accounts are not supported. Use WSL2 with the Linux quick start for the complete feature set.
 
 What is tested: every release is started on a Windows CI runner, without herdr, before it is packaged. A separate workflow tests message delivery with Claude Code and Codex, and starts an Antigravity bot, all without real accounts. v0.6.1 has not been tested on a physical Windows PC. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 

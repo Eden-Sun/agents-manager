@@ -284,7 +284,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 
 インストーラー、Windows と同時の自動起動、ワンクリック更新はありません。更新するときは、ウィンドウを閉じて `agents-managerd.exe` を置き換えます。その後、動作中の Antigravity bot を再起動してください。
 
-このほか Windows でまだ使えないのは、プレビュー、SSH リモートホスト、共有リンク、bot への通話、音声会議、Claude と Antigravity のアカウントのクォータ表示です。Windows 上の bot には `herdr` と `agm` のコマンドがないため、子 agent の起動や bot 同士の作業の依頼はできません。Claude Code と Codex の追加アカウントには Web ページからログインできますが、別の Antigravity アカウントには対応していません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。
+このほか Windows でまだ使えないのは、プレビュー、SSH リモートホスト、共有リンク、bot への通話、音声会議、Claude と Antigravity のアカウントのクォータ表示です。Windows 上の bot には `herdr` と `agm` のコマンドがないため、子 agent の起動や bot 同士の作業の依頼はできません。Claude Code、Codex、Grok の追加アカウントには Web ページからログインできますが、別の Antigravity アカウントには対応していません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。
 
 テストの範囲：どのリリースも、パッケージ化の前に CI の Windows 環境で、herdr なしで起動を確認しています。これとは別のワークフローで、Claude Code と Codex へのメッセージ送信をテストし、Antigravity の bot を起動します。どちらも実際のアカウントは使っていません。v0.6.1 は実機の Windows PC ではテストしていません。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 

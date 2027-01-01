@@ -286,6 +286,10 @@ it('daemon 回 unsupported_on_windows 時，錯誤訊息是「Windows 尚不支�
   assert.equal(coded.message, 'Windows 尚不支援（SSH remote host）')
   assert.equal(coded.body.message, coded.message)
   assert.equal(coded.body.reason, 'unsupported_on_windows')
+  assert.equal(
+    new ApiError(422, { error: 'unsupported_on_windows', reason: 'unsupported_on_windows', feature: 'separate agy account' }, 'x').message,
+    'Windows 尚不支援獨立 agy 帳號的登入與登出（避免覆蓋預設帳號，請直接用預設 agy 帳號）',
+  )
   assert.equal(new ApiError(500, { error: 'run: unsupported_on_windows: local shell' }, 'x').message, 'Windows 尚不支援（local shell）')
   assert.equal(new ApiError(500, { error: 'boom' }, 'x').message, 'boom')
 })

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { BotKind } from '../api/types'
 import { useStore } from '../store/store'
 import { useT } from '../lib/i18n'
-import { AGY_LOGIN_GUIDE, canLoginInSession, cliLoginCommand, findLoginTargetId, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
+import { AGY_LOGIN_GUIDE, canLoginInSession, cliLoginCommand, findLoginTargetId, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import { QuotaLoginShell } from './QuotaLoginShell'
 import { ConfirmDialog } from './ConfirmDialog'
 
@@ -27,7 +27,7 @@ export function QuotaLoginSlash({
   const toolsBusy = useStore((s) => s.busy[`tools:${host || 'local'}`] === true)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [loginSent, setLoginSent] = useState(false)
-  const shellCommand = useStore((s) => cliLoginCommand(kind, identityEnv(s, host, kind, identity)))
+  const shellCommand = useStore((s) => cliLoginCommand(kind, host, s.platform))
 
   if (shouldUseIdentityLogin(identity)) return <IdentityCliLogin kind={kind} host={host} hostLabel={hostLabel} identity={identity} />
   if (kind === 'claude') return <QuotaLoginShell host={host} hostLabel={hostLabel} kind={kind} command={shellCommand} />

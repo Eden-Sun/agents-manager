@@ -284,7 +284,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 
 没有安装程序、不会随 Windows 自动启动，也没有一键更新。要更新时，关闭窗口，再替换 `agents-managerd.exe`，然后重新启动还在运行的 Antigravity bot。
 
-Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 打电话、语音会议，以及读取 Claude 与 Antigravity 账号的额度。Windows 上的 bot 没有 `herdr` 和 `agm` 命令，所以不能开子 agent，也不能互相派工。可以从网页登录额外的 Claude Code 和 Codex 账号，但不支持独立的 Antigravity 账号。需要完整功能请在 WSL2 内按 Linux 快速开始安装。
+Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 打电话、语音会议，以及读取 Claude 与 Antigravity 账号的额度。Windows 上的 bot 没有 `herdr` 和 `agm` 命令，所以不能开子 agent，也不能互相派工。可以从网页登录额外的 Claude Code、Codex 和 Grok 账号，但不支持独立的 Antigravity 账号。需要完整功能请在 WSL2 内按 Linux 快速开始安装。
 
 测试到什么程度：每个版本打包前，都会在 CI 的 Windows 环境启动一次，但没有安装 herdr。另有一个流程测试 Claude Code 与 Codex 的消息送达，并启动一个 Antigravity bot，都没有使用真实账号。v0.6.1 没有在实体 Windows 电脑上测试过。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
 

@@ -59,7 +59,7 @@ export async function loginKindOnHost(host: string, kind: BotKind, identity: str
   if (identity) return s.loginIdentity(host, identity)
   if (!(await s.confirmCodexLoginReplace(host, kind, null))) return false
   await runPreloginUpdate(host, kind, s.upstreamUpdates[kind], api.preloginUpdate, s.notify, (h) => void s.refreshTools(h))
-  const { opened } = await openFreshShellAndType(host, cliLoginCommand(kind, {}))
+  const { opened } = await openFreshShellAndType(host, cliLoginCommand(kind, host, useStore.getState().platform))
   return opened
 }
 

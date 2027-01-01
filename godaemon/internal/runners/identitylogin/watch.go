@@ -3,8 +3,10 @@ package identitylogin
 import (
 	"context"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -13,21 +15,58 @@ import (
 )
 
 const (
-	watchPoll            = time.Second
-	watchDeadline        = 15 * time.Minute
-	watchStartup         = 12 * time.Second
-	agyLoginRecheckEvery = 10 * time.Second
-	goneChecks           = 180
-	reasonLoggedOut      = "剛剛在這台主機登出（重驗問不出來時照登出算）"
+	watchPoll               = time.Second
+	watchDeadline           = 15 * time.Minute
+	watchStartup            = 12 * time.Second
+	agyLoginRecheckEvery    = 10 * time.Second
+	goneChecks              = 180
+	reasonLoggedOut         = "剛剛在這台主機登出（重驗問不出來時照登出算）"
+	reasonUnknownAfterLogin = "剛在 Windows 完成登入（本機無法自動重驗，改為狀態未知）"
 )
 
 type watched struct {
-	host     string
-	identity string
-	kind     string
-	shell    hostshell.Shell
-	logout   bool
-	fence    ports.HostFence
+	host      string
+	identity  string
+	kind      string
+	shell     hostshell.Shell
+	logout    bool
+	fence     ports.HostFence
+	credFile  string
+	startedAt time.Time
+}
+
+func credentialFilePath(kind string, env map[string]string, home string) string {
+	for _, entry := range []struct{ kind, variable, def, file string }{
+		{claudeKind, "CLAUDE_CONFIG_DIR", ".claude", ".credentials.json"},
+		{"codex", "CODEX_HOME", ".codex", "auth.json"},
+		{"grok", "GROK_HOME", ".grok", "auth.json"},
+	} {
+		if entry.kind != kind {
+			continue
+		}
+		if dir := strings.TrimSpace(env[entry.variable]); dir != "" {
+			return filepath.Join(dir, entry.file)
+		}
+		if dir := strings.TrimSpace(os.Getenv(entry.variable)); dir != "" {
+			return filepath.Join(dir, entry.file)
+		}
+		if home != "" {
+			return filepath.Join(home, entry.def, entry.file)
+		}
+		return ""
+	}
+	return ""
+}
+
+func (s *Service) credentialWrittenAfter(path string, since time.Time) bool {
+	if path == "" || since.IsZero() {
+		return false
+	}
+	st, err := s.d.Stat(path)
+	if err != nil || st.IsDir() {
+		return false
+	}
+	return !st.ModTime().Before(since)
 }
 
 func (s *Service) current(ctx context.Context, fence ports.HostFence) bool {
@@ -36,9 +75,8 @@ func (s *Service) current(ctx context.Context, fence ports.HostFence) bool {
 }
 
 func runsCLI(procs []ports.HerdrProcessInfo, kind string) bool {
-	named := func(arg string) bool { return filepath.Base(arg) == kind }
 	return slices.ContainsFunc(procs, func(p ports.HerdrProcessInfo) bool {
-		return slices.ContainsFunc(p.Argv, named) || (p.Argv0 != nil && named(*p.Argv0))
+		return tools.ProcessMatchesCLI(p, kind)
 	})
 }
 
@@ -64,7 +102,7 @@ func (s *Service) watch(w watched) {
 		sawCLI = sawCLI || active
 		ended := (sawCLI && !active) || (!sawCLI && !now.Before(started.Add(watchStartup)))
 		if ended || !now.Before(started.Add(watchDeadline)) {
-			s.finish(ctx, w)
+			s.finish(ctx, w, sawCLI && !active)
 			return
 		}
 		if w.kind == agyKind && !w.logout && active {
@@ -80,10 +118,15 @@ func (s *Service) watch(w watched) {
 	}
 }
 
-func (s *Service) finish(ctx context.Context, w watched) {
+func (s *Service) finish(ctx context.Context, w watched, cleanExit bool) {
 	after := s.d.Recheck.Recheck(ctx, w.host, w.identity, w.fence)
 	if !w.logout && after != nil && *after {
 		s.d.Prompts.ClearAndPush(ctx, w.host, w.identity)
+	}
+	if !w.logout && after == nil && cleanExit && localPowerShell && w.host == tools.LocalHost && w.identity != "" &&
+		s.credentialWrittenAfter(w.credFile, w.startedAt) &&
+		s.d.Tools.ClearLoggedOut(ctx, w.host, w.identity, reasonUnknownAfterLogin, w.fence) {
+		s.d.HostChanged(ctx, w.fence)
 	}
 	if w.logout && !tools.LogoutResult(after) && s.d.Tools.RecordLoggedOut(ctx, w.host, w.identity, reasonLoggedOut, w.fence) {
 		s.d.HostChanged(ctx, w.fence)

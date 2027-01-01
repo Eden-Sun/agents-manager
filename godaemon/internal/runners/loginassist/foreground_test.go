@@ -51,3 +51,24 @@ func TestForegroundPIDsMatchArgvOrArgv0ByFileNameAndKeepAMissingPIDLikeRust(t *t
 		t.Fatal("an unknown host must be a not-found error, like Rust")
 	}
 }
+
+func TestForegroundPIDsMatchWindowsExeAndNodeScript(t *testing.T) {
+	n := func(v int64) *int64 { return &v }
+	herdr := procHerdr{procs: []ports.HerdrProcessInfo{
+		{PID: n(20), Argv: []string{`C:\Users\me\.local\bin\CLAUDE.EXE`, "auth", "login"}},
+		{PID: n(21), Argv: []string{`C:\Program Files\nodejs\node.exe`, `C:\Users\me\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js`, "login"}},
+		{PID: n(22), Argv: []string{`C:\tools\claude-code.exe`}},
+	}}
+	a, err := New(Deps{Shells: &fakeShells{}, Hosts: fakeHosts{}, Herdr: herdr, Outcome: &fakeOutcome{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotClaude, err := a.foregroundPIDs(context.Background(), "local", "w1:p1", "claude")
+	if err != nil || !slices.Equal(gotClaude, []pid{{known: true, n: 20}}) {
+		t.Fatalf("claude pids = %+v, err=%v", gotClaude, err)
+	}
+	gotCodex, err := a.foregroundPIDs(context.Background(), "local", "w1:p1", "codex")
+	if err != nil || !slices.Equal(gotCodex, []pid{{known: true, n: 21}}) {
+		t.Fatalf("codex pids = %+v, err=%v", gotCodex, err)
+	}
+}
