@@ -54,6 +54,7 @@ type slidePages struct {
 	lastPhase      string
 	confirmed      bool
 	overAttempt    int
+	revived        int
 	queue          *slideEventQueue
 }
 
@@ -1034,6 +1035,10 @@ func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) 
 	attempt := p.currentAttempt
 	if ev.Code == "asked" && p.pressing {
 		attempt = p.attempts + 1
+	}
+	if ev.Code == "attached" || ev.Code == "reattached" || ev.Code == "asked" && ev.Result == "granted" {
+		p.overAttempt = 0
+		p.revived++
 	}
 	share, current := slideClamp(ev.Share, 1000000), true
 	switch ev.Code {
