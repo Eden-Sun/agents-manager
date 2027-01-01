@@ -87,6 +87,56 @@ if [ "$cmd_via" = 1 ]; then
 fi
 
 cmd_dir="$root/godaemon/cmd/agents-managerd-go"
+
+test_decls() {
+    awk '
+        function names(s, n, i, part) {
+            if (!match(s, /^[A-Za-z_][A-Za-z0-9_]*([ \t]*,[ \t]*[A-Za-z_][A-Za-z0-9_]*)*/)) return
+            n = split(substr(s, 1, RLENGTH), part, /[ \t]*,[ \t]*/)
+            for (i = 1; i <= n; i++) print kind, part[i]
+        }
+        /^(var|const|type) \($/ { kind = $1; block = 1; next }
+        block && /^\)/ { block = 0; next }
+        block && /^\t[A-Za-z_]/ { names(substr($0, 2)); next }
+        /^(var|const|type) / { kind = $1; sub(/^[a-z]+ /, ""); names($0); next }
+        /^func \(/ {
+            sub(/^func \(/, ""); sub(/\).*/, ""); sub(/\[.*/, ""); n = split($0, part, /[ *]+/)
+            print "method", part[n]; next
+        }
+        /^func / {
+            sub(/^func /, ""); sub(/[[(].*/, "")
+            if ($0 !~ /^(Test|Fuzz|Example)/ || $0 == "TestMain") print "func", $0
+        }
+    ' "$1"
+}
+
+shares_helpers() {
+    local file="$1" decls kind name other others=()
+    [ -f "$file" ] || return 0
+    decls="$(test_decls "$file")" || return 0
+    for other in "$cmd_dir"/*_test.go; do
+        [ "$other" = "$file" ] || others+=("$other")
+    done
+    while read -r kind name; do
+        [ -n "$kind" ] || continue
+        case "$kind:$name" in
+            method:*) grep -qx "type $name" <<<"$decls" || return 0 ;;
+            *:_ | func:init | func:TestMain) return 0 ;;
+            *) [ "${#others[@]}" -gt 0 ] && grep -qw -- "$name" "${others[@]}" && return 0 ;;
+        esac
+    done <<<"$decls"
+    return 1
+}
+
+if [ "${#cmd_test_files[@]}" -gt 0 ]; then
+    for tf in "${cmd_test_files[@]}"; do
+        if shares_helpers "$tf"; then
+            printf 'CMD_ALL\n'
+            exit 0
+        fi
+    done
+fi
+
 matched_files=()
 add_matched_file() {
     local cand="$1" existing

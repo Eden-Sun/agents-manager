@@ -29,13 +29,16 @@ done
 if grep -rq --include='*.go' '^//go:linkname' .; then all go-linkname; fi
 
 listing() {
-    local cfg
+    local cfg out
     for cfg in linux: linux:race darwin: windows:; do
-        GOOS="${cfg%:*}" go list -tags="${cfg#*:}" -json ./... || return 1
+        out="$(GOOS="${cfg%:*}" go list -tags="${cfg#*:}" -json ./...)" || return 1
+        [ -n "$out" ] || return 1
+        printf '%s\n' "$out"
     done
 }
 graph="$(listing | jq -s -c --arg base "$base" '
-  group_by(.ImportPath) | map(
+  if any(.[]; .Incomplete == true or .Error != null) then error("broken package") else . end
+  | group_by(.ImportPath) | map(
     (.[0].Dir | ltrimstr($base) | ltrimstr("/")) as $dir
     | def paths(s): [ .[] | s | if $dir == "" then . else $dir + "/" + . end ] | unique;
     { ip: .[0].ImportPath,
@@ -45,6 +48,9 @@ graph="$(listing | jq -s -c --arg base "$base" '
       embed: paths((.EmbedFiles // [])[]),
       tembed: paths((.TestEmbedFiles // [])[], (.XTestEmbedFiles // [])[]) })
 ')" || all go-list-failed
+
+source_dirs="$(find . \( -name testdata -o -name '_*' -o -name '.?*' \) -prune -o -name '*.go' -print | sed 's#^\./##; s#[^/]*$##; s#/$##' | LC_ALL=C sort -u | jq -R . | jq -s -c .)" || all source-walk-failed
+jq -e --argjson d "$source_dirs" '($d | length) > 0 and ($d - [ .[].dir ] | length) == 0' <<<"$graph" >/dev/null || all incomplete-package-graph
 
 files_json="$(printf '%s\n' "${files[@]}" | jq -R . | jq -s -c 'unique')"
 rows_json="$(jq -R -s -c '[ split("\n")[] | select(length > 0 and (startswith("#") | not)) | split("|") | { path: .[0], reader: .[1], kind: .[2] } ]' "$table")"

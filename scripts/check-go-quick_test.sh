@@ -108,6 +108,8 @@ echo "go GOMAXPROCS=\${GOMAXPROCS:-} \$*" >> "$tmp/calls.log"
 if [ "\$1" = list ] && [[ " \$* " == *" -json "* ]]; then
     printf '{"ImportPath":"$m/internal/quota","Dir":"%s/godaemon/internal/quota","Imports":[]}\n' "$repo"
     printf '{"ImportPath":"$m/internal/direct","Dir":"%s/godaemon/internal/direct","Imports":["$m/internal/quota"]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/guarded","Dir":"%s/godaemon/internal/guarded","Imports":[]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/schemaguard","Dir":"%s/godaemon/internal/schemaguard","Imports":[]}\n' "$repo"
     printf '{"ImportPath":"$m/internal/leaf","Dir":"%s/godaemon/internal/leaf","Imports":[]}\n' "$repo"
     printf '{"ImportPath":"$m/internal/twohop","Dir":"%s/godaemon/internal/twohop","Imports":["$m/internal/direct"]}\n' "$repo"
     printf '{"ImportPath":"$m/cmd/agents-managerd-go","Dir":"%s/godaemon/cmd/agents-managerd-go","Imports":["$m/internal/quota"]}\n' "$repo"
@@ -220,8 +222,8 @@ rc=0
 env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/fb.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
     && grep -q '退回 changed 檢查' "$tmp/fb.out" \
-    && [ "$(grep -c -- 'test -race.*-run ' "$tmp/calls.log")" = 5 ]; then
-    ok "check.sh quick fallback: schemaguard falls back to full changed (5 race shards)"
+    && grep -q "test -race.* $m/internal/schemaguard" "$tmp/calls.log"; then
+    ok "check.sh quick fallback: schemaguard falls back to changed"
 else
     bad "check.sh quick fallback unexpected (rc=${rc}): $(cat "$tmp/fb.out") / $(cat "$tmp/calls.log")"
 fi
@@ -386,7 +388,33 @@ quick_plan="$(printf 'godaemon/cmd/agents-managerd-go/testdata/c.json\n' | bash 
 [ "$quick_plan" = CMD_ALL ] && ok "select: quick runs all cmd tests for cmd testdata" || bad "select: quick cmd testdata: $quick_plan"
 sfile lib/link.go 'package lib\n\nimport _ "unsafe"\n\n//go:linkname x runtime.nanotime\nfunc x() int64\n'
 want "go:linkname selects everything" "./... " lib/lib.go
-rm "$sel/godaemon/lib/link.go" "$sel/scripts/go-cross-reads.tsv"
+rm "$sel/godaemon/lib/link.go"
+realgo="$(command -v go)"
+mkdir -p "$tmp/partial"
+broken_list() {
+    printf '#!/usr/bin/env bash\nif [ "$1" = list ]; then %s; fi\nexec "%s" "$@"\n' "$1" "$realgo" >"$tmp/partial/go"
+    chmod +x "$tmp/partial/go"
+}
+broken_list "\"$realgo\" \"\$@\" | jq 'select(.ImportPath != \"m/top\")'; exit 0"
+got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+[ "$got" = "./... " ] && ok "select: a partial package graph selects everything" || bad "select: partial graph: $got"
+broken_list '[ "$GOOS" != windows ] || exit 0'
+got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+[ "$got" = "./... " ] && ok "select: an empty listing selects everything" || bad "select: empty listing: $got"
+c=cmd/agents-managerd-go
+sfile $c/helper_test.go 'package main\n\nimport "testing"\n\nfunc sharedBox() int { return 1 }\n\nfunc TestHelperFile(t *testing.T) {}\n'
+sfile $c/user_test.go 'package main\n\nimport "testing"\n\nfunc TestUser(t *testing.T) { _ = sharedBox() }\n'
+sfile $c/own_test.go 'package main\n\nimport "testing"\n\ntype ownFake struct{}\n\nfunc (ownFake) Close() {}\n\nvar (\n\townA, ownB = 1, 2\n)\n\nfunc TestOwn(t *testing.T) { _, _, _ = ownFake{}, ownA, ownB }\n'
+sfile $c/method_test.go 'package main\n\nimport "testing"\n\nfunc (otherType) Flush() {}\n\nfunc TestMethod(t *testing.T) {}\n'
+sfile $c/block_test.go 'package main\n\nimport "testing"\n\nconst (\n\tsharedName = "x"\n)\n\nfunc TestBlock(t *testing.T) {}\n'
+sfile $c/reader_test.go 'package main\n\nimport "testing"\n\nfunc TestReader(t *testing.T) { _ = sharedName }\n'
+cmd_plan() { printf 'godaemon/%s/%s\n' "$c" "$1" | bash "$sel/scripts/check-go-quick.sh"; }
+for case in "helper_test.go=CMD_ALL" "method_test.go=CMD_ALL" "block_test.go=CMD_ALL" "gone_test.go=CMD_ALL" \
+    "own_test.go=CMD_RUN TestOwn" "user_test.go=CMD_RUN TestUser"; do
+    got="$(cmd_plan "${case%%=*}")"
+    [ "$got" = "${case#*=}" ] && ok "select: quick cmd ${case%%=*} -> ${got}" || bad "select: quick cmd ${case%%=*}: got '$got' want '${case#*=}'"
+done
+rm "$sel/scripts/go-cross-reads.tsv"
 want "a missing cross-read table selects everything" "./... " lib/lib.go
 
 exit "$fail"

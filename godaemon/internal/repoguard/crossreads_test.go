@@ -59,18 +59,25 @@ func TestEveryCrossPackageFileReadIsInTheSelectionTable(t *testing.T) {
 func TestCrossReadScan(t *testing.T) {
 	root := t.TempDir()
 	for rel, body := range map[string]string{
-		"a/testdata/one.txt":  "x",
-		"a/testdata/two.txt":  "x",
-		"a/a.go":              "package a\n",
-		"b/b_test.go":         "package b\nfunc f(n string) { os.ReadFile(\"../a/testdata/\" + n) }\n",
-		"c/c.go":              "package c\nfunc f() { os.ReadFile(filepath.Join(\"..\", \"a\", \"testdata\", \"one.txt\")) }\n",
-		"d/d_test.go":         "package d\nfunc f() { os.ReadFile(\"../a/a.go\"); os.ReadFile(\"testdata/own.txt\") }\n",
-		"e/e.go":              "package e\nfunc f() { runtime.Caller(0) }\n",
-		"f/testdata/skip.go":  "package skip\nfunc f() { os.ReadFile(\"../../a/testdata/one.txt\") }\n",
-		"g/g_test.go":         "package g\nfunc f() { os.ReadFile(\"../missing/testdata/one.txt\") }\n",
-		"h/deep/h_test.go":    "package deep\nconst p = \"../../a/testdata/two.txt\"\n\nfunc f() { os.ReadFile(p) }\n",
-		"i/testdata/self.txt": "x",
-		"i/i_test.go":         "package i\nfunc f() { os.ReadFile(\"../i/testdata/self.txt\") }\n",
+		"a/testdata/one.txt":      "x",
+		"a/testdata/two.txt":      "x",
+		"a/a.go":                  "package a\n",
+		"b/b_test.go":             "package b\nfunc f(n string) { os.ReadFile(\"../a/testdata/\" + n) }\n",
+		"c/c.go":                  "package c\nfunc f() { os.ReadFile(filepath.Join(\"..\", \"a\", \"testdata\", \"one.txt\")) }\n",
+		"d/d_test.go":             "package d\nfunc f() { os.ReadFile(\"../a/a.go\"); os.ReadFile(\"testdata/own.txt\") }\n",
+		"e/e.go":                  "package e\nfunc f() { runtime.Caller(0) }\n",
+		"f/testdata/skip.go":      "package skip\nfunc f() { os.ReadFile(\"../../a/testdata/one.txt\") }\n",
+		"g/g_test.go":             "package g\nfunc f() { os.ReadFile(\"../missing/testdata/one.txt\") }\n",
+		"h/deep/h_test.go":        "package deep\nconst p = \"../../a/testdata/two.txt\"\n\nfunc f() { os.ReadFile(p) }\n",
+		"i/testdata/self.txt":     "x",
+		"i/i_test.go":             "package i\nfunc f() { os.ReadFile(\"../i/testdata/self.txt\") }\n",
+		"j/j_test.go":             "package j\nfunc f() { os.ReadFile(\"sub/testdata/deep.txt\"); os.ReadFile(\"testdata/own.txt\") }\n",
+		"j/testdata/own.txt":      "x",
+		"j/sub/sub.go":            "package sub\n",
+		"j/sub/testdata/deep.txt": "x",
+		"k/k_test.go":             "package k\nfunc f(n string) { os.ReadDir(filepath.Join(\"sub\", n)) }\n",
+		"k/sub/sub.go":            "package sub\n",
+		"k/sub/data.txt":          "x",
 	} {
 		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -85,7 +92,7 @@ func TestCrossReadScan(t *testing.T) {
 	for r := range reads {
 		got[r.path+"|"+r.reader+"|"+r.kind] = true
 	}
-	want := "a/testdata/one.txt|c|code a/testdata/two.txt|h/deep|test a/testdata|b|test"
+	want := "a/testdata/one.txt|c|code a/testdata/two.txt|h/deep|test a/testdata|b|test j/sub/testdata/deep.txt|j|test k/sub|k|test"
 	if joined := strings.Join(sortedKeys(got), " "); joined != want {
 		t.Errorf("reads = %s\nwant    %s", joined, want)
 	}
@@ -179,16 +186,33 @@ func scanCrossReads(t *testing.T, godaemon string) (map[crossRead]bool, map[stri
 			if usesRuntimeCaller(f) {
 				callers[reader] = true
 			}
-			for _, v := range sinkValues(f, pkg) {
+			add := func(v value) {
 				clean := filepath.Clean(v.path)
-				if bareParent(clean) || !strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-					continue
+				if v.path == "" || filepath.IsAbs(clean) || clean == "." || bareParent(clean) {
+					return
 				}
 				abs := filepath.Join(dir, clean)
-				if !within(abs, godaemon) || within(abs, dir) || !hasData(abs) {
-					continue
+				if within(abs, godaemon) && readsForeignData(godaemon, dir, abs) {
+					reads[crossRead{relSlash(t, godaemon, abs), reader, kind}] = true
 				}
-				reads[crossRead{relSlash(t, godaemon, abs), reader, kind}] = true
+			}
+			for _, v := range sinkValues(f, pkg) {
+				if clean := filepath.ToSlash(filepath.Clean(v.path)); strings.Contains(clean, "/") {
+					add(v)
+				}
+			}
+			for _, decl := range f.Decls {
+				env := localScope(decl, pkg)
+				for _, call := range callsIn(decl) {
+					if !readsFiles(call) {
+						continue
+					}
+					for _, arg := range call.Args {
+						if v, ok := eval(arg, env); ok {
+							add(v)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -206,15 +230,15 @@ func usesRuntimeCaller(f *ast.File) bool {
 	return found
 }
 
-func hasData(path string) bool {
-	matches := []string{path}
-	if strings.ContainsAny(path, "*?[") {
-		matches, _ = filepath.Glob(path)
+func readsForeignData(godaemon, reader, target string) bool {
+	matches := []string{target}
+	if strings.ContainsAny(target, "*?[") {
+		matches, _ = filepath.Glob(target)
 	}
 	for _, m := range matches {
 		found := false
 		_ = filepath.WalkDir(m, func(p string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && !strings.HasSuffix(p, ".go") {
+			if err == nil && !d.IsDir() && !strings.HasSuffix(p, ".go") && ownerDir(godaemon, p) != reader {
 				found = true
 				return filepath.SkipAll
 			}
@@ -225,4 +249,45 @@ func hasData(path string) bool {
 		}
 	}
 	return false
+}
+
+func ownerDir(godaemon, file string) string {
+	dir := filepath.Dir(file)
+	if rel, err := filepath.Rel(godaemon, dir); err == nil {
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		for i, part := range parts {
+			if part == "testdata" {
+				dir = filepath.Join(godaemon, filepath.Join(parts[:i]...))
+				break
+			}
+		}
+	}
+	for within(dir, godaemon) && dir != godaemon {
+		if sources, _ := filepath.Glob(filepath.Join(dir, "*.go")); len(sources) > 0 {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	return dir
+}
+
+func TestEveryGoModuleFileTriggersGoCI(t *testing.T) {
+	godaemon, repo := absDir(t, godaemonRel), absDir(t, repoRel)
+	rules := loadRules(t, filepath.Join(repo, rulesRel))
+	var problems []string
+	err := filepath.WalkDir(godaemon, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if file := relSlash(t, repo, path); ciProblem(rules, file) != "" {
+			problems = append(problems, file+": "+ciProblem(rules, file))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) > 0 {
+		t.Fatalf("files Go may embed or read do not run the go part:\n%s", strings.Join(problems, "\n"))
+	}
 }

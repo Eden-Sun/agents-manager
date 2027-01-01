@@ -23,6 +23,9 @@ scripts/ops/host-baseline-sync-mac-verify.sh|ops,go|-|@default
 web/src/lib/outboxList.ts|web|-|@default
 web/src/lib/__fixtures__/codex-async-*|web,go|-|@default
 web/src/lib/__fixtures__/*|web,go|-|@default
+godaemon/internal/herdrshim/assets/bun.sh|ops,go|-|scripts/bun-cap_test.sh,scripts/web-test-shards_test.sh
+godaemon/contract/fixtures/*|go|-|@default
+godaemon/*|go|-|@default
 scripts/*.md|ops|-|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 reports/*|-|-|@default
@@ -78,7 +81,4 @@ scripts/*|ops|-|@default
 bin/*|ops|-|@default
 ops/*|ops|-|@default
 .github/workflows/*|ops|-|@default
-godaemon/internal/herdrshim/assets/bun.sh|ops,go|-|scripts/bun-cap_test.sh,scripts/web-test-shards_test.sh
-godaemon/contract/fixtures/*|go|-|@default
-godaemon/*|go|-|@default
 *|FULL|-|@default
