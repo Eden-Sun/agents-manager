@@ -1428,7 +1428,7 @@
   }
 
   .main-head .quota-open[data-fit][data-grow] > .quota-hp > :is(.q-cell-stack, .q-cell-body, .q-mini-rows),
-  .main-head .quota-open[data-fit][data-grow] .q-cell-stack > .q-cell-body,
+  .main-head .quota-open[data-fit][data-grow] .quota-bars-open > .q-cell-body,
   .main-head .quota-open[data-fit][data-grow] .q-cell-body > .q-rows {
     flex: 1 1 auto;
   }

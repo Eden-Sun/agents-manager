@@ -486,3 +486,25 @@ it('撐滿剩餘寬度的樣式只在桌機的 data-fit 列，手機沒有', () 
   for (const block of stripCss.split('@media').filter((b) => b.startsWith(' (width <= 640px)'))) assert.doesNotMatch(block, /data-grow/)
   assert.doesNotMatch(stripCss.slice(0, stripCss.lastIndexOf('@media (width > 640px)')), /data-grow/)
 })
+
+it('撐寬的樣式對得上實際畫出來的層級：量表條往上每一層都有吃到剩餘寬度', async () => {
+  const restore = layout(2000)
+  try {
+    mockApi(sharedMock)
+    resetStoreForTest()
+    useStore.setState({ quota: { claude: reading, codex: reading, grok: reading }, identities: [] } as never)
+    await mount(<div className="main-head"><QuotaStrip /></div>)
+    await until(() => document.querySelector('.quota-open[data-grow] .q-track') !== null, '量表條畫出來')
+    const grows = [...stripCss.matchAll(/([^{}]+)\{\s*flex: 1 1 auto;\s*\}/g)].map((m) => m[1]!.trim()).find((sel) => sel.includes('[data-grow]'))!
+    for (const track of document.querySelectorAll('.quota-open .q-track')) {
+      const rows = track.closest('.q-rows')!
+      const body = rows.parentElement!
+      const button = body.parentElement!
+      const stack = button.parentElement!
+      assert.ok(button.matches('.quota-bars-open') && stack.matches('.q-cell-stack'), '層級是 stack > bars-open > body > rows')
+      for (const el of [stack, body, rows]) assert.ok(el.matches(grows), `${el.className} 沒有撐寬`)
+    }
+  } finally {
+    restore()
+  }
+})
