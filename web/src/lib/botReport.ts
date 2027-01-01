@@ -3,8 +3,21 @@ import { relayTurnIds } from '../store/unread'
 import { isDaemonNotice } from './childNotice'
 import { RELAY_PREVIEW_MAX, relayPreview, type RelayPreview } from './relayPreview'
 
-export function reportTurnIds(messages: readonly Message[], inFlightTurnId: string | null): Set<string> {
+export interface ReportScope {
+  expertMember: boolean
+  parentId: string | null
+}
+
+export function reportTurnIds(messages: readonly Message[], inFlightTurnId: string | null, scope: ReportScope): Set<string> {
   const turns = relayTurnIds(messages)
+  if (!scope.expertMember) {
+    const reports = new Set<string>()
+    for (const m of messages) {
+      if (m.role !== 'user' || !m.turn_id || m.relay_from == null) continue
+      if (m.relay_tracked === true || m.relay_from === scope.parentId) reports.add(m.turn_id)
+    }
+    for (const id of turns) if (!reports.has(id)) turns.delete(id)
+  }
   if (inFlightTurnId) turns.delete(inFlightTurnId)
   for (const m of messages) {
     if (m.role === 'user' && m.turn_id && m.relay_from != null && isDaemonNotice(m.content)) turns.delete(m.turn_id)

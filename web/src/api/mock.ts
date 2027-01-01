@@ -1121,6 +1121,17 @@ export class MockTransport implements Transport {
       this.addMessage({ ...mk, turn_id: verdictTurn, role: 'assistant', source: 'hook', bot_id: member.id, conversation_id: this.conv(member.id), content: L('## Verdict\n\n---\n\n折疊回報的展開列原本塞在右下角浮動角標裡，會蓋住動作列並截斷文字；移回底部列左側後桌機與手機都清楚。\n\n## Details\n\n- 略過開頭標題與分隔線，合併成一行摘要\n- 收合時隱藏動作列，展開後完整顯示', '## Verdict\n\n---\n\nMoving the expand toggle out of the floating corner pill clears the action row and uses the full bubble width on desktop and phone.\n\n## Details\n\n- Skips leading headings and horizontal rules for a meaningful summary\n- Hides the action row while folded and restores it on expand') })
       this.addMessage({ ...mk, turn_id: noticeTurn, bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('[daemon 請求結果通知，不是新請求]\n目標的這一回合已回覆。', '[daemon 請求結果通知，不是新請求]\nThe target turn has replied.'), relay_from: member.id, ...via })
       this.addMessage({ ...mk, turn_id: noticeTurn, role: 'assistant', source: 'hook', bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('README 的安裝步驟核對完了，結論如下。\n\n## 要改的地方\n\n- 第 2 步補上 `--build-web`\n- 其餘步驟不用動', 'The README install steps are checked; here is the conclusion.\n\n## What to change\n\n- Add `--build-web` to step 2\n- Leave the other steps as they are') })
+      const mgrTurn = (crid: string | null): string => {
+        const turn: MockTurn = { id: ulid('turn'), conversation_id: this.conv(mgr.id), run_id: this.activeRun(mgr.id)?.id ?? '', bot_id: mgr.id, origin: 'web', status: 'completed', delivery: 'ok', client_request_id: crid, created_at: now(), completed_at: now(), queue_class: 'relay' }
+        this.turns.push(turn)
+        return turn.id
+      }
+      const pushTurn = mgrTurn(null)
+      this.addMessage({ ...mk, turn_id: pushTurn, bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('補充：設定頁的錯字也修好了。', 'One more thing: the typos on the settings page are fixed too.'), relay_from: member.id })
+      this.addMessage({ ...mk, turn_id: pushTurn, role: 'assistant', source: 'hook', bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('設定頁與 README 都處理完了。\n\n## 請你決定\n\n- 要不要今天一起發布\n- 發布說明用哪一版', 'The settings page and the README are both done.\n\n## Your call\n\n- Whether to release both today\n- Which release note to use') })
+      const requestTurn = mgrTurn(`relay-request:${ulid('req')}`)
+      this.addMessage({ ...mk, turn_id: requestTurn, bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('請確認發布說明的範圍，回覆結果。', 'Please confirm the scope of the release note and reply with the result.'), relay_from: member.id })
+      this.addMessage({ ...mk, turn_id: requestTurn, role: 'assistant', source: 'hook', bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('【回報】發布說明的範圍確認完成\n\n## 細節\n\n- 只寫設定頁與 README\n- 其他改動留到下一版', 'Report: release note scope confirmed\n\n## Details\n\n- Cover only the settings page and the README\n- Leave other changes for the next release') })
     }
 
     const exec2: MockBot = {
@@ -1218,7 +1229,7 @@ export class MockTransport implements Transport {
       source: 'hook',
       content: L('| 項目 | 原因 | 影響 | 修法 |\n|---|---|---|---|\n| 派工標示 | 只用 bot 名稱，跨專案同名就分不出來 | 看不出是誰派的 | 跨專案加專案縮寫 |\n| ⋯ 選單 | 固定靠右對齊往左長 | 靠左訊息的選單出畫面 | 依按鈕位置選方向 |\n| 表格 | 儲存格沒有最小寬度 | 手機上一字一行 | 外層可捲動＋最小寬度 |', '| Item | Cause | Impact | Fix |\n|---|---|---|---|\n| Relay label | Uses only the bot name, so same names across projects collide | You cannot tell who sent it | Prefix the project initial across projects |\n| ⋯ menu | Always right-aligned, grows left | Menu leaves the screen for left messages | Pick direction from the button position |\n| Table | Cells have no minimum width | One character per line on phones | Scrollable wrapper plus min width |'),
     })
-    const turn: MockTurn = { id: ulid('turn'), conversation_id: base.conversation_id, run_id: this.activeRun(target.id)?.id ?? '', bot_id: target.id, origin: 'web', status: 'completed', delivery: 'ok', client_request_id: null, created_at: now(), completed_at: now(), queue_class: 'relay' }
+    const turn: MockTurn = { id: ulid('turn'), conversation_id: base.conversation_id, run_id: this.activeRun(target.id)?.id ?? '', bot_id: target.id, origin: 'web', status: 'completed', delivery: 'ok', client_request_id: `relay-request:${ulid('req')}`, created_at: now(), completed_at: now(), queue_class: 'relay' }
     this.turns.push(turn)
     this.addMessage({
       ...base,

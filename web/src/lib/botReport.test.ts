@@ -21,7 +21,7 @@ const convo = [
 ]
 
 const reports = (inFlight: string | null) => {
-  const turns = reportTurnIds(convo, inFlight)
+  const turns = reportTurnIds(convo, inFlight, { expertMember: true, parentId: null })
   return convo.filter((x) => isBotReport(x, turns)).map((x) => x.id)
 }
 
@@ -39,7 +39,7 @@ test('the turn still in flight is not a report until it ends', () => {
 })
 
 test('the relay prompt itself and messages without a turn are never reports', () => {
-  const turns = reportTurnIds(convo, null)
+  const turns = reportTurnIds(convo, null, { expertMember: true, parentId: null })
   assert.equal(isBotReport(convo[0], turns), false)
   assert.equal(isBotReport(convo[9], turns), false)
 })
@@ -57,7 +57,7 @@ test('the answer to a daemon notification is for the user, a real dispatch still
     m({ id: 'u5', turn_id: 'live', relay_from: 'lead' }),
     m({ id: 'a5', turn_id: 'live', role: 'assistant' }),
   ]
-  const turns = reportTurnIds(list, 'live')
+  const turns = reportTurnIds(list, 'live', { expertMember: true, parentId: null })
   assert.deepEqual(list.filter((x) => isBotReport(x, turns)).map((x) => x.id), ['a4'])
 })
 

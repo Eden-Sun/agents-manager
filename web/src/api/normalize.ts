@@ -72,6 +72,7 @@ import {
 } from './types.ts'
 import { identityRowKey } from '../store/identityRows'
 import { byTime } from '../store/lists'
+import { markRelayTracked } from '../lib/relayTracked'
 import { claudeContextReading } from '../lib/claudeContext'
 import { resolveBucketlessLimit } from '../lib/limitBucket'
 import { autoCompactLimit } from '../lib/compactHint'
@@ -929,7 +930,7 @@ export function toMessagesPage(raw: unknown, botId: string): MessagesPage {
   return {
     bot_id: str(pick(o, 'bot_id'), botId),
     conversation_id: str(pick(o, 'conversation_id')),
-    messages: toMessages(raw, botId),
+    messages: markRelayTracked(toMessages(raw, botId), Object.fromEntries(turns.map((t) => [t.id, t]))),
     turns,
     has_more: bool(pick(o, 'has_more')),
   }
