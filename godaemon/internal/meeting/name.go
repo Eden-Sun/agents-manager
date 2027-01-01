@@ -854,10 +854,12 @@ func hitQuietOrder(left, right []rune) bool {
 }
 
 var (
-	quietTagEndings = words("好嗎|好吗|可以嗎|可以吗|好不好|聽到了嗎|听到了吗|聽到嗎|听到吗|知道了嗎|知道了吗|知道嗎|知道吗|懂了嗎|懂了吗|懂嗎|懂吗|行嗎|行吗|行不行|可不可以|ok嗎|ok吗")
+	quietTagEndings = words("好嗎|好吗|可以嗎|可以吗|好不好|聽到了嗎|听到了吗|聽到嗎|听到吗|知道了嗎|知道了吗|知道嗎|知道吗|懂了嗎|懂了吗|懂嗎|懂吗|行嗎|行吗|行不行|可不可以|ok嗎|ok吗|明白嗎|明白吗|了解嗎|了解吗|清楚嗎|清楚吗|懂不懂|這樣可以了嗎|这样可以了吗")
 	hushWords       = words("安靜|安静|閉嘴|闭嘴|靜音|静音|小聲|小声|吵|鬧|闹|插嘴|插話|插话|打斷|打断|聽|听|停一下|先停|停下|不要|夠了|够了|別再|别再|別一直|别一直|拜託|拜托|分鐘|分钟|一點時間|一点时间|幫幫忙|帮帮忙|幫個忙|帮个忙|quiet|shut|stop|talk|hear|listen|enough|wait")
-	scoldWords      = words("說|说|講|讲|懂|明白|了解|清楚|問你|问你|煩不煩|烦不烦|煩死|烦死|很煩|很烦|怎麼又|怎么又|怎麼還|怎么还|幹嘛|干嘛|搞什麼|搞什么|沒完|没完|下一位|understand|clear")
-	speakVerbs      = words("說|说|講|讲|回答|發言|发言|說吧|说吧|講吧|讲吧|回答吧|說一下|说一下|講一下|讲一下|回答一下")
+	scoldWords      = words("說完|说完|講完|讲完|回答完|在說|在说|在講|在讲|講話|讲话|說話|说话|多話|多话|講多久|讲多久|說多久|说多久|說了不|说了不|講到哪|讲到哪|說到哪|说到哪|聽不懂|问你|問你|煩不煩|烦不烦|煩死|烦死|很煩|很烦|怎麼又|怎么又|怎麼還|怎么还|幹嘛|干嘛|搞什麼|搞什么|沒完|没完|毛病|禮貌|礼貌|尊重|別人|别人|要我|下一位|understand|clear")
+	botQuestions    = words("你覺得|你觉得|你認為|你认为|你建議|你建议|你怎麼看|你怎么看|你知道|你了解|你有什麼|你有什么|你有沒有|你有没有")
+	speakVerbs      = words("說|说|講|讲|發言|发言|說吧|说吧|講吧|讲吧|說一下|说一下|講一下|讲一下")
+	taskVerbs       = words("回答|總結|总结")
 )
 
 func asksTheBot(right []rune) bool {
@@ -885,9 +887,6 @@ func asksTheBot(right []rune) bool {
 }
 
 func clauseAsksTheBot(clause string, marked bool) bool {
-	if has(strings.ReplaceAll(clause, "要不要", ""), hushWords) {
-		return false
-	}
 	body, addressed := clause, false
 	for {
 		rest, ok := cutAny(body, words("你|妳|您|請|请|麻煩|麻烦"))
@@ -896,8 +895,21 @@ func clauseAsksTheBot(clause string, marked bool) bool {
 		}
 		body, addressed = strings.TrimSpace(rest), true
 	}
-	if addressed && slices.Contains(speakVerbs, strings.TrimPrefix(strings.TrimPrefix(body, "來"), "来")) {
-		return true
+	if task, ok := cutAny(body, words("幫我|帮我")); ok {
+		for more := true; more; {
+			task, more = cutAny(strings.TrimSpace(task), quietClausePrefixes)
+		}
+		return !hasStart(task, hushWords) && !clauseIsQuietOrder(task)
+	}
+	if has(strings.ReplaceAll(clause, "要不要", ""), hushWords) {
+		return false
+	}
+	if addressed {
+		turn, _ := cutAny(body, words("先|來|来"))
+		rest, ok := cutAny(turn, taskVerbs)
+		if slices.Contains(speakVerbs, turn) || ok && !hasStart(rest, words("完|了|的|得|太|錯|错|過|过")) {
+			return true
+		}
 	}
 	if rest, ok := cutAny(body, words("繼續|继续")); ok && !addressed && onlySoftTails(rest) {
 		return false
@@ -911,9 +923,10 @@ func clauseAsksTheBot(clause string, marked bool) bool {
 	if has(clause, scoldWords) || !asks(clause) {
 		return false
 	}
-	body = strings.TrimRight(body, "啦嘛啊呀喔哦")
+	clause = strings.TrimRight(clause, "？啦嘛啊呀喔哦")
+	body = clause
 	for {
-		if slices.Contains(quietTagEndings, body) {
+		if slices.Contains(quietTagEndings, body) || hasStart(body, words("讓我|让我")) {
 			return false
 		}
 		rest, ok := cutAny(body, quietClausePrefixes)
@@ -922,9 +935,13 @@ func clauseAsksTheBot(clause string, marked bool) bool {
 		}
 		body = strings.TrimSpace(rest)
 	}
+	if strings.ContainsAny(clause, "你妳您") {
+		shape, ok := cutAny(strings.NewReplacer("妳", "你", "您", "你").Replace(afterOpeners(clause)), botQuestions)
+		return ok && !strings.Contains(shape, "你") || has(clause, words("幫我|帮我"))
+	}
 	for _, tag := range quietTagEndings {
 		if rest, ok := strings.CutSuffix(body, tag); ok {
-			if body = rest; hasStart(body, words("等|讓我|让我")) && !asks(body) {
+			if strings.HasPrefix(rest, "等") && !asks(rest) {
 				return false
 			}
 			break
@@ -933,7 +950,7 @@ func clauseAsksTheBot(clause string, marked bool) bool {
 	if rest, ok := strings.CutPrefix(body, "等"); ok && onlySoftTails(strings.TrimPrefix(rest, "等")) {
 		return false
 	}
-	return len([]rune(strings.TrimRight(body, "嗎吗呢了"))) >= 2
+	return len([]rune(strings.TrimRight(body, "嗎吗呢了"))) >= 4
 }
 
 func isBareQuietOrder(text string) bool {
