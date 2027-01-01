@@ -854,12 +854,22 @@ func hitQuietOrder(left, right []rune) bool {
 }
 
 var quietTagEndings = []string{"好嗎", "好吗", "可以嗎", "可以吗", "好不好"}
+var quietWaitStarts = []string{"等", "讓我", "让我", "先讓我", "先让我"}
 
 func addressesOrAsks(right []rune) bool {
 	isGap := func(r rune) bool { return isCallPunct(r) || unicode.IsSpace(r) }
 	tail := strings.TrimLeftFunc(string(right), isGap)
-	if slices.Contains(quietTagEndings, strings.TrimRightFunc(tail, isGap)) {
-		return false
+	for _, tag := range quietTagEndings {
+		if rest, ok := strings.CutPrefix(tail, tag); ok && strings.IndexFunc(rest+" ", isGap) == 0 {
+			tail = strings.TrimLeftFunc(rest, isGap)
+			break
+		}
+	}
+	bare := strings.TrimRightFunc(tail, isGap)
+	for _, tag := range quietTagEndings {
+		if rest, ok := strings.CutSuffix(bare, tag); ok && hasAnyPrefix(rest, quietWaitStarts) && !asks(rest) {
+			return false
+		}
 	}
 	return hasAnyPrefix(tail, []string{"你", "妳", "您", "請", "请"}) || asks(tail)
 }
