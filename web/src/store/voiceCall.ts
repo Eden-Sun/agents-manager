@@ -7,6 +7,7 @@ import { clearCallIntent, readCallIntent, writeCallIntent } from '../lib/voiceCa
 import { currentVoiceSupport } from '../lib/voiceRecorder'
 import { micFailure, type VoiceSupport } from '../lib/voiceInput'
 import { createCallGreeting } from './voiceCallGreet'
+import { clearCallCaptions, noteCallCaption } from './callCaptions'
 import { createPlayedReport } from './voiceCallPlayed'
 import { MOCK_MODE } from '../api'
 
@@ -410,6 +411,10 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
         useVoiceCallStore.setState({ toolsBlocked: true })
       }
     },
+    onSaid(msg) {
+      if (activeGen !== gen) return
+      noteCallCaption(msg)
+    },
     onDetached() {
       if (activeGen !== gen) return
       activeConn = null
@@ -550,6 +555,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   pendingBackgroundHold = false
   endingThen = null
   clearCallIntent()
+  clearCallCaptions()
   unmuteUnconfirmed = false
   storageUntrusted = false
   acquireMic('call', () => {
@@ -764,6 +770,7 @@ function acknowledged(callId: string): void {
   }
   clearCallIntent()
   clearEndingTimer()
+  clearCallCaptions()
   useVoiceCallStore.setState({ ...INITIAL })
 }
 
@@ -866,6 +873,7 @@ export function closePhoneNotReady(): void {
 export function dismissVoiceCallEnded(): void {
   const cur = useVoiceCallStore.getState()
   if (isVoiceCallLive(cur.phase)) return
+  clearCallCaptions()
   useVoiceCallStore.setState({ ...INITIAL })
 }
 
@@ -881,6 +889,7 @@ export function stopVoiceCallMedia(): void {
 
 export function resetVoiceCallForTest(): void {
   stopVoiceCallMedia()
+  clearCallCaptions()
   resetCallMicForTest()
   established = false
   pendingBackgroundHold = false

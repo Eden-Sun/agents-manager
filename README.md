@@ -235,7 +235,7 @@ The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, 
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**Upgrading from v0.5.0, v0.4.0, v0.3.3 or v0.3.2?** Start v0.6.0 with the same data directory. It backs up the database first, then upgrades it from schema 129 (v0.5.0), 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 133. Older versions cannot open the upgraded database, so going back needs that backup. See the [v0.6.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md).
+**Upgrading?** Start v0.6.1 with the same data directory. Coming from v0.6.0, the database stays as it is. Coming from v0.5.0, v0.4.0, v0.3.3 or v0.3.2, it backs up the database first, then upgrades it from schema 129 (v0.5.0), 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 133. Older versions cannot open the upgraded database, so going back needs that backup. See the [v0.6.1 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.6.1/docs/releases/v0.6.1.md).
 
 **Option 1: Homebrew** (macOS and Linux — installs `herdr` automatically)
 
@@ -249,7 +249,7 @@ The service starts at login. It only sees Homebrew's `bin` and `~/.local/bin`; i
 **Option 2: Prebuilt binary** (web UI embedded; the release archive contains `agents-managerd`, the README, `LICENSE`, and `THIRD_PARTY_NOTICES.md`, but not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). The Linux binary needs glibc 2.34 or newer. Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
 
 ```bash
-VERSION=v0.6.0          # replace with the latest tag on Releases
+VERSION=v0.6.1          # replace with the latest tag on Releases
 ASSET=linux-x86_64      # or linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -273,20 +273,20 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 
 ## Windows
 
-**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** Use it with Claude Code or Codex. Antigravity and Muse Code bots do not start natively on Windows; run those in WSL2.
+**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** Use it with Claude Code (2.1.139 or newer; 2.1.295 or newer recommended), Codex, or Antigravity. Grok bots start too, but without the guard against broad kill commands. Muse Code bots do not start natively on Windows; run those in WSL2.
 
 1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer: `winget install --id Herdr.Herdr -e`.
-2. Install Claude Code or Codex. Then open a **new** PowerShell window, run it once, and sign in.
-3. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it to a folder you will keep, not `Downloads`.
+2. Install Claude Code, Codex, or Antigravity. Then open a **new** PowerShell window, run it once, and sign in.
+3. Download `agents-managerd-v0.6.1-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it to a folder you will keep, not `Downloads`.
 4. Double-click `agents-managerd.exe`. It is unsigned; if SmartScreen blocks it, choose **More info → Run anyway**. Your browser opens **http://127.0.0.1:7788**.
 
 Closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
-There is no installer, no automatic start with Windows, and no one-click update. To update, close the window and replace `agents-managerd.exe`.
+There is no installer, no automatic start with Windows, and no one-click update. To update, close the window and replace `agents-managerd.exe`; then restart any Antigravity bot that kept running.
 
-Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. Signing in to additional accounts from the web page does not work on native Windows in v0.6.0. Use WSL2 with the Linux quick start for the complete feature set.
+Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. You can sign in to additional Claude Code and Codex accounts from the web page, but separate Antigravity accounts are not supported. Use WSL2 with the Linux quick start for the complete feature set.
 
-What is tested: every release is started on a Windows CI runner, without herdr, before it is packaged. A separate workflow, run by hand, tests message delivery with Claude Code and Codex. v0.6.0 has not been tested on a physical Windows PC. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+What is tested: every release is started on a Windows CI runner, without herdr, before it is packaged. A separate workflow tests message delivery with Claude Code and Codex, and starts an Antigravity bot, all without real accounts. v0.6.1 has not been tested on a physical Windows PC. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 <a id="call-requirements"></a>
 

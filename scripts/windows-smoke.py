@@ -21,6 +21,8 @@ import urllib.error
 import urllib.request
 
 BASE = "http://127.0.0.1:7788"
+daemons = []
+RESTARTS = 30
 
 
 def request(method, path, body=None, token=None, timeout=90):
@@ -34,6 +36,20 @@ def request(method, path, body=None, token=None, timeout=90):
             return res.status, res.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode("utf-8", "replace")
+    except ConnectionError as error:
+        report_drop(f"{method} {path}", error)
+        raise
+
+
+def report_drop(what, error):
+    time.sleep(2)
+    try:
+        with urllib.request.urlopen(BASE + "/api/healthz", timeout=5) as res:
+            after = res.status
+    except OSError as again:
+        after = again
+    codes = [daemon.proc.poll() for daemon in daemons]
+    print(f"dropped connection: {what}: {error!r}; serve exit codes: {codes}; healthz 2s later: {after}", flush=True)
 
 
 def ok(method, path, body=None, token=None):
@@ -61,6 +77,7 @@ class Daemon:
         self.log = log
         self.out = open(log, "wb")
         self.proc = subprocess.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=self.out, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        daemons.append(self)
 
     def text(self):
         return self.log.read_text("utf-8", "replace")
@@ -115,12 +132,26 @@ def with_herdr(_exe, daemon):
     state = ok("GET", "/api/state", token=token)
     assert state["connected"] is True, state
     failures = []
-    for step in (host_shell, claude_bot):
+    for step in (host_shell, restarted_claude_bot):
         try:
             step(token)
         except Exception:
             failures.append(f"{step.__name__}:\n{traceback.format_exc()}")
     assert not failures, "\n".join(failures)
+
+
+def restarted_claude_bot(token):
+    bot = claude_bot(token)
+    failed = []
+    for round_number in range(1, RESTARTS + 1):
+        began = time.monotonic()
+        status, text = request("POST", f"/api/bots/{bot}/start", {}, token, timeout=180)
+        started = time.monotonic()
+        stopped_status, stopped_text = request("POST", f"/api/bots/{bot}/stop", {}, token, timeout=180)
+        print(f"restart {round_number}/{RESTARTS}: start {status} in {started - began:.1f}s, stop {stopped_status} in {time.monotonic() - started:.1f}s", flush=True)
+        if status >= 300 or stopped_status >= 300:
+            failed.append(f"{round_number}: {text[:300]} {stopped_text[:300]}")
+    assert not failed, f"{len(failed)}/{RESTARTS} restarts failed: " + " | ".join(failed)
 
 
 def host_shell(token):
@@ -153,6 +184,7 @@ def claude_bot(token):
 
     print(wait("the claude screen", screen, 60))
     ok("POST", f"/api/bots/{bot}/stop", {}, token)
+    return bot
 
 
 def double_click(exe, daemon):

@@ -119,3 +119,40 @@ func TestSlowHeaderConnectionIsClosed(t *testing.T) {
 		t.Fatal("server kept a connection with an unfinished header open")
 	}
 }
+
+func TestClosingRequestWithUnreadBodyIsNotReset(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := make(chan struct{})
+	srv := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-sent
+		time.Sleep(100 * time.Millisecond)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.WriteString(c, "POST / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 2\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if _, err := io.WriteString(c, "{}"); err != nil {
+		t.Fatal(err)
+	}
+	close(sent)
+	time.Sleep(300 * time.Millisecond)
+	got, err := io.ReadAll(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(got), "ok") {
+		t.Fatalf("response = %q", got)
+	}
+}

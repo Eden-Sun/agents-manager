@@ -128,6 +128,7 @@ type Service struct {
 	Audio    Audio
 	Talk     Talk
 	Greeting func() [][]byte
+	Language func() [][]byte
 	NewID    func() string
 	Timing   Timing
 

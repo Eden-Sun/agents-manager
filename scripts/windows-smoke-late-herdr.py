@@ -19,6 +19,7 @@ import winreg
 
 smoke = runpy.run_path(str(pathlib.Path(__file__).with_name("windows-smoke.py")))
 ok = smoke["ok"]
+ROUNDS = 10
 
 
 def same(a, b):
@@ -47,6 +48,15 @@ def recheck(token):
     local = next(host for host in state["hosts"] if host["name"] == "local")
     print("recheck:", state["connected"], local["herdr"], tools["claude"])
     return state["connected"], local["herdr"], tools["claude"]["installed"]
+
+
+def start_herdr_by_recheck(token, herdr_dir, user):
+    connected, herdr, claude = recheck(token)
+    assert (connected, herdr["cli_version"], claude) == (False, None, False), "nothing is installed yet"
+    set_user_path(os.pathsep.join([*user, herdr_dir]))
+    connected, herdr, claude = recheck(token)
+    assert connected and herdr["cli_version"] and herdr["server_version"], "herdr must be found, started and connected"
+    assert not claude
 
 
 def report_pane_claude(token):
@@ -85,19 +95,24 @@ def main():
     os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if d and not same(d, str(source)))
     assert shutil.which("herdr") is None and shutil.which("claude") is None
 
-    before, kind = user_path()
-    daemon = smoke["Daemon"](exe, pathlib.Path(tempfile.gettempdir()) / "agents-managerd-late-herdr.log", "serve")
-    try:
-        daemon.wait_healthy()
-        token = smoke["session"]()
-        connected, herdr, claude = recheck(token)
-        assert (connected, herdr["cli_version"], claude) == (False, None, False), "nothing is installed yet"
+    def stop_herdr(**kwargs):
+        subprocess.run([herdr_exe, "--session", "agents-manager", "server", "stop"], timeout=30, **kwargs)
 
-        user = [part for part in (before or "").split(os.pathsep) if part]
-        set_user_path(os.pathsep.join([*user, str(source)]))
-        connected, herdr, claude = recheck(token)
-        assert connected and herdr["cli_version"] and herdr["server_version"], "herdr must be found, started and connected"
-        assert not claude
+    before, kind = user_path()
+    user = [part for part in (before or "").split(os.pathsep) if part]
+    daemon = None
+    try:
+        for round_number in range(1, ROUNDS + 1):
+            set_user_path(before, kind)
+            daemon = smoke["Daemon"](exe, pathlib.Path(tempfile.gettempdir()) / "agents-managerd-late-herdr.log", "serve")
+            daemon.wait_healthy()
+            token = smoke["session"]()
+            start_herdr_by_recheck(token, str(source), user)
+            print(f"start {round_number}/{ROUNDS}: ok", flush=True)
+            if round_number < ROUNDS:
+                daemon.stop()
+                daemon.close()
+                stop_herdr(check=True)
 
         set_user_path(os.pathsep.join([*user, str(source), "%AM_LATE_ROOT%"]))
         assert recheck(token)[2], "claude must be found through an expanded registry variable"
@@ -107,7 +122,7 @@ def main():
             report_pane_claude(token)
             raise
 
-        subprocess.run([herdr_exe, "--session", "agents-manager", "server", "stop"], check=True, timeout=30)
+        stop_herdr(check=True)
         smoke["wait"]("the dropped connection", lambda: not ok("GET", "/api/state", token=token)["connected"])
         connected, herdr, _ = recheck(token)
         assert connected and herdr["cli_version"], "check again must start a stopped herdr server"
@@ -117,8 +132,9 @@ def main():
         set_user_path(before, kind)
         for shown, parked in hidden:
             parked.rename(shown)
-        daemon.close()
-        print(daemon.text())
+        if daemon:
+            daemon.close()
+            print(daemon.text())
 
 
 if __name__ == "__main__":

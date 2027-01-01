@@ -235,7 +235,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**v0.5.0、v0.4.0、v0.3.3、v0.3.2 からのアップグレード**では、同じデータディレクトリで v0.6.0 を起動してください。最初にデータベースをバックアップし、スキーマ 129（v0.5.0）、126（v0.4.0）、122（v0.3.3）、118（v0.3.2）から 133 に更新します。古い版は更新後のデータベースを開けないため、戻すにはそのバックアップが必要です。[v0.6.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md)を参照してください。
+**アップグレード**するときは、同じデータディレクトリで v0.6.1 を起動してください。v0.6.0 からの場合、データベースは変わりません。v0.5.0、v0.4.0、v0.3.3、v0.3.2 からの場合は、最初にデータベースをバックアップし、スキーマ 129（v0.5.0）、126（v0.4.0）、122（v0.3.3）、118（v0.3.2）から 133 に更新します。古い版は更新後のデータベースを開けないため、戻すにはそのバックアップが必要です。[v0.6.1 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.6.1/docs/releases/v0.6.1.md)を参照してください。
 
 **方法 1：Homebrew**（macOS / Linux・`herdr` も同時インストール）
 
@@ -249,7 +249,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd`、README、`LICENSE`、`THIRD_PARTY_NOTICES.md` が含まれます。`herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。Linux 用バイナリには glibc 2.34 以降が必要です。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
-VERSION=v0.6.0          # Releases ページの最新タグに置き換えてください
+VERSION=v0.6.1          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -273,20 +273,20 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 
 ## Windows
 
-**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** Claude Code または Codex と組み合わせて使ってください。Antigravity と Muse Code の bot は Windows ではネイティブに起動できないため、WSL2 で動かしてください。
+**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** Claude Code（2.1.139 以降、2.1.295 以降を推奨）、Codex、または Antigravity と組み合わせて使ってください。Grok の bot も起動できますが、広範囲のプロセス終了コマンドを止める保護はありません。Muse Code の bot は Windows ではネイティブに起動できないため、WSL2 で動かしてください。
 
 1. [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールします：`winget install --id Herdr.Herdr -e`。
-2. Claude Code または Codex をインストールします。その後、**新しい** PowerShell ウィンドウを開いて一度起動し、ログインします。
-3. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.6.0-windows-x64.zip` をダウンロードし、「ダウンロード」以外の、今後も残しておくフォルダーに展開します。
+2. Claude Code、Codex、Antigravity のいずれかをインストールします。その後、**新しい** PowerShell ウィンドウを開いて一度起動し、ログインします。
+3. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.6.1-windows-x64.zip` をダウンロードし、「ダウンロード」以外の、今後も残しておくフォルダーに展開します。
 4. `agents-managerd.exe` をダブルクリックします。実行ファイルは未署名です。SmartScreen にブロックされたら「詳細情報 → 実行」を選びます。ブラウザで **http://127.0.0.1:7788** が開きます。
 
 コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
 
-インストーラー、Windows と同時の自動起動、ワンクリック更新はありません。更新するときは、ウィンドウを閉じて `agents-managerd.exe` を置き換えます。
+インストーラー、Windows と同時の自動起動、ワンクリック更新はありません。更新するときは、ウィンドウを閉じて `agents-managerd.exe` を置き換えます。その後、動作中の Antigravity bot を再起動してください。
 
-このほか Windows でまだ使えないのは、プレビュー、SSH リモートホスト、共有リンク、bot への通話、音声会議、Claude と Antigravity のアカウントのクォータ表示です。Windows 上の bot には `herdr` と `agm` のコマンドがないため、子 agent の起動や bot 同士の作業の依頼はできません。v0.6.0 のネイティブ Windows では、Web ページから追加のアカウントにログインすることもできません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。
+このほか Windows でまだ使えないのは、プレビュー、SSH リモートホスト、共有リンク、bot への通話、音声会議、Claude と Antigravity のアカウントのクォータ表示です。Windows 上の bot には `herdr` と `agm` のコマンドがないため、子 agent の起動や bot 同士の作業の依頼はできません。Claude Code と Codex の追加アカウントには Web ページからログインできますが、別の Antigravity アカウントには対応していません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。
 
-テストの範囲：どのリリースも、パッケージ化の前に CI の Windows 環境で、herdr なしで起動を確認しています。これとは別に、手動で実行するワークフローで、Claude Code と Codex へのメッセージ送信をテストします。v0.6.0 は実機の Windows PC ではテストしていません。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
+テストの範囲：どのリリースも、パッケージ化の前に CI の Windows 環境で、herdr なしで起動を確認しています。これとは別のワークフローで、Claude Code と Codex へのメッセージ送信をテストし、Antigravity の bot を起動します。どちらも実際のアカウントは使っていません。v0.6.1 は実機の Windows PC ではテストしていません。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 
 <a id="call-requirements"></a>
 

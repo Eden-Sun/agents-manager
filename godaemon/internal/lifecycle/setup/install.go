@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/winenv"
 )
 
 const (
@@ -420,18 +421,30 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	}
 	switch kinds.Harness(bot.Kind) {
 	case "claude":
-		cmd := shellJoin(parts("claude"))
-		statusline := ""
-		if !isWindows {
-			statusline = shellJoin(StatuslineParts(parts("claude")))
-		}
+		hookParts := parts("claude")
 		timeZone := d.agentsConfig(ctx).TimeZone()
-		settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
-		withRoleConnectors(settings, bot)
-		withAcceptEditsMvAllow(settings, bot)
-		withKillGuard(settings, cmd)
-		if d.InterruptHook(ctx, localHost) {
-			withInterruptHook(settings, cmd)
+		var settings map[string]any
+		if isWindows {
+			if v := windowsClaudeVersion(ctx); winenv.ClaudeHooksCannotRun(v) {
+				return nil, fmt.Errorf("claude %s is too old for the Windows hooks and kill guard: update Claude Code to 2.1.139 or newer (winget upgrade --id Anthropic.ClaudeCode -e)", v)
+			}
+			settings = claudeSettingsWindows(hookParts, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+			withRoleConnectors(settings, bot)
+			withAcceptEditsMvAllow(settings, bot)
+			withWindowsKillGuard(settings, hookParts)
+			if d.InterruptHook(ctx, localHost) {
+				withWindowsInterruptHook(settings, hookParts)
+			}
+		} else {
+			cmd := shellJoin(hookParts)
+			statusline := shellJoin(StatuslineParts(hookParts))
+			settings = ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+			withRoleConnectors(settings, bot)
+			withAcceptEditsMvAllow(settings, bot)
+			withKillGuard(settings, cmd)
+			if d.InterruptHook(ctx, localHost) {
+				withInterruptHook(settings, cmd)
+			}
 		}
 		if restricted != nil {
 			if bot.InjectHooks == 0 {
@@ -455,6 +468,9 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	case "agy":
 		if err := d.Hooks.InstallLocalAgy(ctx); err != nil {
 			return nil, fmt.Errorf("refusing to start agy bot %s without its kill guard (agy 1.5.25+ runs the tool when a PreToolUse hook cannot execute): %w", bot.Name, err)
+		}
+		if isWindows {
+			return []string{"--settings", filepath.Join(d.Meta.DataDir(), agy.WindowsSettingsFile)}, nil
 		}
 		return agy.SessionSettingsArgs(filepath.Join(d.Meta.DataDir(), agy.DispatchSH)), nil
 	case muse.Kind:
@@ -520,26 +536,6 @@ func (d Deps) InstallHerdrSkill(ctx context.Context, bot db.Bot, project db.Proj
 	if err != nil {
 		logger.Warn("could not install the herdr skill", "bot", bot.Name, "host", project.Host, "error", err)
 	}
-}
-
-func (d Deps) herdrSkillOutput(ctx context.Context, timeout time.Duration) (string, error) {
-	fence, err := d.localFence(ctx)
-	if err != nil {
-		return "", err
-	}
-	bounded, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	res, err := d.Exec.Exec(bounded, fence, "herdr --skill </dev/null", nil)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return "", errors.New("`herdr --skill` 逾時（" + formatSeconds(timeout) + "s）")
-		}
-		return "", err
-	}
-	if res.ExitCode != 0 {
-		return "", errors.New("`herdr --skill` failed: " + strings.TrimSpace(res.Stderr))
-	}
-	return strings.ToValidUTF8(res.Stdout, "�"), nil
 }
 
 func (d Deps) installHerdrSkillLocal(ctx context.Context, configDir string) error {

@@ -71,6 +71,8 @@ func (m *Maker) path(sentence string) string {
 	return filepath.Join(m.Dir, m.prefix()+hex.EncodeToString(sum[:8])+suffix)
 }
 
+func (m *Maker) File(sentence string) string { return m.path(sentence) }
+
 func (m *Maker) pad() int {
 	if m.Tight {
 		return 0

@@ -235,7 +235,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**从 v0.5.0、v0.4.0、v0.3.3 或 v0.3.2 升级？** 用同一个数据目录启动 v0.6.0 即可。它会先备份数据库，再从 schema 129（v0.5.0）、126（v0.4.0）、122（v0.3.3）或 118（v0.3.2）升到 133。旧版无法打开升级后的数据库，回退时要用这份备份。详见 [v0.6.0 升级说明](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md)。
+**要升级？** 用同一个数据目录启动 v0.6.1 即可。从 v0.6.0 升级时，数据库不变。从 v0.5.0、v0.4.0、v0.3.3 或 v0.3.2 升级时，它会先备份数据库，再从 schema 129（v0.5.0）、126（v0.4.0）、122（v0.3.3）或 118（v0.3.2）升到 133。旧版无法打开升级后的数据库，回退时要用这份备份。详见 [v0.6.1 升级说明](https://github.com/Eden-Sun/agents-manager/blob/v0.6.1/docs/releases/v0.6.1.md)。
 
 **方式一：Homebrew**（macOS 与 Linux，会自动安装 `herdr`）
 
@@ -249,7 +249,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：预编译可执行文件**（已内嵌网页界面；release 归档包含 `agents-managerd`、README、`LICENSE` 和 `THIRD_PARTY_NOTICES.md`，不含 `herdr`，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr` 并确认在 `PATH` 中）。Linux 可执行文件需要 glibc 2.34 或更高版本。从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载最新版：
 
 ```bash
-VERSION=v0.6.0          # 请改为 Releases 页最新版本号
+VERSION=v0.6.1          # 请改为 Releases 页最新版本号
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -273,20 +273,20 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 
 ## Windows
 
-**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** 请搭配 Claude Code 或 Codex 使用。Antigravity 和 Muse Code 的 bot 无法在 Windows 上原生启动，请在 WSL2 里运行。
+**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** 请搭配 Claude Code（2.1.139 或更高版本，建议 2.1.295 或更高）、Codex 或 Antigravity 使用。Grok 的 bot 也能启动，但没有拦截大范围终止命令的保护。Muse Code 的 bot 无法在 Windows 上原生启动，请在 WSL2 里运行。
 
 1. 安装 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 或更高版本：`winget install --id Herdr.Herdr -e`。
-2. 安装 Claude Code 或 Codex，然后打开一个**新的** PowerShell 窗口，运行一次并登录。
-3. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.6.0-windows-x64.zip`，解压到会长期保留的文件夹，不要放在“下载”里。
+2. 安装 Claude Code、Codex 或 Antigravity，然后打开一个**新的** PowerShell 窗口，运行一次并登录。
+3. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.6.1-windows-x64.zip`，解压到会长期保留的文件夹，不要放在“下载”里。
 4. 双击 `agents-managerd.exe`。可执行文件未签名，SmartScreen 拦截时点击“更多信息 → 仍要运行”。浏览器会打开 **http://127.0.0.1:7788**。
 
 关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
-没有安装程序、不会随 Windows 自动启动，也没有一键更新。要更新时，关闭窗口，再替换 `agents-managerd.exe`。
+没有安装程序、不会随 Windows 自动启动，也没有一键更新。要更新时，关闭窗口，再替换 `agents-managerd.exe`，然后重新启动还在运行的 Antigravity bot。
 
-Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 打电话、语音会议，以及读取 Claude 与 Antigravity 账号的额度。Windows 上的 bot 没有 `herdr` 和 `agm` 命令，所以不能开子 agent，也不能互相派工。v0.6.0 在原生 Windows 上，无法从网页登录额外的账号。需要完整功能请在 WSL2 内按 Linux 快速开始安装。
+Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 打电话、语音会议，以及读取 Claude 与 Antigravity 账号的额度。Windows 上的 bot 没有 `herdr` 和 `agm` 命令，所以不能开子 agent，也不能互相派工。可以从网页登录额外的 Claude Code 和 Codex 账号，但不支持独立的 Antigravity 账号。需要完整功能请在 WSL2 内按 Linux 快速开始安装。
 
-测试到什么程度：每个版本打包前，都会在 CI 的 Windows 环境启动一次，但没有安装 herdr。另有一个手动运行的流程，测试 Claude Code 与 Codex 的消息送达。v0.6.0 没有在实体 Windows 电脑上测试过。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
+测试到什么程度：每个版本打包前，都会在 CI 的 Windows 环境启动一次，但没有安装 herdr。另有一个流程测试 Claude Code 与 Codex 的消息送达，并启动一个 Antigravity bot，都没有使用真实账号。v0.6.1 没有在实体 Windows 电脑上测试过。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
 
 <a id="call-requirements"></a>
 

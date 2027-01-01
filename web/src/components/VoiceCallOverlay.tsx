@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { useDialogFocus } from '../hooks/useDialogFocus'
@@ -19,6 +19,8 @@ import {
 import { callSpeaker, formatCallClock, phoneNotReadyCopy, voiceCallCanRedial, voiceCallEndedMessage, voiceCallFixCommands, voiceCallStateLabel } from './voiceCallCopy'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { useCallTalkLive } from '../store/callTalkLive'
+import { useCallCaptions } from '../store/callCaptions'
+import { withLiveCaptions } from '../lib/callCaptions'
 import { CallTalkLines } from './CallTalkLines'
 import { VoiceCallHeldPrompt } from './VoiceCallHeldPrompt'
 import { useCallOutboxImages } from './useCallOutboxImages'
@@ -114,8 +116,8 @@ export function VoiceCallOverlay() {
 
   const callId = useVoiceCallStore((s) => s.callId)
   const talk = useCallTalkLive(botId, callId)
-  const working = useStore((s) => (botId ? s.runs[botId]?.agent_status === 'working' : false))
-  const said = talk?.lines ?? []
+  const captions = useCallCaptions(callId)
+  const said = useMemo(() => withLiveCaptions(talk, captions), [talk, captions])
   const lastSaid = said[said.length - 1]
 
   const live = isVoiceCallLive(phase)
@@ -339,9 +341,7 @@ export function VoiceCallOverlay() {
                 <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
               ) : null}
               <VoiceCallHeldPrompt />
-              {live && working ? (
-                <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
-              ) : said.length > 0 ? (
+              {said.length > 0 ? (
                 <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
               ) : null}
             </div>

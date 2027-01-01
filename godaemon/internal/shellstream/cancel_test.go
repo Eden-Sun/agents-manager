@@ -49,7 +49,7 @@ func TestAnotherWatcherOfTheSameKeyKeepsTheCheckAndTheLoopGoing(t *testing.T) {
 	k := Key{Host: "local", PaneID: "p1", Cols: 80, Rows: 24}
 	a := e.hub.attach(k)
 	b := e.hub.attach(k)
-	if nextFrame(t, a.sub, 3*time.Second) == nil || nextFrame(t, b.sub, 3*time.Second) == nil {
+	if joinedFrame(t, a, 3*time.Second) == nil || joinedFrame(t, b, 3*time.Second) == nil {
 		t.Fatal("first")
 	}
 	recv(t, g.entered, "observe 期間要查身分")
@@ -66,6 +66,23 @@ func TestAnotherWatcherOfTheSameKeyKeepsTheCheckAndTheLoopGoing(t *testing.T) {
 	if err := recv(t, g.left, "最後一位離開"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
+	recv(t, a.entry.done, "worker 要結束")
+}
+
+func TestAWatcherWhoJoinsAfterTheFirstFrameGetsItFromTheReplay(t *testing.T) {
+	e := newEnv(t, fakeObserve(t, helloThenHang))
+	e.src.setScreen("p1", "x")
+	k := Key{Host: "local", PaneID: "p1", Cols: 80, Rows: 24}
+	a := e.hub.attach(k)
+	if nextFrame(t, a.sub, 3*time.Second) == nil {
+		t.Fatal("first")
+	}
+	b := e.hub.attach(k)
+	if b.spawn || len(b.replay) != 1 || b.replay[0].Seq != 1 {
+		t.Fatalf("晚到的觀看者要從 replay 拿到第一張: spawn=%v replay=%d", b.spawn, len(b.replay))
+	}
+	a.sub.leave()
+	b.sub.leave()
 	recv(t, a.entry.done, "worker 要結束")
 }
 

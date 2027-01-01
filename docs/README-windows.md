@@ -1,8 +1,8 @@
 # Agents Manager on Windows 11 x64
 
-`agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. v0.6.0 has not been tested on a physical Windows PC. The release workflow starts every release on a GitHub-hosted Windows runner without herdr. The separate `windows-preview` workflow is run by hand: it runs the Windows tests, the herdr tests with a real herdr, and message delivery tests with Claude Code and Codex.
+`agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Nearly all testing happens on GitHub-hosted Windows runners, not on a physical PC: see [What has not been tried](#what-has-not-been-tried). The `windows-preview` workflow builds the daemon there, runs the Windows tests and the herdr tests with a real herdr, and starts Claude Code, Codex and Antigravity bots without real accounts.
 
-**Where to get the Windows build.** Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The release workflow smoke-tests `serve` without herdr before packaging.
+**Where to get the Windows build.** Download `agents-managerd-v0.6.1-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The release workflow smoke-tests `serve` without herdr before packaging.
 
 ## Install
 
@@ -13,18 +13,20 @@
    ```
 
    `Herdr.HerdrCore` is a different product. The [herdr Windows guide](https://herdr.dev/docs/windows-beta/) lists other ways to install it.
-2. Install at least one agent CLI. Use Claude Code or Codex: Antigravity (`agy`) bots do not start natively on Windows in v0.5.0 and v0.6.0, so run those in WSL2.
+2. Install and sign in to at least one agent CLI.
 
    | CLI | Command |
    |---|---|
-   | Claude Code | `winget install --id Anthropic.ClaudeCode -e` |
+   | Claude Code (2.1.139 or newer; 2.1.295 or newer recommended) | `winget install --id Anthropic.ClaudeCode -e` |
    | Codex | `winget install --id OpenAI.Codex -e` |
+   | Antigravity (`agy`) | `winget install --id Google.AntigravityCLI -e` |
+   | Grok | `winget install --id xAI.GrokBuild -e` |
 
 3. Open a **new** PowerShell window so it picks up the updated `PATH`, verify `herdr`, and sign in to each CLI you installed once before starting Agents Manager:
 
    ```powershell
    herdr --version      # must be 0.9.5 or newer
-   claude --version     # then run `claude` once to finish sign-in (or `codex`)
+   claude --version     # then run `claude` once to finish sign-in (or `codex` / `agy` / `grok`)
    ```
 
 4. Extract the release zip to a permanent folder (for example `C:\Tools\agents-manager`, not inside `Downloads` where it may be cleaned up).
@@ -49,7 +51,7 @@ Run the daemon and herdr with the same privileges: an elevated herdr server only
 1. Open <http://127.0.0.1:7788> (signed in automatically on this computer).
 2. If the Setup banner reports a missing `herdr` or CLI, install it with the command shown, open a new terminal to verify it is in `PATH`, and press **Check again** in the web UI.
 3. Click **Add Project** and enter a Windows folder path (for example `C:\Users\<you>\code\my-repo`).
-4. Click **Add Bot**, pick the installed CLI kind (`claude` or `codex`), and send your first message.
+4. Click **Add Bot**, pick the installed CLI kind (`claude`, `codex`, `agy`, or `grok`), and send your first message.
 
 ## Connect from your phone or another device
 
@@ -63,7 +65,9 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 ## Updating on Windows
 
-**Upgrading from v0.5.0, v0.4.0, v0.3.3 or v0.3.2?** Follow the steps below. On first startup the daemon backs up the database before upgrading it from schema 129 (v0.5.0), 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 133. Older versions cannot open the upgraded database, so keep the backup and the old executable to go back. See the [v0.6.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md).
+**Upgrading from v0.6.0?** Follow the steps below. The database stays at schema 133. Restart your Claude and Antigravity bots afterwards: running bots keep the hooks they were started with.
+
+**Upgrading from v0.5.0, v0.4.0, v0.3.3 or v0.3.2?** Follow the same steps. On first startup the daemon backs up the database before upgrading it from schema 129 (v0.5.0), 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 133. Older versions cannot open the upgraded database, so keep the backup and the old executable to go back. See the [v0.6.1 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.6.1/docs/releases/v0.6.1.md).
 
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
@@ -76,6 +80,7 @@ One-click updates of Agents Manager, herdr and the agent CLIs are not supported 
    ```
 
 4. Double-click `agents-managerd.exe` again to restart.
+5. Restart any Antigravity bot that kept running. Do the same after moving the executable to another folder: a running bot still calls the program at its old path.
 
 ## Startup check and herdr
 
@@ -115,6 +120,7 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - Share links for bots.
 - Trusted transcript promotion.
 - Running POSIX shell commands on the local host.
+- Signing in to or out of a separate Antigravity (`agy`) account on this computer. Use the default account only, and do not run bots on a separate one: `agy` on Windows would probably use the default account anyway.
 
 Phone calls and voice meetings do not work on a Windows daemon either, without that error code:
 
@@ -124,17 +130,33 @@ Phone calls and voice meetings do not work on a Windows daemon either, without t
 
 Also different on Windows:
 
-- Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot send requests to each other through Agents Manager or open managed child agents.
+- Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot open managed child agents or send each other work.
+- Claude hooks run the daemon directly, so they work with or without Git Bash and with spaces in the path. This needs Claude Code 2.1.139 or newer; an older one is refused at start with "update Claude Code". Use 2.1.295 or newer: below that, or when the version cannot be read, the bot starts and the startup check warns, but a kill guard that cannot start lets the command through.
+- The kill guard covers both the `Bash` and `PowerShell` tools (PowerShell commands, and those of Codex and Antigravity, are read with PowerShell quoting), blocking broad kills (`taskkill /IM`, `/FI`, wildcards, `Stop-Process`/`spps`/`kill` by name or piped process objects, `wmic process ... delete`/`terminate`, `Invoke-CimMethod ... Terminate`, including inside `powershell -Command`/`-EncodedCommand` and `cmd /c`) while allowing literal PIDs and `Get-NetTCPConnection -LocalPort <port>` owners.
 - The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
-- Antigravity (`agy`) bots do not start on this computer in v0.5.0 and v0.6.0. Use WSL2 for them.
-- Grok bots have not been tested on Windows.
-- Signing in to additional accounts from the web page does not work in v0.6.0.
+- Antigravity (`agy`) bots keep the broad-kill guard: their hooks run `agents-managerd.exe` directly, and a bot does not start if the guard does not answer. On a drive without short (8.3) file names this needs agy 1.5.8 or newer.
+- Grok bots on Windows have no kill guard: they start without hooks and replies are read from the terminal. Starting one was tested only with a stand-in program, not the real Grok CLI.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
-- Windows Service, an installer, automatic start and code signing do not exist.
+- A separate Claude Code or Codex account can be signed in and out from the web page. Its signed-in state is not checked on this computer: after a completed sign-in the page shows it as unknown and its bots can start. To check it yourself, set the account's variable in PowerShell (for example `$env:CODEX_HOME`) and run `codex login status` or `claude auth status`.
+- Windows Service, an installer, running in the background, automatic start and code signing do not exist.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
+
+## What has not been tried
+
+Nobody has tried these on a real Windows PC yet:
+
+- SmartScreen and firewall prompts.
+- Signing in to real accounts.
+- The real Antigravity CLI calling the kill guard during work.
+- Starting after a Windows sign-in.
+- Access from a phone.
+- Sleep and wake.
+- Antivirus software.
+
+When a new terminal wrongly looks busy, a bot restart moves to another one. Only unit tests have proven that.
 
 ## Troubleshooting
 

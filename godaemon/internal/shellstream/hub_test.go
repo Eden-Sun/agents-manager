@@ -176,6 +176,14 @@ func nextFrame(t *testing.T, s *sub, within time.Duration) *Frame {
 	return ev.frame
 }
 
+func joinedFrame(t *testing.T, j joined, within time.Duration) *Frame {
+	t.Helper()
+	if len(j.replay) > 0 {
+		return j.replay[0]
+	}
+	return nextFrame(t, j.sub, within)
+}
+
 func snapText(f *Frame) string {
 	if s, ok := f.Body.(Snapshot); ok {
 		return s.Text
