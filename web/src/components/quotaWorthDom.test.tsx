@@ -65,16 +65,18 @@ test('codex plus：5h 與 7d 都寫金額，tooltip 只有量測日', async () =
   assert.doesNotMatch(title, /調降|null/)
 })
 
-test('有月費：7d 寫倍數，Fable 只寫金額', async () => {
+test('有月費：7d 與 Fable 都寫倍數，codex 5h 只寫金額', async () => {
   const week = { ...quotaBarWorth('claude', 'Ultra', 'seven_day')!, monthlyFeeUsd: 300 }
   const fable = { ...quotaBarWorth('claude', 'Ultra', 'fable')!, monthlyFeeUsd: 300 }
+  const codexFive = { ...quotaBarWorth('codex', 'plus', 'five_hour')!, monthlyFeeUsd: 30 }
   await mount(
     <>
       <QuotaWorthText worth={week} />
       <QuotaWorthText worth={fable} />
+      <QuotaWorthText worth={codexFive} />
     </>,
   )
-  assert.deepEqual([...document.querySelectorAll('.quota-worth')].map((e) => e.textContent), ['約 4,500 美元（64.3 倍）', '約 2,040 美元'])
+  assert.deepEqual([...document.querySelectorAll('.quota-worth')].map((e) => e.textContent), ['約 4,500 美元（64.3 倍）', '約 2,040 美元（29.1 倍）', '約 16.5 美元'])
 })
 
 test('沒有登記的方案與種類什麼都不顯示', async () => {

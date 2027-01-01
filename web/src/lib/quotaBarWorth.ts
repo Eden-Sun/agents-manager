@@ -31,6 +31,6 @@ export function fmtWorthUsd(usd: number): string {
 }
 
 export function worthTimes(worth: QuotaBarWorth): string | null {
-  if (worth.pool !== 'seven_day' || !worth.monthlyFeeUsd) return null
+  if (worth.pool === 'five_hour' || !worth.monthlyFeeUsd) return null
   return (worth.usdPerFull / ((worth.monthlyFeeUsd * 7) / 30)).toFixed(1)
 }

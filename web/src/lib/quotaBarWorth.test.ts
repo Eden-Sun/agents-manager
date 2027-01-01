@@ -33,13 +33,14 @@ test('金額格式：滿 1000 整數加千分位，未滿最多一位小數', ()
   assert.equal(fmtWorthUsd(16.5), '16.5')
 })
 
-test('倍數＝整條價值 ÷（月費 × 7 / 30），一位小數；月費未定或 Fable 沒有倍數', () => {
+test('倍數＝整條價值 ÷（月費 × 7 / 30），一位小數；7d 與 Fable 都有，月費未定或 5h 沒有倍數', () => {
   const week = quotaBarWorth('claude', 'Ultra', 'seven_day')!
   const fable = quotaBarWorth('claude', 'Ultra', 'fable')!
   assert.equal(worthTimes({ ...week, monthlyFeeUsd: 300 }), '64.3')
   assert.equal(worthTimes({ ...week, monthlyFeeUsd: 30 }), '642.9')
   assert.equal(worthTimes({ ...week, monthlyFeeUsd: null }), null)
-  assert.equal(worthTimes({ ...fable, monthlyFeeUsd: 300 }), null)
+  assert.equal(worthTimes({ ...fable, monthlyFeeUsd: 300 }), '29.1')
+  assert.equal(worthTimes({ ...fable, monthlyFeeUsd: null }), null)
   assert.equal(worthTimes({ ...quotaBarWorth('codex', 'plus', 'seven_day')!, monthlyFeeUsd: 30 }), '14.7')
   assert.equal(worthTimes({ ...quotaBarWorth('codex', 'plus', 'five_hour')!, monthlyFeeUsd: 30 }), null)
 })
