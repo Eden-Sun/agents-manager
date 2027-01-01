@@ -889,6 +889,24 @@ export interface QuotaWindow {
   observed_at: string | null
   low: boolean
   critical: boolean
+  forecast?: QuotaForecast
+}
+
+export interface QuotaForecast {
+  verdict: 'ample' | 'watch' | 'short' | 'unknown'
+  reason?: string
+  provisional?: boolean
+  left_pct?: number
+  hours_to_reset?: number
+  need_pct?: number
+  runout_hours?: number
+}
+
+export interface QuotaPoolForecast {
+  verdict: 'ample' | 'watch' | 'short' | 'unknown'
+  window: string
+  limit_hit?: boolean
+  provisional?: boolean
 }
 
 export interface HostMem {
@@ -1000,6 +1018,7 @@ export interface KindQuota {
   error_reason?: string | null
   held_bots?: string[]
   reset_offer_snoozed_until?: string | null
+  forecast?: Partial<Record<'main' | 'fable' | 'argon' | 'claude_gpt', QuotaPoolForecast>>
 }
 
 export type QuotaMap = Record<string, KindQuota | null>

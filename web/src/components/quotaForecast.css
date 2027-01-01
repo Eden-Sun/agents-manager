@@ -1,0 +1,13 @@
+.quota-pop .quota-pop-line.fc-line { font-size: 11px; min-height: 0; flex-basis: 100%; }
+.quota-pop .quota-pop-line.fc-line > .fc-text { width: auto; flex: 1; }
+.fc-word { font-weight: 700; white-space: nowrap; }
+.fc-word.ample, .fc-badge.ample { color: var(--ok, #4ec27a); }
+.fc-word.watch, .fc-badge.watch { color: var(--warn, #e0a83a); }
+.fc-word.short, .fc-badge.short, .fc-word.hit, .fc-badge.hit { color: var(--danger, #f06a6a); }
+.fc-word.unknown, .fc-badge.unknown { color: var(--text-dim); }
+.quota-pop .quota-pop-line .fc-slot { flex: none; width: 4.6em; font-size: 11px; white-space: nowrap; }
+.fc-slot > span[aria-hidden] { margin-right: 2px; }
+.quota-pop .fc-badge { font: inherit; font-weight: 700; padding: 0 3px; border: 1px solid currentColor; border-radius: 4px; background: transparent; cursor: pointer; white-space: nowrap; }
+.quota-pop .fc-badge.unknown { border-style: dashed; }
+.quota-pop .fc-badge.hit { border-width: 2px; }
+.fc-ghost { z-index: 2; position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--panel, #111) 0 2px, transparent 2px 4px); border-left: 2px solid var(--text); }

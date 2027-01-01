@@ -1,3 +1,5 @@
+import { ForecastSlot, PoolForecastLine, forecastMock, forecastVariant, type PoolInput } from './QuotaForecast'
+import type { QuotaForecast } from '../api/types'
 import { useDismiss } from '../lib/useDismiss'
 import { AGY_DEFAULT_IDENTITY, quotaIdentityLabel } from '../lib/defaultIdentity'
 import { fmtDateTime } from '../lib/userTime'
@@ -454,7 +456,9 @@ function Bar({
   dailySamples,
   resetsAt,
   now,
+  forecast,
 }: {
+  forecast?: QuotaForecast
   pct: number | null
   hit?: boolean
   mark?: number | null
@@ -474,11 +478,16 @@ function Bar({
       now !== undefined &&
       computeDailyMarks({ samples: dailySamples, currentLeftPct: effectivePct, resetsAt, now, factor }).ticks.length > 0,
   )
+  const after =
+    forecastVariant() === 'c' && effectivePct !== null && !hit && forecast && forecast.verdict !== 'unknown'
+      ? leftFill(scaledFillPct(Math.max(0, effectivePct - (forecast.need_pct ?? effectivePct)), factor))
+      : null
   return (
     <span className="quota-bar-row">
       <span ref={wrapRef} className={`quota-bar-wrap${hasDaily ? ' has-daily' : ''}`}>
         <span className={`quota-bar ${lv}${lv === 'crit' && !hit && pct !== 0 ? ' tint' : ''}`}>
           <span className="quota-bar-fill" style={{ width: `${fillPct}%` }} />
+          {after !== null && fillPct > after ? <span className="fc-ghost" style={{ left: `${after}%`, width: `${fillPct - after}%` }} /> : null}
         </span>
         {hasDaily && dailySamples && effectivePct !== null && now !== undefined ? (
           <QuotaDailyMarks wrapRef={wrapRef} samples={dailySamples} currentLeftPct={effectivePct} resetsAt={resetsAt} now={now} factor={factor} />
@@ -1314,7 +1323,9 @@ function PopWindow({
   extra,
   dailySamples,
   worth,
+  fc,
 }: {
+  fc?: PoolInput
   icon: string
   name: string
   extra?: ReactNode
@@ -1363,6 +1374,7 @@ function PopWindow({
         dailySamples={dailySamples}
         resetsAt={effReset}
         now={now}
+        forecast={w?.forecast}
       />
       {}
       <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
@@ -1372,6 +1384,7 @@ function PopWindow({
         {left === null ? '—' : fmtLeftLong(left)}
       </span>
       <QuotaWorthText worth={worth} />
+      {fc ? <ForecastSlot {...fc} win={win === '5h' ? 'five_hour' : win === 'F' ? 'fable' : 'seven_day'} /> : null}
       {ageText && ageText !== parentAgeText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
       {note ? <span className="quota-blocked-note">{note}</span> : null}
     </div>
@@ -1400,6 +1413,15 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
   const fable = remaining(q?.fable)
   const pool = entry.kind === 'agy' ? claudeGptPool(q?.claude_gpt_five_hour, q?.claude_gpt_weekly) : null
   const pairPool = geminiPool(entry.kind, q)
+  const poolInput = (id: 'main' | 'fable'): PoolInput => {
+    const fp = q?.forecast?.[id]
+    const win = fp?.window
+    return {
+      pool: fp,
+      w: win === 'five_hour' ? q?.five_hour : win === 'fable' ? q?.fable : q?.seven_day,
+      name: win === 'five_hour' ? '5h' : win === 'fable' ? 'Fable' : '7d',
+    }
+  }
   const exhaustedMap = useExhaustedQuota()
   const key = quotaEntryKey(host, entry.kind, entry.identity)
   const exhausted = isQuotaExhausted(exhaustedMap, key)
@@ -1543,10 +1565,12 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
               <span className="quota-reset">{t('這個方案沒有 5 小時上限，只看週額度')}</span>
             </div>
           ) : (
-            <PopWindow icon="⏱" name="5h" worth={quotaBarWorth(entry.kind, q?.plan, 'five_hour', entry.identity)} win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
+            <PopWindow icon="⏱" name="5h" fc={poolInput('main')} worth={quotaBarWorth(entry.kind, q?.plan, 'five_hour', entry.identity)} win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
           )}
-          <PopWindow icon="📅" name={weekLabel(entry.kind)} worth={quotaBarWorth(entry.kind, q?.plan, 'seven_day', entry.identity)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} />
-          <PopWindow icon="✦" name="Fable" worth={quotaBarWorth(entry.kind, q?.plan, 'fable', entry.identity)} win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.fable} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
+          <PopWindow icon="📅" name={weekLabel(entry.kind)} fc={poolInput('main')} worth={quotaBarWorth(entry.kind, q?.plan, 'seven_day', entry.identity)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} />
+          <PoolForecastLine {...poolInput('main')} />
+          <PopWindow icon="✦" name="Fable" fc={poolInput('fable')} worth={quotaBarWorth(entry.kind, q?.plan, 'fable', entry.identity)} win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.fable} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
+          <PoolForecastLine {...poolInput('fable')} />
           <PopLimitHit hit={hitZeroDrawn ? null : q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>
@@ -1811,7 +1835,7 @@ export function QuotaStrip({
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>
           <div className="quota-pop-title">{quotaTitle(host, t)}</div>
-          {(only ? popEntries.filter((e) => entryReactKey(e) === only) : popEntries).map((entry) => {
+          {(only ? popEntries.filter((e) => entryReactKey(e) === only) : popEntries).filter((e) => !forecastMock || quota[e.fullKey]?.forecast).map((entry) => {
             const idx = ordered.indexOf(entry)
             return (
               <PopRow

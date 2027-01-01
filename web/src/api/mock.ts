@@ -766,6 +766,19 @@ export class MockTransport implements Transport {
   private replyIndex = 0
 
   constructor() {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fc')) {
+      this.quota = {
+        claude: { five_hour: { used_pct: 20, resets_at: inHours(3), forecast: { verdict: 'ample', left_pct: 80, hours_to_reset: 3, need_pct: 30 } }, seven_day: { used_pct: 50, resets_at: inHours(80), forecast: { verdict: 'ample', left_pct: 50, hours_to_reset: 80, need_pct: 24 } }, fable: { used_pct: 62, resets_at: inHours(80), forecast: { verdict: 'watch', left_pct: 38, hours_to_reset: 80, need_pct: 27 } }, forecast: { main: { verdict: 'ample', window: 'seven_day' }, fable: { verdict: 'watch', window: 'fable' } }, plan: 'Max 20x', updated_at: now(), host: 'local' },
+        'claude:cc1': { five_hour: { used_pct: 100, resets_at: inHours(2), forecast: { verdict: 'short', left_pct: 0, hours_to_reset: 2 } }, seven_day: { used_pct: 71, resets_at: inHours(100), forecast: { verdict: 'watch', left_pct: 29, hours_to_reset: 100, need_pct: 21 } }, limit_hit: { message: 'usage limit reached', until: inHours(2), at: now(), bucket: 'five_hour' }, forecast: { main: { verdict: 'short', window: 'five_hour', limit_hit: true } }, plan: 'Max 20x', updated_at: now(), host: 'local' },
+        'claude:research-nightly-batch-runner': { five_hour: { used_pct: 35, resets_at: inHours(4), forecast: { verdict: 'unknown', reason: 'old_reading' } }, seven_day: { used_pct: 44, resets_at: inHours(90), forecast: { verdict: 'unknown', reason: 'old_reading' } }, forecast: { main: { verdict: 'unknown', window: 'seven_day' } }, plan: 'Max 20x', updated_at: now(), host: 'local' },
+        codex: { five_hour: { used_pct: 40, resets_at: inHours(3.5), forecast: { verdict: 'ample', left_pct: 60, hours_to_reset: 3.5, need_pct: 12 } }, seven_day: { used_pct: 74, resets_at: inHours(100), forecast: { verdict: 'short', left_pct: 26, hours_to_reset: 100, need_pct: 190, runout_hours: 13, provisional: true } }, forecast: { main: { verdict: 'short', window: 'seven_day', provisional: true } }, plan: 'Max 20x', updated_at: now(), host: 'local' },
+      }
+      this.identities = [
+        { name: 'cc0', kind: 'claude', env: {}, args: [] },
+        { name: 'cc1', kind: 'claude', env: {}, args: [] },
+        { name: 'research-nightly-batch-runner', kind: 'claude', env: {}, args: [] },
+      ]
+    }
     if (typeof localStorage !== 'undefined' && localStorage.getItem('am-mock-hit') === '1') {
       const agy = this.quota.agy as Rec
       const resets = inHours(0.65)

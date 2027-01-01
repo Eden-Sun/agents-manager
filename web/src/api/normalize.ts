@@ -1,6 +1,6 @@
 
 import { turboPatch } from '../lib/turbo.ts'
-import type {
+import type { QuotaForecast,
   LedgerItem,
   ReplyQuote,
   LedgerItemStatus,
@@ -1068,6 +1068,7 @@ export function toModels(raw: unknown): ModelInfo[] {
 function toQuotaWindow(v: unknown): KindQuota['five_hour'] {
   if (!isRec(v)) return null
   return {
+    forecast: isRec(v.forecast) ? (v.forecast as unknown as QuotaForecast) : undefined,
     used_pct: Math.max(0, Math.min(100, num(pick(v, 'used_pct'), 0))),
     resets_at: optStr(pick(v, 'resets_at')),
     observed_at: optStr(pick(v, 'observed_at')),
@@ -1143,6 +1144,7 @@ export function toKindQuota(v: unknown, key?: string): KindQuota | null {
     host: str(pick(v, 'host'), hostOfQuotaKey(key ?? '')),
     error_reason: optStr(pick(v, 'error_reason')),
     held_bots: toHeldBots(pick(v, 'held_bots')),
+    forecast: isRec(v.forecast) ? (v.forecast as unknown as KindQuota['forecast']) : undefined,
     reset_offer_snoozed_until: 'reset_offer_snoozed_until' in v ? optStr(pick(v, 'reset_offer_snoozed_until')) : undefined,
   }
 }
