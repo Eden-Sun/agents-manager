@@ -12,6 +12,7 @@ import (
 
 const (
 	DispatchSH              = "agy-hook.sh"
+	WindowsSettingsFile     = "agy-statusline.json"
 	PreToolUseMatcher       = "run_command|manage_task|call_mcp_tool|mcp_.*"
 	KillGuardUnavailableMsg = killguard.UnavailableMsg
 	GuardBoundSecs          = "3"
@@ -108,11 +109,15 @@ func StatuslineCommand(dispatcher string) string {
 	return hosts.SHQuote(dispatcher) + " state"
 }
 
-func SessionSettingsArgs(dispatcher string) []string {
+func SessionSettingsJSON(command string) string {
 	settings, _ := serdejson.MarshalSortedString(map[string]any{
-		"statusLine": map[string]any{"type": "command", "command": StatuslineCommand(dispatcher), "stack_with_default": true},
+		"statusLine": map[string]any{"type": "command", "command": command, "stack_with_default": true},
 	})
-	return []string{"--settings", settings}
+	return settings
+}
+
+func SessionSettingsArgs(dispatcher string) []string {
+	return []string{"--settings", SessionSettingsJSON(StatuslineCommand(dispatcher))}
 }
 
 func StatuslineUnmerge(existing string) (string, bool, error) {
@@ -145,14 +150,18 @@ func HooksMergeGuarded(existing, name, dispatcher string) (string, bool, error) 
 }
 
 func hooksMergeWith(existing, name, dispatcher, killGuard string) (string, bool, error) {
+	quoted := hosts.SHQuote(dispatcher)
+	return HooksMergeCommands(existing, name, func(event string) string { return quoted + " " + event }, killGuard)
+}
+
+func HooksMergeCommands(existing, name string, command func(event string) string, killGuard string) (string, bool, error) {
 	root, err := parseConfigObject(existing, "agy `hooks.json`")
 	if err != nil {
 		return "", false, err
 	}
-	quoted := hosts.SHQuote(dispatcher)
 	entry := map[string]any{"enabled": true}
 	for _, event := range HookEvents {
-		entry[event] = []any{map[string]any{"type": "command", "command": quoted + " " + event, "timeout": 5}}
+		entry[event] = []any{map[string]any{"type": "command", "command": command(event), "timeout": 5}}
 	}
 	if killGuard != "" {
 		entry["PreToolUse"] = []any{map[string]any{"matcher": PreToolUseMatcher, "hooks": []any{map[string]any{"type": "command", "command": killGuard, "timeout": 5}}}}

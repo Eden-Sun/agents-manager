@@ -16,6 +16,7 @@ type Agy struct {
 	DataDir  string
 	Exe      string
 	Instance string
+	Probe    func(ctx context.Context, command string, env map[string]string, stdin string) (string, error)
 }
 
 func (a Agy) dispatcher() string { return filepath.Join(a.DataDir, agy.DispatchSH) }
@@ -36,6 +37,9 @@ func (a Agy) dispatcherReady(ctx context.Context, dispatcher string) error {
 }
 
 func (a Agy) InstallAt(ctx context.Context, home string) (bool, error) {
+	if agyOnWindows {
+		return a.installWindows(ctx, home)
+	}
 	dispatcher := a.dispatcher()
 	text := agy.DispatchScript(a.Exe, a.DataDir, a.Instance)
 	changed := false

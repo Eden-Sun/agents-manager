@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -288,6 +289,9 @@ func (g Grok) InstallLocal(ctx context.Context, env map[string]string, home stri
 		return false, errors.New("no home dir or GROK_HOME")
 	}
 	path := g.HooksPath(root)
+	if grokOnWindows {
+		return g.retire(ctx, path)
+	}
 	changed, err := g.ensure(ctx, path)
 	if err != nil {
 		return false, err
@@ -309,5 +313,39 @@ func (g Grok) HealAtStartup(ctx context.Context, grokHome, home string) (bool, e
 	if !isFile(ctx, g.FS, path) {
 		return false, nil
 	}
+	if grokOnWindows {
+		return g.retire(ctx, path)
+	}
 	return g.ensure(ctx, path)
+}
+
+var grokOnWindows = runtime.GOOS == "windows"
+
+func (g Grok) retire(ctx context.Context, hooksPath string) (bool, error) {
+	dispatcher := g.dispatcher()
+	existing, err := g.readHookFile(ctx, hooksPath)
+	if err != nil || existing == nil {
+		return false, err
+	}
+	events, _ := decodeObject(existing)["hooks"].(map[string]any)
+	ours := len(events) > 0
+	for _, groups := range events {
+		list, _ := groups.([]any)
+		for _, group := range list {
+			gm, _ := group.(map[string]any)
+			hooks, _ := gm["hooks"].([]any)
+			for _, h := range hooks {
+				c, ok := commandOf(h)
+				ours = ours && ok && strings.TrimSpace(c) == dispatcher
+			}
+		}
+	}
+	if !ours {
+		return false, nil
+	}
+	if err := g.FS.Remove(ctx, hooksPath); err != nil {
+		return false, err
+	}
+	_ = g.FS.Remove(ctx, dispatcher)
+	return true, nil
 }
