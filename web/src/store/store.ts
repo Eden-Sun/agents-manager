@@ -73,7 +73,7 @@ import type { ProjectPane } from '../api'
 import { joinRunningBatch, reconcileBatch, restartProgress } from './restartBatch'
 import { cliUpdateDone, cliUpdateDoneMany, cliUpdateProgressMany, reconcileCliUpdates, updateChainDone, type CliUpdate } from './cliUpdate'
 import { applyHerdrSnapshot, onHerdrFrame } from './herdrUpdate'
-import { applyDeployWaitSnapshot, onDeployWaitFrame } from './deployWait'
+import { applyDeployWaitSnapshot, onDeployWaitFrame, useDeployWait } from './deployWait'
 import { attachPhoneUseSocket } from '../lib/phoneUse'
 import { gateFrame } from './frameSeen'
 import { applyUpstreamItem, loadUpstreamUpdates, type UpstreamItem } from './upstreamUpdate'
@@ -782,6 +782,7 @@ let identityPrefsAsked = false
 let identityPrefsEpoch = 0
 let identityPrefsLoadSeq = 0
 let lastRefreshError: string | null = null
+const openErrors = new Map<string, number>()
 let lastMsgLoadNoticeId = -1
 const loadingMessagesGen = new Map<string, number>()
 const unsentReads = new Map<string, ReadMark>()
@@ -1299,6 +1300,7 @@ export const useStore = create<StoreState>((set, get) => {
         }
       })
       get().recountBot(botId)
+      resolveOpenError(`load:${botId}`)
     } catch (e) {
       if (generation !== messagePageGeneration('bot', botId)) return
       console.warn('[loadMessages]', botId, e instanceof Error ? e.message : String(e))
@@ -1306,7 +1308,9 @@ export const useStore = create<StoreState>((set, get) => {
       if (!hasContent) set((s) => ({ messageLoadFailed: { ...s.messageLoadFailed, [botId]: true } }))
       if (e instanceof ApiError) {
         if (!get().notices.some((n) => n.id === lastMsgLoadNoticeId)) {
-          lastMsgLoadNoticeId = get().notify('error', t('載入訊息失敗：{reason}', { reason: errText(e) }))
+          lastMsgLoadNoticeId = notifyOpenError(`load:${botId}`, t('載入訊息失敗：{reason}', { reason: errText(e) }))
+        } else {
+          openErrors.set(`load:${botId}`, lastMsgLoadNoticeId)
         }
       } else if (hasContent) {
         set((s) => ({ messagesStale: { ...s.messagesStale, [botId]: true } }))
@@ -1353,6 +1357,7 @@ export const useStore = create<StoreState>((set, get) => {
           messageCapFloors: raiseFloor(s.messageCapFloors, botId, older.length, merged.length),
         }
       })
+      resolveOpenError(`earlier:${botId}`)
     } catch (e) {
       lost = e
     } finally {
@@ -1362,8 +1367,8 @@ export const useStore = create<StoreState>((set, get) => {
     const recovered = await recoverLostCursor(`bot:${botId}`, lost, () => get().loadMessages(botId), () => get().loadEarlierMessages(botId))
     if (!recovered) {
       console.warn('[loadEarlierMessages]', botId, lost instanceof Error ? lost.message : String(lost))
-      get().notify(
-        'error',
+      notifyOpenError(
+        `earlier:${botId}`,
         lost instanceof RequestTimeoutError ? t('載入訊息逾時，請再試一次') : t('載入更早的訊息失敗：{reason}', { reason: errText(lost) }),
       )
     }
@@ -2994,6 +2999,26 @@ function scheduleNoticeExpiry(id: number, ms: number): void {
   )
 }
 
+function notifyOpenError(key: string, text: string, topCenter?: boolean): number {
+  const { notify, notices } = useStore.getState()
+  const added = notify('error', text, undefined, topCenter)
+  const id = added !== -1 ? added : (notices.find((n) => n.kind === 'error' && n.text === text)?.id ?? -1)
+  openErrors.set(key, id)
+  return id
+}
+
+function resolveOpenError(key: string): void {
+  const id = openErrors.get(key)
+  if (id === undefined) return
+  openErrors.delete(key)
+  if (![...openErrors.values()].includes(id)) useStore.getState().dismiss(id)
+}
+
+const DEPLOY_WAIT_ERROR = 'deploy_wait'
+useDeployWait.subscribe(({ wait }, prev) => {
+  if (prev.wait && (wait?.id !== prev.wait.id || wait.phase !== 'waiting')) resolveOpenError(DEPLOY_WAIT_ERROR)
+})
+
 export function resetStoreForTest(): void {
   resetAttachmentDraftsForTest()
   resetBlockedPrefetch()
@@ -3004,6 +3029,7 @@ export function resetStoreForTest(): void {
   noticeRemaining.clear()
   noticesHeld = false
   lastRefreshError = null
+  openErrors.clear()
   lastMsgLoadNoticeId = -1
   loadingMessagesGen.clear()
   for (const slot of liveThrottle.values()) clearTimeout(slot.timer)
@@ -3546,7 +3572,8 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
     }
     case 'deploy_wait': {
       const n = onDeployWaitFrame(data)
-      if (n) get().notify(n.kind, n.text, undefined, n.topCenter)
+      if (n?.topCenter) notifyOpenError(DEPLOY_WAIT_ERROR, n.text, true)
+      else if (n) get().notify(n.kind, n.text)
       return
     }
     case 'herdr_update_progress':
