@@ -3,8 +3,8 @@
 
 Usage: windows-smoke-login.py <agents-managerd.exe>
 
-Needs a real herdr.exe. The daemon and a fresh herdr server start with the stand-ins first on the PATH.
-No real CLI is signed in.
+Needs herdr and codex on the PATH. A pane does not take the daemon's PATH, so the stand-in codex takes the real one's
+place in its folder until the script ends. No real CLI is signed in.
 """
 import os
 import pathlib
@@ -30,15 +30,17 @@ else:
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     exe = sys.argv[1]
-    herdr = shutil.which("herdr")
-    subprocess.run([herdr, "--session", "agents-manager", "server", "stop"], capture_output=True, timeout=30)
+    folder = pathlib.Path(shutil.which("codex")).parent
     root = pathlib.Path(tempfile.mkdtemp(prefix="am-login-"))
-    bin_dir = root / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "standin.py").write_text(STANDIN, encoding="utf-8")
-    for name in ("codex", "agy"):
-        (bin_dir / f"{name}.cmd").write_text(f'@"{sys.executable}" "%~dp0standin.py" %*\n', encoding="mbcs")
-    os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ["PATH"]
+    (root / "standin.py").write_text(STANDIN, encoding="utf-8")
+    parked = [(folder / name, folder / f"parked-{name}") for name in ("codex", "codex.cmd", "codex.ps1", "codex.exe") if (folder / name).is_file()]
+    for shown, hidden in parked:
+        shown.rename(hidden)
+    standins = [folder / "codex.cmd"]
+    if not shutil.which("agy"):
+        standins.append(folder / "agy.cmd")
+    for standin in standins:
+        standin.write_text(f'@"{sys.executable}" "{root / "standin.py"}" %*\n', encoding="mbcs")
 
     codex_home = root / "co dex o'neil é"
     agy_home = root / "ag y o'neil é"
@@ -64,6 +66,10 @@ def main():
     finally:
         daemon.close()
         print(daemon.text())
+        for standin in standins:
+            standin.unlink()
+        for shown, hidden in parked:
+            hidden.rename(shown)
 
 
 def check_shell(token, op, expected):
