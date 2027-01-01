@@ -462,6 +462,7 @@ def probe_legacy_nobash(src_exe, case_name, with_space):
                                 result["hook_events"] = {str(k): v for k, v in rows}
                             daemon.stop()
                     finally:
+                        subprocess.run(["herdr", "--session", "agents-manager", "server", "stop"], capture_output=True, timeout=60)
                         api.shutdown()
                         server.join()
         except Exception as exc:
