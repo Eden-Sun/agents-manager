@@ -180,6 +180,72 @@ func hasPortOwnerSubExpr(arg string, subs []string) bool {
 	return false
 }
 
+func isKillMethod(word string) bool {
+	l := asciiLower(word)
+	return strings.HasSuffix(l, ".kill") || strings.HasSuffix(l, ".terminate")
+}
+
+func methodKillDeny() Verdict {
+	return Verdict{Denied: true, Reason: "擋下 .Kill()／.Terminate()：不允許透過行程物件殺行程。" + WindowsHowTo}
+}
+
+func splitGluedBlock(words []string) []string {
+	for _, head := range []string{"%", "?", "foreach-object", "foreach"} {
+		if len(words[0]) > len(head) && strings.EqualFold(words[0][:len(head)], head) && words[0][len(head)] == '{' {
+			return append([]string{words[0][:len(head)], words[0][len(head):]}, words[1:]...)
+		}
+	}
+	return words
+}
+
+func isForEachName(name string) bool {
+	return name == "foreach-object" || name == "%" || name == "foreach"
+}
+
+func checkWindows(cmds []simple, idx int, subs []string, depth int, c *ctx) (Verdict, bool) {
+	s := &cmds[idx]
+	if s.call && isKillMethod(s.words[len(s.words)-1]) {
+		return methodKillDeny(), true
+	}
+	s.words = splitGluedBlock(s.words)
+	if isForEachName(winBasename(s.words[0])) {
+		return checkWindowsSimple(cmds, idx, subs, depth, c)
+	}
+	for i, word := range s.words {
+		open := strings.TrimLeft(word, "{")
+		start := i
+		switch {
+		case open != word && open != "":
+		case strings.HasSuffix(word, "{") && !strings.HasSuffix(word, "${"):
+			start, open = i+1, ""
+		default:
+			continue
+		}
+		var block []string
+		if open != "" {
+			block = append(block, open)
+			start++
+		}
+		block = append(block, s.words[min(start, len(s.words)):]...)
+		for len(block) > 0 {
+			last := strings.TrimRight(block[len(block)-1], "}")
+			if last != "" {
+				block[len(block)-1] = last
+				break
+			}
+			block = block[:len(block)-1]
+		}
+		if len(block) == 0 {
+			continue
+		}
+		inner := []simple{{words: block}}
+		if v, _ := checkWindowsSimple(inner, 0, subs, depth, c); v.Denied {
+			return v, true
+		}
+	}
+	return checkWindowsSimple(cmds, idx, subs, depth, c)
+}
+
 func checkWindowsSimple(cmds []simple, idx int, subs []string, depth int, c *ctx) (Verdict, bool) {
 	s := &cmds[idx]
 	w, ok := unwrapWrappers(s.words)
@@ -191,6 +257,8 @@ func checkWindowsSimple(cmds []simple, idx int, subs []string, depth int, c *ctx
 	switch name {
 	case "taskkill":
 		return checkTaskkill(args, cmds, idx, subs, c), true
+	case "tskill":
+		return Verdict{Denied: true, Reason: "擋下 tskill：不允許用 tskill 殺行程。" + WindowsHowTo}, true
 	case "stop-process", "spps":
 		return checkStopProcess(name, args, cmds, idx, subs, c), true
 	case "kill":
@@ -226,14 +294,15 @@ func isPowerShellKill(args []string, piped bool) bool {
 	if piped {
 		return true
 	}
-	for _, a := range args {
+	for i, a := range args {
 		if !strings.HasPrefix(a, "-") || len(a) < 2 {
 			continue
 		}
 		flag := asciiLower(a[1:])
 		name, _, _ := strings.Cut(flag, ":")
 		switch {
-		case isPSFlagPrefix(name, "name", 2),
+		case name == "n" && i+1 < len(args) && !allDigits(args[i+1]),
+			isPSFlagPrefix(name, "name", 2),
 			isPSFlagPrefix(name, "processname", 4),
 			isPSFlagPrefix(name, "inputobject", 2),
 			name == "id",
@@ -334,6 +403,9 @@ func checkStopProcess(cmdName string, args []string, cmds []simple, idx int, sub
 	sawIDFlag := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if strings.HasPrefix(a, "}") {
+			break
+		}
 		if strings.HasPrefix(a, "-") && len(a) > 1 {
 			flag := asciiLower(a[1:])
 			key, val, hasColon := strings.Cut(flag, ":")
@@ -633,6 +705,15 @@ func extractScriptBlock(args []string) (string, bool) {
 func checkForEachObject(args []string, cmds []simple, idx int, depth int, c *ctx) Verdict {
 	block, ok := extractScriptBlock(args)
 	if !ok {
+		for _, a := range args {
+			_, val, hasColon := strings.Cut(a, ":")
+			if !hasColon {
+				val = a
+			}
+			if cmds[idx].sep == '|' && (strings.EqualFold(val, "kill") || strings.EqualFold(val, "terminate")) {
+				return methodKillDeny()
+			}
+		}
 		return allow
 	}
 	prev := c.allowOwningProcessVar

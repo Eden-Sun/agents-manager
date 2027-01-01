@@ -379,11 +379,11 @@ def run_powershell_guard_proof(src_exe):
                 os.environ["APPDATA"] = orig_appdata
 
 
-def probe_legacy_nobash(src_exe, case_name, with_space):
+def probe_legacy(src_exe, case_name, with_space, hidden):
     result = {
         "case": "legacy-" + case_name,
         "with_space": with_space,
-        "git_bash_hidden": True,
+        "git_bash_hidden": hidden,
         "hook_events": {},
         "returncode": None,
         "error": "",
@@ -398,7 +398,7 @@ def probe_legacy_nobash(src_exe, case_name, with_space):
         appdata.mkdir()
         os.environ["APPDATA"] = str(appdata)
         try:
-            with hide_git_bash(True):
+            with hide_git_bash(hidden):
                 with http.server.ThreadingHTTPServer(("127.0.0.1", 0), delivery["Messages"]) as api:
                     api.prompt = f"legacy {case_name} {uuid.uuid4().hex}"
                     api.reply = f"legacy-reply {case_name} {uuid.uuid4().hex}"
@@ -482,8 +482,9 @@ def main():
     exe = sys.argv[1]
     mode = sys.argv[2] if len(sys.argv) > 2 else "probe"
     if mode == "verify":
-        probe_legacy_nobash(exe, "nospace-nobash", False)
-        probe_legacy_nobash(exe, "space-nobash", True)
+        for name, sp, hidden in (("nospace-gitbash", False, False), ("space-gitbash", True, False), ("nospace-nobash", False, True), ("space-nobash", True, True)):
+            old = probe_legacy(exe, name, sp, hidden)
+            assert not old["error"] and bool(old["hook_events"]) != hidden, old
     cases = [
         ("nospace-gitbash", False, False),
         ("space-gitbash", True, False),

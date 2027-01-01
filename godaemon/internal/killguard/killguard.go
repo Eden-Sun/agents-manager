@@ -156,7 +156,7 @@ func checkDepth(cmd string, depth int, c *ctx) Verdict {
 		return v
 	}
 	for i := range script.cmds {
-		if v, handled := checkWindowsSimple(script.cmds, i, script.subs, depth, c); handled {
+		if v, handled := checkWindows(script.cmds, i, script.subs, depth, c); handled {
 			if v.Denied {
 				return v
 			}
@@ -696,6 +696,7 @@ type simple struct {
 	words []string
 	docs  []doc
 	sep   rune
+	call  bool
 }
 
 type script struct {
@@ -1006,9 +1007,10 @@ scan:
 				cur = append(cur, c)
 				has = true
 			case c == ';' || c == '&' || c == '|' || c == '\n' || c == '(' || c == ')':
+				called := c == '(' && has
 				flushWord()
 				if len(words) > 0 {
-					raw = append(raw, simple{words: words, sep: nextSep})
+					raw = append(raw, simple{words: words, sep: nextSep, call: called})
 					words = nil
 					nextSep = c
 				} else if c == '|' && nextSep == '|' {
@@ -1050,7 +1052,7 @@ scan:
 		w, docs := stripRedirects(sm.words)
 		all := append(append([]doc{}, sm.docs...), docs...)
 		if len(w) > 0 {
-			s.cmds = append(s.cmds, simple{words: w, docs: all, sep: sm.sep})
+			s.cmds = append(s.cmds, simple{words: w, docs: all, sep: sm.sep, call: sm.call})
 		}
 	}
 	s.subs = subs
