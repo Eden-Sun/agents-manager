@@ -7,6 +7,7 @@ scripts/race-shards.sh|web,ops,ob,go|-|__all__
 scripts/check-go-ci-plan.sh|ops,go|-|scripts/check-go-quick_test.sh
 scripts/check-go-quick.sh|ops,go|-|scripts/check-go-quick_test.sh
 scripts/check-go-affected.sh|ops,go|-|scripts/check_go_part_test.sh
+scripts/go-cross-reads.tsv|ops,go|-|scripts/check-go-quick_test.sh
 scripts/ci-go-guards.txt|ops,go|-|scripts/check-go-quick_test.sh
 scripts/flake-record.sh|web,ops,go|-|scripts/go-test-retry_test.sh,scripts/web-test-shards_test.sh,scripts/web-check-remote_test.sh
 scripts/go-test-retry_test.sh|ops|-|scripts/go-test-retry_test.sh
@@ -22,6 +23,9 @@ scripts/ops/host-baseline-sync-mac-verify.sh|ops,go|-|@default
 web/src/lib/outboxList.ts|web|-|@default
 web/src/lib/__fixtures__/codex-async-*|web,go|-|@default
 web/src/lib/__fixtures__/*|web,go|-|@default
+godaemon/internal/herdrshim/assets/bun.sh|ops,go|-|scripts/bun-cap_test.sh,scripts/web-test-shards_test.sh
+godaemon/contract/fixtures/*|go|-|@default
+godaemon/*|go|-|@default
 scripts/*.md|ops|-|@default
 AGENTS.md|ops|-|scripts/lint_scope_test.sh
 reports/*|-|-|@default
@@ -77,7 +81,4 @@ scripts/*|ops|-|@default
 bin/*|ops|-|@default
 ops/*|ops|-|@default
 .github/workflows/*|ops|-|@default
-godaemon/internal/herdrshim/assets/bun.sh|ops,go|-|scripts/bun-cap_test.sh,scripts/web-test-shards_test.sh
-godaemon/contract/fixtures/*|go|-|@default
-godaemon/*|go|-|@default
 *|FULL|-|@default

@@ -188,11 +188,21 @@ if [ -x "$realgo" ]; then
         cat "$tmp/out.log" >&2
         fail=1
     fi
+
+    restore_fakes
+    rm -f "$tmp/calls.log"
+    run_check go strict "godaemon/internal/golden/testdata/x.json"
+    want="go test -race -count=1 -timeout 20m ${godaemon_mod}/internal/golden"
+    if [ "$rc" != 0 ] || [ "$(go_test_line)" != "$want" ]; then
+        printf 'FAIL: testdata 只測它自己的套件，want=%s got=%s rc=%s\n' "$want" "$(go_test_line)" "$rc" >&2
+        cat "$tmp/out.log" >&2
+        fail=1
+    fi
 else
     echo "check_go_part_test: 找不到真的 go（${realgo}），略過要 go list 的受影響套件兩條" >&2
 fi
 
-for files in "godaemon/go.mod" "godaemon/go.sum" "godaemon/internal/golden/testdata/x.json" "godaemon/contract/fixtures/a.json" "crates/am-base/src/db.rs"; do
+for files in "godaemon/go.mod" "godaemon/go.sum" "godaemon/contract/fixtures/a.json" "crates/am-base/src/db.rs"; do
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "$files"

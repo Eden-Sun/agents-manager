@@ -25,7 +25,8 @@ assert_fallback "godaemon/internal/db/db.go" "db"
 assert_fallback "godaemon/internal/ports/ports.go" "ports"
 assert_fallback "godaemon/go.mod" "go.mod"
 assert_fallback "godaemon/go.sum" "go.sum"
-assert_fallback "godaemon/internal/quota/testdata/sample.json" "internal/quota/testdata/sample.json"
+assert_fallback "godaemon/contract/fixtures/role_matrix.json" "unmapped file"
+assert_fallback "godaemon/internal/gone/gone.go" "unmapped file"
 assert_fallback "docs/openapi/spec.yaml" "docs/openapi/spec.yaml"
 
 out_quota="$(printf 'godaemon/internal/quota/store.go\n' | bash "$ROOT/scripts/check-go-quick.sh")"
@@ -78,7 +79,7 @@ git -C "$repo" config user.email test@example.com
 git -C "$repo" config user.name test
 cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$ROOT/scripts/check-go-affected.sh" \
    "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" \
-   "$ROOT/scripts/check-go-ci-plan.sh" "$repo/scripts/"
+   "$ROOT/scripts/check-go-ci-plan.sh" "$ROOT/scripts/go-cross-reads.tsv" "$repo/scripts/"
 printf 'internal/quota\ninternal/guarded\ncmd/agents-managerd-go/wire_test.go\n' >"$repo/scripts/ci-go-guards.txt"
 ln -s "$ROOT/godaemon/go.mod" "$repo/godaemon/go.mod"
 ln -s "$ROOT/godaemon/cmd" "$repo/godaemon/cmd"
@@ -102,11 +103,13 @@ for t in gofmt staticcheck exhaustive; do
     chmod +x "$tmp/fake/$t"
 done
 cat >"$tmp/fake/go" <<EOF
-#!/bin/sh
+#!/usr/bin/env bash
 echo "go GOMAXPROCS=\${GOMAXPROCS:-} \$*" >> "$tmp/calls.log"
-if [ "\$1" = list ] && [ "\$2" = -json ]; then
+if [ "\$1" = list ] && [[ " \$* " == *" -json "* ]]; then
     printf '{"ImportPath":"$m/internal/quota","Dir":"%s/godaemon/internal/quota","Imports":[]}\n' "$repo"
     printf '{"ImportPath":"$m/internal/direct","Dir":"%s/godaemon/internal/direct","Imports":["$m/internal/quota"]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/guarded","Dir":"%s/godaemon/internal/guarded","Imports":[]}\n' "$repo"
+    printf '{"ImportPath":"$m/internal/schemaguard","Dir":"%s/godaemon/internal/schemaguard","Imports":[]}\n' "$repo"
     printf '{"ImportPath":"$m/internal/leaf","Dir":"%s/godaemon/internal/leaf","Imports":[]}\n' "$repo"
     printf '{"ImportPath":"$m/internal/twohop","Dir":"%s/godaemon/internal/twohop","Imports":["$m/internal/direct"]}\n' "$repo"
     printf '{"ImportPath":"$m/cmd/agents-managerd-go","Dir":"%s/godaemon/cmd/agents-managerd-go","Imports":["$m/internal/quota"]}\n' "$repo"
@@ -219,8 +222,8 @@ rc=0
 env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/fb.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
     && grep -q '退回 changed 檢查' "$tmp/fb.out" \
-    && [ "$(grep -c -- 'test -race.*-run ' "$tmp/calls.log")" = 5 ]; then
-    ok "check.sh quick fallback: schemaguard falls back to full changed (5 race shards)"
+    && grep -q "test -race.* $m/internal/schemaguard" "$tmp/calls.log"; then
+    ok "check.sh quick fallback: schemaguard falls back to changed"
 else
     bad "check.sh quick fallback unexpected (rc=${rc}): $(cat "$tmp/fb.out") / $(cat "$tmp/calls.log")"
 fi
@@ -230,7 +233,8 @@ mod=github.com/Eden-Sun/agents-manager/godaemon
 git -C "$ROOT" archive --prefix=plan/ HEAD godaemon | tar -x -C "$tmp"
 mkdir -p "$plan_repo/scripts"
 cp "$ROOT/scripts/check-go-ci-plan.sh" "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-go-guards.txt" \
-   "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" "$plan_repo/scripts/"
+   "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" \
+   "$ROOT/scripts/check-go-affected.sh" "$ROOT/scripts/go-cross-reads.tsv" "$plan_repo/scripts/"
 pgit() { git -C "$plan_repo" -c user.email=t@example.com -c user.name=t "$@"; }
 pgit init -q
 pgit add -A
@@ -337,5 +341,99 @@ cp "$tmp/fake/go.green" "$tmp/fake/go"
 printf '%s\n' 'case "$*" in *"-run ^(TestA)"*) exit 1 ;; esac' >>"$tmp/fake/go"
 run_plan "$tmp/plan.txt"
 [ "$rc" != 0 ] && ok "check.sh go-plan: a red cmd test is red" || bad "check.sh go-plan swallowed a red cmd test"
+
+sel="$tmp/sel"
+mkdir -p "$sel/scripts" "$sel/godaemon/lib/testdata" "$sel/godaemon/mid" "$sel/godaemon/top" "$sel/godaemon/helper" "$sel/godaemon/usehelper" \
+    "$sel/godaemon/afterusehelper" "$sel/godaemon/reader" "$sel/godaemon/asset" "$sel/godaemon/lone" "$sel/godaemon/cmd/agents-managerd-go/testdata"
+cp "$ROOT/scripts/check-go-affected.sh" "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" "$sel/scripts/"
+printf 'lib/testdata/shared.txt|reader|test\n' >"$sel/scripts/go-cross-reads.tsv"
+sfile() { printf '%b' "$2" >"$sel/godaemon/$1"; }
+sfile go.mod 'module m\n\ngo 1.22\n'
+sfile lib/lib.go 'package lib\n\nconst V = 1\n'
+sfile lib/lib_test.go 'package lib\n'
+sfile lib/os_windows.go 'package lib\n'
+sfile lib/testdata/shared.txt 'x\n'
+sfile mid/mid.go 'package mid\n\nimport "m/lib"\n\nconst V = lib.V\n'
+sfile top/top.go 'package top\n\nimport "m/mid"\n\nconst V = mid.V\n'
+sfile helper/helper.go 'package helper\n\nconst V = 1\n'
+sfile usehelper/u.go 'package usehelper\n'
+sfile usehelper/u_test.go 'package usehelper_test\n\nimport _ "m/helper"\n'
+sfile afterusehelper/a.go 'package afterusehelper\n\nimport _ "m/usehelper"\n'
+sfile reader/r.go 'package reader\n'
+sfile asset/a.go 'package asset\n\nimport _ "embed"\n\n//go:embed data.txt\nvar D string\n'
+sfile asset/data.txt 'x\n'
+sfile asset/notes.txt 'x\n'
+sfile lone/winonly.go '//go:build windows\n\npackage lone\n\nimport _ "m/helper"\n'
+sfile cmd/agents-managerd-go/main.go 'package main\n\nfunc main() {}\n'
+sfile cmd/agents-managerd-go/testdata/c.json '{}\n'
+selected() { printf 'godaemon/%s\n' "$@" | bash "$sel/scripts/check-go-affected.sh" | sed 's#^m/##' | tr '\n' ' '; }
+want() {
+    local name="$1" expect="$2" got
+    shift 2
+    got="$(selected "$@")"
+    [ "$got" = "$expect" ] && ok "select: $name" || bad "select: $name: got '$got' want '$expect'"
+}
+want "a real change reaches every transitive importer" "lib mid top " lib/lib.go
+want "a test-only dependency selects the tester, not its importers" "helper lone usehelper " helper/helper.go
+want "a test file selects its own package only" "lib " lib/lib_test.go
+want "a file built only on another OS is still in the graph" "lib mid top " lib/os_windows.go
+want "a deleted file in a living package seeds that package" "lib mid top " lib/gone.go
+want "an embedded file selects the embedder" "asset " asset/data.txt
+want "a shared testdata file selects owner and outside reader" "lib reader " lib/testdata/shared.txt
+want "cmd testdata maps to cmd" "cmd/agents-managerd-go " cmd/agents-managerd-go/testdata/c.json
+want "a non-embedded data file selects everything" "./... " asset/notes.txt
+want "a vanished package selects everything" "./... " gone/g.go
+want "testdata of no package selects everything" "./... " testdata/x.json
+quick_plan="$(printf 'godaemon/cmd/agents-managerd-go/testdata/c.json\n' | bash "$sel/scripts/check-go-quick.sh")"
+[ "$quick_plan" = CMD_ALL ] && ok "select: quick runs all cmd tests for cmd testdata" || bad "select: quick cmd testdata: $quick_plan"
+sfile lib/link.go 'package lib\n\nimport _ "unsafe"\n\n//go:linkname x runtime.nanotime\nfunc x() int64\n'
+want "go:linkname selects everything" "./... " lib/lib.go
+rm "$sel/godaemon/lib/link.go"
+realgo="$(command -v go)"
+mkdir -p "$tmp/partial"
+broken_list() {
+    printf '#!/usr/bin/env bash\nif [ "$1" = list ]; then %s; fi\nexec "%s" "$@"\n' "$1" "$realgo" >"$tmp/partial/go"
+    chmod +x "$tmp/partial/go"
+}
+broken_list "\"$realgo\" \"\$@\" | jq 'select(.ImportPath != \"m/top\")'; exit 0"
+got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+[ "$got" = "./... " ] && ok "select: a partial package graph selects everything" || bad "select: partial graph: $got"
+broken_list '[ "$GOOS" != windows ] || exit 0'
+got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+[ "$got" = "./... " ] && ok "select: an empty listing selects everything" || bad "select: empty listing: $got"
+mkdir -p "$sel/godaemon/mp"
+sfile mp/mp.go 'package mp\n'
+sfile mp/mp_linux_test.go 'package mp\n\nimport _ "m/lib"\n'
+broken_list '[ "$GOOS" != linux ] || { "'"$realgo"'" "$@" | jq '"'"'select(.ImportPath != "m/mp")'"'"'; exit 0; }'
+got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+[ "$got" = "./... " ] && ok "select: a package missing from one listing selects everything" || bad "select: missing from linux listings: $got"
+header_case() {
+    local label="$1" file="$2" body="$3"
+    rm -rf "$sel/godaemon/mp"
+    mkdir -p "$sel/godaemon/mp"
+    sfile mp/mp_windows.go 'package mp\n'
+    sfile "mp/$file" "$body"
+    got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+    [ "$got" = "./... " ] && ok "select: $label" || bad "select: $label: $got"
+}
+header_case "a file name is cut at its first dot" x.y_windows_test.go '//go:build linux\n\npackage mp\n'
+header_case "a block comment before the build line is in doubt" c_test.go '/* c */\n//go:build windows\n\npackage mp\n'
+header_case "a build line after the package line does not count" c_test.go 'package\tmp\n\n//go:build windows\n'
+rm -rf "$sel/godaemon/mp"
+c=cmd/agents-managerd-go
+sfile $c/helper_test.go 'package main\n\nimport "testing"\n\nfunc sharedBox() int { return 1 }\n\nfunc TestHelperFile(t *testing.T) {}\n'
+sfile $c/user_test.go 'package main\n\nimport "testing"\n\nfunc TestUser(t *testing.T) { _ = sharedBox() }\n'
+sfile $c/own_test.go 'package main\n\nimport "testing"\n\ntype ownFake struct{}\n\nfunc (ownFake) Close() {}\n\nvar (\n\townA, ownB = 1, 2\n)\n\nfunc TestOwn(t *testing.T) { _, _, _ = ownFake{}, ownA, ownB }\n'
+sfile $c/method_test.go 'package main\n\nimport "testing"\n\nfunc (otherType) Flush() {}\n\nfunc TestMethod(t *testing.T) {}\n'
+sfile $c/block_test.go 'package main\n\nimport "testing"\n\nconst (\n\tsharedName = "x"\n)\n\nfunc TestBlock(t *testing.T) {}\n'
+sfile $c/reader_test.go 'package main\n\nimport "testing"\n\nfunc TestReader(t *testing.T) { _ = sharedName }\n'
+cmd_plan() { printf 'godaemon/%s/%s\n' "$c" "$1" | bash "$sel/scripts/check-go-quick.sh"; }
+for case in "helper_test.go=CMD_ALL" "method_test.go=CMD_ALL" "block_test.go=CMD_ALL" "gone_test.go=CMD_ALL" \
+    "own_test.go=CMD_RUN TestOwn" "user_test.go=CMD_RUN TestUser"; do
+    got="$(cmd_plan "${case%%=*}")"
+    [ "$got" = "${case#*=}" ] && ok "select: quick cmd ${case%%=*} -> ${got}" || bad "select: quick cmd ${case%%=*}: got '$got' want '${case#*=}'"
+done
+rm "$sel/scripts/go-cross-reads.tsv"
+want "a missing cross-read table selects everything" "./... " lib/lib.go
 
 exit "$fail"
