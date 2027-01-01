@@ -48,8 +48,9 @@ func (f *fakeHits) TryLimitHitForBot(_ context.Context, bot db.Bot) (*quota.Limi
 
 type recordingStore struct {
 	*db.CoreStore
-	mu    sync.Mutex
-	stmts []string
+	mu     sync.Mutex
+	stmts  []string
+	poison string
 }
 
 type recordingConn struct {
@@ -60,6 +61,9 @@ type recordingConn struct {
 func (c recordingConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	c.s.mu.Lock()
 	c.s.stmts = append(c.s.stmts, query)
+	if c.s.poison != "" && strings.Contains(query, c.s.poison) {
+		query = "SELECT broken"
+	}
 	c.s.mu.Unlock()
 	return c.CoreConn.QueryContext(ctx, query, args...)
 }
@@ -433,6 +437,21 @@ func TestBotStatusCarriesTheRemainingKeepWarmRounds(t *testing.T) {
 	f.exec(`UPDATE bots SET runtime_override_json='{"keep_warm_rounds":2}' WHERE id='b1'`)
 	f.connect("local", "b1", "am")
 	if got := f.emitOne("b1"); !strings.Contains(got, `"keep_warm_rounds_left":2,"keep_warm_rounds_max":2`) {
+		t.Fatal(got)
+	}
+}
+
+func TestAFailedRoundCountNullsTheFieldsAndKeepsTheStatus(t *testing.T) {
+	f := newFixture(t)
+	f.bot("b1")
+	f.run("r1", "b1")
+	f.exec(`UPDATE bots SET runtime_override_json='{"keep_warm_rounds":2}' WHERE id='b1'`)
+	f.exec("INSERT INTO conversations (id,bot_id,created_at) VALUES ('c1','b1','2026-10-04T10:00:00.000Z')")
+	f.exec("INSERT INTO turns (id,conversation_id,origin,status,delivery,created_at,completed_at) VALUES ('t1','c1','web','completed','ok','2026-10-04T11:20:00.000Z','2026-10-04T11:30:00.000Z')")
+	f.connect("local", "b1", "am")
+	f.store.poison = "SELECT COUNT(*) FROM turns"
+	got := f.emitOne("b1")
+	if !strings.Contains(got, `"keep_warm_rounds_left":null,"keep_warm_rounds_max":null`) || !strings.Contains(got, `"bot_id":"b1"`) {
 		t.Fatal(got)
 	}
 }

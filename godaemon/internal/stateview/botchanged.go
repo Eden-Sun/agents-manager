@@ -3,6 +3,7 @@ package stateview
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -24,6 +25,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	projRuns := map[string]db.Run{}
 	var recorded string
 	var last *cacheclock.LastTurn
+	lastUnreadable := false
 	hasRev := false
 	shareBot := false
 	shareEnabled := false
@@ -81,7 +83,8 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		}
 		if runtimepolicy.MayKeepWarmRounds(p.Mode, bot) {
 			if last, err = cacheclock.LastTurnForBot(ctx, q, bot.ID); err != nil {
-				return err
+				slog.Warn("cannot read the last turn for keep-warm rounds", "bot_id", bot.ID, "error", err)
+				lastUnreadable = true
 			}
 		}
 		if p.Mode == "expert" {
@@ -128,16 +131,13 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		shareEnabled: shareEnabled, hostStale: hostStale, cluster: cluster, parent: parent,
 	})
 	var runV any
+	roundsMode := p.Mode
 	if runtimepolicy.MayKeepWarmRounds(p.Mode, bot) {
-		if runV, err = src.RunValue(ctx, *bot, run, last); err != nil {
-			return nil, false
+		if runV, err = src.RunValue(ctx, *bot, run, last); err != nil || lastUnreadable {
+			roundsMode = "expert"
 		}
 	}
-	rounds, err := b.keepWarmRounds(ctx, p.Mode, *bot, runV, last)
-	if err != nil {
-		return nil, false
-	}
-	for k, v := range rounds {
+	for k, v := range b.keepWarmRounds(ctx, roundsMode, *bot, runV, last) {
 		patch[k] = v
 	}
 	out := map[string]any{

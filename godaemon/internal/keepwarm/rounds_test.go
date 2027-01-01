@@ -28,6 +28,13 @@ func (e *env) unpin(bot db.Bot) db.Bot {
 	return bot
 }
 
+func (e *env) wantNoPing(bot db.Bot, run db.Run, at time.Time) {
+	e.t.Helper()
+	if p := e.plan(bot, run, at); p != nil && p.Step != StepWait {
+		e.t.Fatalf("plan at %s = %+v, want no ping", isoAt(at), p)
+	}
+}
+
 func TestManualRoundsStopAfterTheLimitAndNewActivityStartsOver(t *testing.T) {
 	for _, kind := range []string{"claude", "codex"} {
 		e := newEnv(t)
@@ -38,8 +45,8 @@ func TestManualRoundsStopAfterTheLimitAndNewActivityStartsOver(t *testing.T) {
 		e.wantNone(bot, run, plus(115))
 		e.wantRound(bot, run, 116, 1)
 		e.kept(bot, "k2", plus(116), "completed")
-		e.wantNone(bot, run, plus(174))
-		e.wantNone(bot, run, plus(400))
+		e.wantNoPing(bot, run, plus(174))
+		e.wantNoPing(bot, run, plus(400))
 		e.realTurn(bot, "again", plus(200))
 		if p := e.wantStep(bot, run, plus(258), StepKeepWarm); p.Round != 0 || p.Anchor != isoAt(plus(200)) || p.Text != WorkModeKeepWarmText {
 			t.Fatal(kind, p)
@@ -78,9 +85,47 @@ func TestManualRoundsReplaceThePrimaryScheduleOnlyWhenSet(t *testing.T) {
 		t.Fatal(texts)
 	}
 	e.kept(manual, "k1", plus(58), "completed")
-	e.wantNone(manual, e.status(run, tokens(450_000)), plus(116))
+	e.wantStep(manual, e.status(run, tokens(450_000)), plus(116), StepWarmCompact)
 	e.kept(plain, "k2", plus(58), "completed")
 	e.wantStep(plain, e.status(plainRun, tokens(450_000)), plus(116), StepWarmCompact)
+}
+
+func TestManualRoundsHideTheScheduleOnlyWhileRoundsRemain(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.rounds("a", "claude", 2)
+	run = e.status(run, tokens(450_000))
+	e.kept(bot, "k1", plus(58), "completed")
+	if p := e.wantStep(bot, run, plus(116), StepKeepWarm); p.Text != WorkModeKeepWarmText {
+		t.Fatal(p)
+	}
+	e.kept(bot, "k2", plus(116), "completed")
+	e.wantStep(bot, run, plus(174), StepWarmCompact)
+}
+
+func TestSkippedRoundsFallBackToTheOrdinaryCompaction(t *testing.T) {
+	for _, pinned := range []bool{true, false} {
+		e := newEnv(t)
+		kind := "codex"
+		bot, run := e.rounds("a", kind, 3)
+		if !pinned {
+			bot = e.unpin(bot)
+		}
+		e.exec("INSERT INTO keep_warm_skip (bot_id, since) VALUES (?, ?)", bot.ID, isoAt(plus(10)))
+		p := e.plan(bot, run, plus(55))
+		if p == nil || p.Step == StepKeepWarm {
+			t.Fatal(pinned, p)
+		}
+	}
+}
+
+func TestExhaustedRoundsGiveCodexItsIdleCompactionBack(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.rounds("a", "codex", 1)
+	bot = e.unpin(bot)
+	e.kept(bot, "k1", plus(58), "completed")
+	if p := e.plan(bot, run, plus(113)); p == nil || p.Step == StepKeepWarm {
+		t.Fatal(p)
+	}
 }
 
 func TestManualRoundsFollowTheRealCacheTTL(t *testing.T) {
@@ -115,7 +160,7 @@ func TestManualRoundsHoldBack(t *testing.T) {
 		e := newEnv(t)
 		bot, run := e.rounds("a", "claude", 3)
 		change(e, bot, &run)
-		if p := e.plan(bot, run, plus(58)); p != nil {
+		if p := e.plan(bot, run, plus(58)); p != nil && p.Step != StepWait {
 			t.Fatal(name, p)
 		}
 	}

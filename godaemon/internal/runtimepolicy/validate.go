@@ -82,6 +82,9 @@ func ValidateRole(role string, v any) (RuntimeSettings, *ports.LcError) {
 	if e != nil {
 		return s, withRole(e, role)
 	}
+	if s.KeepWarmRounds != nil {
+		return s, withRole(badPolicy("keep_warm_rounds", "can only be set on a bot"), role)
+	}
 	if t := s.ContextTokens; t != nil && (*t < ContextMin || *t > roleContextMax) {
 		return s, withRole(badPolicy("context_tokens", fmt.Sprintf("must be %d..=%d（實際套用時會夾到該 bot 的模型視窗）", ContextMin, roleContextMax)), role)
 	}

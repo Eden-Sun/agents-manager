@@ -3262,11 +3262,12 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **備援**（沿用上面的推算）：沒有 `prompt_cache`（舊版、剛開的 session、壓縮後欄位為 null）、解析不出 TTL 或 `expires_at`、run 有還原／失效標記，或 statusLine 最後送進 daemon 的時間（`cache_clock::on_statusline_received`，不論指紋變不變）比錨點還早（遠端晚到）時，不採信。
   錨點**不因此改變**：保溫回合會刷新 `expires_at`，但錨點仍只看真的活動；保溫後不再續，110 分後照常判熱壓或涼掉（`a_keep_warm_refreshing_the_statusline_does_not_move_the_anchor`）。
   TTL 短於 58 分（例如 5 分的 cache）時整顆不保溫、不熱壓，即使 statusLine 還說熱（`a_five_minute_cache_never_gets_keep_warm_or_warm_compact`）。
-- **自動保溫次數（`keep_warm_rounds`，2027-01-01）**：`runtime_override`（或角色政策）的 `keep_warm_rounds`，整數 1..=12，`null`／不填＝關。只在一般模式（專案 `mode` 不是 `expert`）有效，專家模式忽略。支援 kind 為 claude、muse-claude 與 codex（muse-claude 沒有 cache 時鐘，設了也不會送）。該專案任何一顆 bot 都適用，含非主力與 herdr child。
-  - 有設時**取代**這顆 bot 原本的排程：主力不再另送 `any updates`、不做熱壓；非主力 codex 不做閒置壓縮。沒設的 bot 行為不變。
+- **自動保溫次數（`keep_warm_rounds`，2027-01-01）**：bot 的 `runtime_override` 的 `keep_warm_rounds`（角色政策不收，400），整數 1..=12，`null`／不填＝關。只在一般模式（專案 `mode` 不是 `expert`）有效，專家模式忽略。支援 kind 只有 claude 與 codex（muse-claude 沒有 cache 時鐘，拒收，既存值視為沒設）。該專案任何一顆 bot 都適用，含非主力與 herdr child。
+  - 有設且還有剩餘次數時**取代**這顆 bot 原本的排程：主力不另送 `any updates`、不熱壓；非主力 codex 不做閒置壓縮。次數用完，或這一輪按了「不用保溫」，就回到原本的排程：主力照常熱壓（最後一次保溫算數，不會多送 ping），非主力 codex 照常閒置壓縮。沒設的 bot 行為不變。
+  - 設了 `keep_warm_rounds` 時它優先於 `keep_warm: false`：次數內照送。
   - 只在 run `running`、`idle`、沒有在飛或排隊回合時送（不自動啟動；pane 停了或不見就停）。按了「不用保溫」、帳號額度用完（或撞限）、錨點之後已壓縮過時不送。
   - 間隔用實際的 cache TTL（statusLine 可用時用它的，否則該 kind 的 TTL）：提前量＝min(2 分, TTL÷5)，cache 年齡 ≥ min(`keep_warm_after_min`（預設 58 分）, TTL − 提前量) 且 < TTL 才送一次 `WorkModeKeepWarmText`。1 小時 TTL 是 58 分，5 分 TTL 是 4 分。
-  - 輪數＝錨點之後完成的保溫回合數（重啟不重送）；到上限就停，讓 cache 過期。有新的真實活動，錨點前移、輪數歸零。`client_request_id` 同工作模式（`keep-warm:<錨點>`、`keep-warm:<錨點>:<n>`）。
+  - 輪數＝錨點之後完成的保溫回合數（重啟不重送）；到上限就不再送 ping。有新的真實活動，錨點前移、輪數歸零。`client_request_id` 同工作模式（`keep-warm:<錨點>`、`keep-warm:<錨點>:<n>`）。
   - `POST /api/bots/{id}/keep-warm/skip` 也接受這類執行中的 bot。`/api/state` 的 bot、`bot_changed` 的 patch 與 `bot_status` 帶 `keep_warm_rounds_max`／`keep_warm_rounds_left`（不適用時 `null`）。
 - **工作模式（issue #2859，2026-12-28）**：專案開關 `work_mode`（預設關；`PUT /api/projects/{id}/work-mode`，API.md）。**只屬於專家模式**（使用者 2027-01-01）：`PATCH /api/projects/{id}` 把專案改成非 `expert` 時一併清掉 `work_mode`（`work_mode_since` 隨之清空）；非專家專案即使殘留 `work_mode`（例如手改 config），顧問也不保溫、閒置睡眠照收。專家專案開著時，該專案 `running`、`idle`、沒有在飛或排隊回合的非主力顧問（`role=advisor`，claude 與 codex；同時是主力的照主力規則）改走這條規則：cache 年齡（距最後一次真的活動或最後一次成功保溫，取較晚者；statusLine 可用時照下面的優先序）≥ 58 分（固定值，不看 `keep_warm_after_min`）且 < TTL 就送一次 keep-warm ping（`WorkModeKeepWarmText`，只回 `ok`、不跑工具），之後每 58 分再一次，沒有次數上限。顧問的熱壓不因工作模式關閉，門檻依 kind 分開（使用者 2026-12-30）：
   - **codex**：context 用 rollout tokens，讀不到就不壓；不看 `hot_compact_min_pct`。① 58 分保溫那一格（從距 58 分 120 秒起、cache 仍熱）context ≥ 250k（`WorkModeCodexSlotCompactTokens`）就熱壓、不送 ping，低於就照常 ping；有設 `compact_after_secs` 時這一格改用它。② context ≥ 270k（`WorkModeCodexHardCompactTokens`）且回合已結束、bot idle、沒有在飛或排隊回合、cache 仍熱，下一輪掃描就熱壓，不等 58 分。

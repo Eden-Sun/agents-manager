@@ -12,9 +12,9 @@ import (
 
 func KeepWarmRoundsFields(ctx context.Context, q db.CoreConn, projectMode string, bot db.Bot, run any, last *cacheclock.LastTurn, now time.Time) (map[string]any, error) {
 	out := map[string]any{"keep_warm_rounds_max": nil, "keep_warm_rounds_left": nil}
-	limit, err := runtimepolicy.ManualKeepWarmRounds(ctx, q, projectMode, &bot)
-	if err != nil || limit == 0 {
-		return out, err
+	limit := runtimepolicy.ManualKeepWarmRounds(projectMode, &bot)
+	if limit == 0 {
+		return out, nil
 	}
 	var anchor *string
 	if view, ok := run.(map[string]any); ok {
@@ -26,6 +26,7 @@ func KeepWarmRoundsFields(ctx context.Context, q db.CoreConn, projectMode string
 	}
 	var used int64
 	if anchor != nil {
+		var err error
 		if used, err = cacheclock.KeepWarmRoundsSince(ctx, q, bot.ID, *anchor); err != nil {
 			return out, err
 		}

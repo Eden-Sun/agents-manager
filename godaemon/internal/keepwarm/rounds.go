@@ -16,7 +16,7 @@ func (s *Service) manualRounds(ctx context.Context, bot db.Bot) (int64, error) {
 	if err != nil || project == nil {
 		return 0, err
 	}
-	return runtimepolicy.ManualKeepWarmRounds(ctx, s.db.DB(), project.Mode, &bot)
+	return runtimepolicy.ManualKeepWarmRounds(project.Mode, &bot), nil
 }
 
 func (s *Service) lastWarmCompact(ctx context.Context, botID string) (*time.Time, error) {
@@ -52,8 +52,11 @@ func (s *Service) planManualRounds(ctx context.Context, bot db.Bot, run db.Run, 
 		return true, nil, nil
 	}
 	skip, err := s.SkipSince(ctx, bot.ID)
-	if err != nil || (skip != nil && !anchorT.After(*skip)) {
+	if err != nil {
 		return true, nil, err
+	}
+	if skip != nil && !anchorT.After(*skip) {
+		return false, nil, nil
 	}
 	compactedAt, err := s.lastWarmCompact(ctx, bot.ID)
 	if err != nil {
@@ -65,13 +68,13 @@ func (s *Service) planManualRounds(ctx context.Context, bot db.Bot, run db.Run, 
 		return true, nil, nil
 	}
 	used, err := cacheclock.KeepWarmRoundsSince(ctx, s.db.DB(), bot.ID, *anchor)
-	if err != nil || used >= limit {
+	if err != nil {
 		return true, nil, err
 	}
-	ttl, hasTTL := cacheclock.TTLSecs(bot.Kind)
-	if !hasTTL {
-		return true, nil, nil
+	if used >= limit {
+		return false, nil, nil
 	}
+	ttl, _ := cacheclock.TTLSecs(bot.Kind)
 	warmAt := anchorT
 	if last != nil && last.KeptWarmAt != nil {
 		if t, parsed := parseTS(*last.KeptWarmAt); parsed && t.After(warmAt) {
