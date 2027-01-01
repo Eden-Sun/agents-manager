@@ -324,3 +324,80 @@ it('.quota-open 縮成剛好包住格子後，反覆調寬調窄結果只由外�
     dom.restore()
   }
 })
+
+function headLayout(total: () => number, cellWidths: number[], badge = 0): () => void {
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+  const saved = (['offsetWidth', 'clientWidth'] as const).map((n) => [n, Object.getOwnPropertyDescriptor(proto, n)] as const)
+  const titleWidth = (el: HTMLElement) => {
+    if (el.style.width) return Number.parseFloat(el.style.width)
+    return el.querySelector<HTMLElement>(':scope > .main-title-sub')?.style.display === 'none' ? 150 : 250
+  }
+  Object.defineProperty(proto, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.classList.contains('main-title')) return titleWidth(this)
+      if (this.classList.contains('turn-error-badge')) return badge
+      return this.classList.contains('quota-hp') ? (cellWidths[cells().indexOf(this)] ?? 0) : 0
+    },
+  })
+  Object.defineProperty(proto, 'clientWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains('quota-strip') ? total() - titleWidth(document.querySelector('.main-title')!) : 0
+    },
+  })
+  return () => {
+    for (const [n, d] of saved) {
+      if (d) Object.defineProperty(proto, n, d)
+      else delete proto[n]
+    }
+  }
+}
+
+async function mountHead() {
+  mockApi(sharedMock)
+  resetStoreForTest()
+  useStore.setState({ quota: { claude: reading, codex: reading, grok: reading }, identities: [] } as never)
+  await mount(
+    <div className="main-head">
+      <div className="main-title">
+        <div className="main-title-row">lead</div>
+        <div className="main-title-sub">
+          <span className="turn-error-badge">!</span>
+        </div>
+      </div>
+      <QuotaStrip />
+    </div>,
+  )
+  await until(() => cells().length === 3, '三格')
+}
+
+const head = () => document.querySelector<HTMLElement>('.main-title')!
+
+it('名字短、第二行寬：第二行只讓出放下那一格需要的寬度', async () => {
+  const restore = headLayout(() => 250 + 281, [100, 100, 100])
+  try {
+    await mountHead()
+    assert.ok(noPill())
+    assert.deepEqual(hiddenNow(), [false, false, false])
+    assert.equal(head().style.width, '230px')
+    assert.equal(head().hasAttribute('data-squeezed'), true)
+  } finally {
+    restore()
+  }
+})
+
+it('讓出全部也放不下任何一格、或徽章佔著第二行：標題不縮', async () => {
+  for (const [total, badge, rest] of [[250 + 150, 0, 300], [250 + 281, 250, 100]]) {
+    const restore = headLayout(() => total, [100, rest, rest], badge)
+    try {
+      await mountHead()
+      assert.ok(!noPill(), `${total}/${badge}`)
+      assert.equal(head().style.width, '', `${total}/${badge}`)
+      assert.equal(head().hasAttribute('data-squeezed'), false)
+    } finally {
+      await unmountAll()
+      restore()
+    }
+  }
+})

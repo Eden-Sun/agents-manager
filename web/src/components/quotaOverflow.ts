@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
 
 export const QUOTA_MORE_PX = 40
+export const QUOTA_MODEL_MIN_PX = 48
 
 export function hiddenCells(widths: number[], available: number, more: number = QUOTA_MORE_PX, keep = -1): boolean[] {
   const hidden = widths.map(() => false)
@@ -42,7 +43,47 @@ function budget(wrap: HTMLElement, open: HTMLElement): number {
   )
 }
 
+const count = (hidden: boolean[]) => hidden.filter(Boolean).length
+
+const boxWidth = (el: HTMLElement) => el.getBoundingClientRect().width || el.offsetWidth
+
+const titleOf = (strip: HTMLElement) => strip.parentElement?.querySelector<HTMLElement>(':scope > .main-title') ?? null
+
+function release(title: HTMLElement | null) {
+  title?.style.removeProperty('width')
+  title?.removeAttribute('data-squeezed')
+}
+
+function titleFloor(title: HTMLElement, sub: HTMLElement): number {
+  sub.style.display = 'none'
+  const name = boxWidth(title)
+  sub.style.removeProperty('display')
+  const badges = [...sub.querySelectorAll<HTMLElement>(':scope > :is(.blocked-badge, .turn-error-badge, .kind-tag)')]
+  const gap = px(getComputedStyle(sub).columnGap)
+  const model = sub.querySelector<HTMLElement>(':scope > .model-tag')
+  const kept = [...badges.map(outerWidth), model ? Math.min(QUOTA_MODEL_MIN_PX, outerWidth(model)) : 0].filter(Boolean)
+  const fixed = kept.reduce((sum, w) => sum + w + gap, -gap)
+  return Math.max(name, fixed + px(getComputedStyle(title).paddingLeft))
+}
+
+function squeezeTitle(title: HTMLElement, widths: number[], available: number, room: (v: number) => number, keep: number, hidden: boolean[]): boolean[] {
+  const sub = title.querySelector<HTMLElement>(':scope > .main-title-sub')
+  if (!sub) return hidden
+  const full = boxWidth(title)
+  const give = Math.floor(full - titleFloor(title, sub))
+  if (give <= 0) return hidden
+  const wider = hiddenCells(widths, room(available + give), QUOTA_MORE_PX, keep)
+  const used = widths.reduce((sum, w, i) => sum + (wider[i] ? 0 : w), wider.includes(true) ? QUOTA_MORE_PX : 0)
+  const need = Math.min(give, Math.ceil(used - available))
+  if (need <= 0) return hidden
+  title.style.width = `${full - need}px`
+  title.setAttribute('data-squeezed', '')
+  return wider
+}
+
 function fit(wrap: HTMLElement, open: HTMLElement): number {
+  const title = titleOf(wrap)
+  release(title)
   const more = open.querySelector<HTMLElement>(':scope > .quota-more')
   const cells = [...open.querySelectorAll<HTMLElement>(':scope > .quota-hp')]
   for (const c of cells) c.removeAttribute('data-overflow')
@@ -50,9 +91,13 @@ function fit(wrap: HTMLElement, open: HTMLElement): number {
   for (const el of open.children) {
     if (el !== more && !el.classList.contains('quota-hp')) available -= outerWidth(el as HTMLElement)
   }
-  const hidden = hiddenCells(cells.map(outerWidth), available, QUOTA_MORE_PX, cells.findIndex((c) => c.matches('.focused, [data-focused]')))
+  const room = (v: number) => (wrap.clientWidth > 0 ? Math.max(v, 1) : v)
+  const widths = cells.map(outerWidth)
+  const keep = cells.findIndex((c) => c.matches('.focused, [data-focused]'))
+  let hidden = hiddenCells(widths, room(available), QUOTA_MORE_PX, keep)
+  if (title && hidden.includes(true)) hidden = squeezeTitle(title, widths, available, room, keep, hidden)
   cells.forEach((c, i) => c.toggleAttribute('data-overflow', hidden[i]))
-  return hidden.filter(Boolean).length
+  return count(hidden)
 }
 
 export function useQuotaOverflow(wrap: RefObject<HTMLElement | null>, enabled: boolean): number {
@@ -63,6 +108,7 @@ export function useQuotaOverflow(wrap: RefObject<HTMLElement | null>, enabled: b
     if (!strip || !open) return
     if (!enabled) {
       for (const c of open.querySelectorAll('[data-overflow]')) c.removeAttribute('data-overflow')
+      release(titleOf(strip))
       setCount(0)
       return
     }
@@ -74,13 +120,22 @@ export function useQuotaOverflow(wrap: RefObject<HTMLElement | null>, enabled: b
     }
     void document.fonts?.ready.then(again)
     const content = typeof MutationObserver === 'undefined' ? null : new MutationObserver(again)
-    content?.observe(strip, { subtree: true, childList: true, characterData: true })
-    const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(again)
+    const title = titleOf(strip)
+    for (const el of [strip, title]) if (el) content?.observe(el, { subtree: true, childList: true, characterData: true })
+    let frame = 0
+    const resized = title
+      ? () => {
+          cancelAnimationFrame(frame)
+          frame = requestAnimationFrame(again)
+        }
+      : again
+    const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resized)
     size?.observe(strip)
     for (const el of inFlowSiblings(strip, open)) size?.observe(el)
     for (const child of open.children) if (!child.classList.contains('quota-more')) size?.observe(child)
     return () => {
       live = false
+      if (title) cancelAnimationFrame(frame)
       content?.disconnect()
       size?.disconnect()
     }
