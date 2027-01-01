@@ -260,31 +260,60 @@ rm -f "$stats"
 logged leaf
 [ "$rc" = 0 ] && [ ! -e "$tmp/load.log" ] && grep -q '不等負載閘' "$tmp/s.out" &&
     ok "check.sh quick: a tiny change does not wait for load" || bad "tiny quick (rc=${rc}): $(cat "$tmp/s.out")"
-grep -q '［[0-9:]* 開始］' "$tmp/s.out" && grep -qE '^<== [0-9]+ 秒：go \(quick\)' "$tmp/s.out" && grep -qE '^<== [0-9]+ 秒：go: go vet' "$tmp/s.out" &&
+grep -qx '==> go: go vet ./...' "$tmp/s.out" && grep -qE '^<== [0-9]+ 秒（[0-9:]+ 開始）：go \(quick\)' "$tmp/s.out" && grep -qE '^<== [0-9]+ 秒（[0-9:]+ 開始）：go: go vet' "$tmp/s.out" &&
     ok "check.sh: steps carry a start time and their seconds" || bad "step times: $(cat "$tmp/s.out")"
 line="$(tail -1 "$tmp/s.out")"
 grep -qE '^go: reused [1-9][0-9]* of [1-9][0-9]* package results$' "$tmp/s.out" &&
-    grep -qE '^check-stats: \{"time":"[^"]+","mode":"quick","branch":"[^"]*","queue_s":[0-9]+,"load_s":[0-9]+,"run_s":[0-9]+,"packages":"[0-9]+","reused":[1-9][0-9]*,"results":[1-9][0-9]*,"reuse_off":false,"exit":0\}$' <<<"$line" &&
+    grep -qE '^check-stats: \{"time":"[^"]+","mode":"quick","branch":"[0-9a-f]{8}","queue_s":[0-9]+,"load_s":[0-9]+,"run_s":[0-9]+,"packages":"[0-9]+","reused":[1-9][0-9]*,"results":[1-9][0-9]*,"reuse_off":false,"exit":0\}$' <<<"$line" &&
     [ "check-stats: $(cat "$stats")" = "$line" ] &&
     ok "check.sh: reused share, then one stats line, also in the file" || bad "stats: $(cat "$tmp/s.out") / $(cat "$stats" 2>&1)"
 logged quota
 [ "$rc" = 0 ] && [ -e "$tmp/load.log" ] &&
     ok "check.sh quick: a change that reaches cmd waits for load" || bad "cmd quick did not wait (rc=${rc}): $(cat "$tmp/s.out")"
+logged schemaguard
+[ -e "$tmp/load.log" ] && ok "check.sh quick: a fall-back waits for load" || bad "fall-back did not wait: $(cat "$tmp/s.out")"
 logged leaf CHECK_GO_UNCACHED=1
 grep -q '^go: reuse off: CHECK_GO_UNCACHED=1$' "$tmp/s.out" && tail -1 "$tmp/s.out" | grep -q '"reuse_off":true' &&
     ok "check.sh: says when reuse was off and why" || bad "reuse off: $(cat "$tmp/s.out")"
 logged leaf AM_CHECK_STATS_FILE=/dev/null/no/stats
 [ "$rc" = 0 ] && ok "check.sh: a stats file that cannot be written changes nothing" || bad "unwritable stats (rc=${rc}): $(cat "$tmp/s.out")"
-head -c 6000000 /dev/zero | tr '\0' 'x' | fold -w 100 >"$stats"
-echo >>"$stats"
-logged leaf
-[ "$(wc -c <"$stats")" -le 5242880 ] && tail -1 "$stats" | grep -q '^{"time"' &&
-    ok "check.sh: the stats file is cut at 5 MB" || bad "stats file size: $(wc -c <"$stats")"
 eval "$(sed -n '/^quick_is_tiny()/,/^}/p' "$repo/scripts/check.sh")"
 tiny() { quick_is_tiny "$(printf "$1")" "$(printf "$2")" && echo tiny || echo waits; }
 [ "$(tiny 'RACE a\nRACE b\nRACE c' go) $(tiny 'RACE a\nRACE b\nRACE c\nRACE d' go) $(tiny CMD_ALL go) $(tiny 'CMD_RUN TestX' go) $(tiny 'RACE a' 'go\nops') $(tiny 'RACE a' 'go\nweb')" = "tiny waits waits waits waits waits" ] &&
     ok "quick_is_tiny: at most 3 packages, no cmd, no ops or web" || bad "quick_is_tiny table"
 git -C "$repo" checkout -q -- godaemon
+
+exit_of() {
+    local got=0
+    env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" "$@" 2>/dev/null || got=$?
+    echo "$got"
+}
+[ "$(exit_of HOME="$tmp/home" bash -c "bash '$repo/scripts/check.sh' no-such-mode >/dev/full") $(exit_of HOME="$tmp/home" bash -c "bash '$repo/scripts/check.sh' no-such-mode >&-") $(exit_of HOME=/dev/null/home bash -c "bash '$repo/scripts/check.sh' no-such-mode >/dev/null")" = "2 2 2" ] &&
+    ok "check.sh: a full or closed stdout and an unwritable home keep the exit code" || bad "exit code changed by logging"
+rc=0
+bash -c 'set -euo pipefail
+    eval "$(sed -n "/^step_end() {/,/^}/p;/^on_exit() {/,/^}/p" "$1")"
+    CANARY_DIR="" DISK_LOW_KB=0 ROOT=/ STEP_NAME=x STEP_AT=0 STEP_CLOCK=0
+    go_cache_finish() { : >"$marker"; }
+    stats_finish() { printf "line\n"; }
+    marker="$2"
+    trap on_exit EXIT
+    exit 3' _ "$repo/scripts/check.sh" "$tmp/cleaned" >/dev/full 2>&1 || rc=$?
+[ "$rc" = 3 ] && [ -e "$tmp/cleaned" ] &&
+    ok "check.sh on_exit: cleans up and keeps the exit code when printing fails" || bad "on_exit with a full log: rc=$rc cleaned=$([ -e "$tmp/cleaned" ] && echo yes || echo no)"
+parser="$tmp/watch-parser.py"
+sed -n "/^FAILURES=\$(python3 -c '$/,/^' \"\$WORK\/failed.log\")/p" "$ROOT/scripts/ops/ci-watch-kick.sh" | sed '1d;$d' >"$parser"
+(
+    eval "$(sed -n '/^step_end() {/,/^}/p;/^step() {/,/^}/p' "$ROOT/scripts/check.sh")"
+    STEP_NAME=""
+    step "ops: scripts/a_test.sh"
+    echo "FAIL - same"
+    step "ops: scripts/b_test.sh"
+    echo "FAIL - same"
+    step_end
+) >"$tmp/watch.log"
+[ "$(env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$parser" "$tmp/watch.log")" = '["a_test.sh: same", "b_test.sh: same"]' ] &&
+    ok "check.sh step lines: the CI watcher still names the failing file" || bad "watcher parse: $(env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$parser" "$tmp/watch.log" 2>&1)"
 
 plan_repo="$tmp/plan"
 mod=github.com/Eden-Sun/agents-manager/godaemon

@@ -389,13 +389,15 @@ check "資料雜湊：含權限" "$(rehashed 'chmod 755 "$H/a.txt"')" changed
 check "資料雜湊：含 testdata 下的 .go" "$(rehashed 'echo "package r" >"$H/testdata/q.go"')" changed
 check "資料雜湊：不含要編譯的 .go" "$(rehashed 'echo "package r" >"$H/p.go"')" same
 
-swept="$TMP/sweep"
-mkdir -p "$swept/am-go-mirror.old/godaemon" "$swept/am-go-mirror.new" "$swept/am-go-other.old" "$swept/kept"
+swept="$TMP/am-go-mirror.scratch"
+mkdir -p "$swept/am-go-mirror.old/godaemon" "$swept/am-go-mirror.old/.git" "$swept/am-go-mirror.new/godaemon" "$swept/am-go-mirror.new/.git" \
+    "$swept/am-go-mirror.notours/godaemon" "$swept/am-go-mirrorx.old/godaemon" "$swept/am-go-mirrorx.old/.git" "$swept/godaemon" "$swept/.git" "$swept/kept/godaemon" "$swept/kept/.git"
 ln -s kept "$swept/am-go-mirror.link"
-touch -t 202001010000 "$swept/am-go-mirror.old" "$swept/am-go-other.old" "$swept/kept"
+touch -t 202001010000 "$swept/am-go-mirror.old" "$swept/am-go-mirror.notours" "$swept/am-go-mirrorx.old" "$swept/kept" "$swept"
 touch -h -t 202001010000 "$swept/am-go-mirror.link"
 (export TMPDIR="$swept" CHECK_GO_UNCACHED=1; GO_CACHE_PREPARED=0; go_cache_prepare; go_cache_finish 0)
-check "清掉自己一天前的 mirror，其他不動" "$(cd "$swept" && LC_ALL=C ls | tr '\n' ' ')" "am-go-mirror.link am-go-mirror.new am-go-other.old kept "
+check "清掉自己一天前的 mirror，其他（含 TMPDIR 自己）不動" "$(cd "$swept" && LC_ALL=C ls | tr '\n' ' ')" "am-go-mirror.link am-go-mirror.new am-go-mirror.notours am-go-mirrorx.old godaemon kept "
+
 
 GO_SCRIPTS_DIR="$TMP/nowhere"
 check "normalize 失敗就改成不快取" "$(go_cache_prepare 2>/dev/null; echo "${CHECK_GO_UNCACHED:-0}")" 1

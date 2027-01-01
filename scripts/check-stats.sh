@@ -3,7 +3,6 @@ STATS_QUEUE=0
 STATS_LOAD=0
 STATS_PACKAGES=0
 STATS_START=$SECONDS
-STATS_MAX_BYTES=5242880
 STATS_NESTED="${CHECK_STATS_NESTED:-0}"
 export CHECK_STATS_NESTED=1
 GO_RESULTS_FILE="$(mktemp "${TMPDIR:-/tmp}/am-go-results.XXXXXX" 2>/dev/null)" || GO_RESULTS_FILE=""
@@ -17,13 +16,9 @@ stats_timed() {
 }
 
 stats_append() {
-    local file="${AM_CHECK_STATS_FILE:-${HOME:-/nonexistent}/.cache/agents-manager/check-stats.jsonl}" size
+    local file="${AM_CHECK_STATS_FILE:-${HOME:-/nonexistent}/.cache/agents-manager/check-stats.jsonl}"
     mkdir -p "$(dirname "$file")" || return 1
-    printf '%s\n' "$1" >>"$file" || return 1
-    size="$(wc -c <"$file" | tr -d ' ')" || return 1
-    [ "$size" -le "$STATS_MAX_BYTES" ] || {
-        tail -c "$((STATS_MAX_BYTES / 2))" "$file" | sed 1d >"$file.$$" && mv -f "$file.$$" "$file"
-    }
+    printf '%s\n' "$1" >>"$file"
 }
 
 stats_finish() {
@@ -40,7 +35,7 @@ stats_finish() {
     elif [ "$results" != 0 ]; then
         printf 'go: reused %s of %s package results\n' "$reused" "$results"
     fi
-    branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr -cd 'A-Za-z0-9._/-')" || branch=""
+    branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null | git hash-object --stdin 2>/dev/null | cut -c1-8)" || branch=""
     total=$((SECONDS - STATS_START))
     line="$(printf '{"time":"%s","mode":"%s","branch":"%s","queue_s":%s,"load_s":%s,"run_s":%s,"packages":"%s","reused":%s,"results":%s,"reuse_off":%s,"exit":%s}' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$STATS_MODE" "$branch" "$STATS_QUEUE" "$STATS_LOAD" "$((total - STATS_QUEUE - STATS_LOAD))" "$STATS_PACKAGES" "$reused" "$results" "$off" "$rc")"

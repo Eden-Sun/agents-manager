@@ -7,16 +7,18 @@ cd "$ROOT"
 
 STEP_NAME=""
 STEP_AT=0
+STEP_CLOCK=""
 step_end() {
     [ -n "$STEP_NAME" ] || return 0
-    printf '<== %s 秒：%s\n' "$((SECONDS - STEP_AT))" "$STEP_NAME"
+    printf '<== %s 秒（%s 開始）：%s\n' "$((SECONDS - STEP_AT))" "$STEP_CLOCK" "$STEP_NAME" || true
     STEP_NAME=""
 }
 step() {
     step_end
     STEP_NAME="$*"
     STEP_AT=$SECONDS
-    printf '\n==> %s［%s 開始］\n' "$*" "$(date +%H:%M:%S)"
+    STEP_CLOCK="$(date +%H:%M:%S)"
+    printf '\n==> %s\n' "$*"
 }
 
 if [ -f "$ROOT/scripts/check-stats.sh" ]; then
@@ -42,7 +44,7 @@ CANARY_DIR=""
 DISK_LOW_KB=2097152
 on_exit() {
     local rc=$? avail_kb
-    step_end
+    set +e
     if declare -F check_queue_release >/dev/null 2>&1; then
         check_queue_release
     fi
@@ -54,6 +56,7 @@ on_exit() {
         /bin/rm -rf "${CANARY_DIR}"
     fi
     if declare -F go_cache_finish >/dev/null 2>&1; then go_cache_finish "$rc"; fi
+    step_end
     if [ "$rc" != 0 ]; then
         avail_kb="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
         if [ -n "${avail_kb:-}" ] && [ "$avail_kb" -lt "$DISK_LOW_KB" ] 2>/dev/null; then
@@ -61,6 +64,7 @@ on_exit() {
         fi
     fi
     if declare -F stats_finish >/dev/null 2>&1; then stats_finish "$rc"; fi
+    exit "$rc"
 }
 trap on_exit EXIT
 
@@ -276,9 +280,9 @@ go_static_parallel() {
         step_end
         local at="?" took="?"
         read -r at took <"$dir/$i.time" || true
-        printf '\n==> go: %s［%s 開始］\n' "${go_static_names[$i]}" "$at"
+        printf '\n==> go: %s\n' "${go_static_names[$i]}"
         cat "$dir/$i.log" || true
-        printf '<== %s 秒：go: %s\n' "$took" "${go_static_names[$i]}"
+        printf '<== %s 秒（%s 開始）：go: %s\n' "$took" "$at" "${go_static_names[$i]}" || true
         [ "$(cat "$dir/$i.rc" 2>/dev/null)" = 0 ] || failed+=("${go_static_names[$i]}")
     done
     /bin/rm -rf "$dir"
@@ -581,7 +585,7 @@ check_quick() {
         stats_timed STATS_QUEUE check_queue_acquire_quick || return $?
     fi
     if quick_is_tiny "$tiny_plan" "$parts"; then
-        echo "quick: 小型改動（沒有 cmd、最多 3 個套件、沒有 web／ops），不等負載閘"
+        echo "quick: 小型改動（改動本身沒有 cmd、最多 3 個套件、沒有 web／ops；固定守門不計），不等負載閘"
         unset CHECK_MAX_LOAD
     else
         load_gate

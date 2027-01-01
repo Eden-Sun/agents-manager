@@ -64,7 +64,7 @@ CI_TEST_ANCESTOR_RC=1 CI_TEST_PATHS_BASE=docs/other.md check "$all" docs/readme.
 printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"scoped web+daemon（沿用完整成功基準 33333333）"}]}' "$CI_BASE" > "$CI_BASE_STATUS"
 check "$all" docs/readme.md
 [ "$(baseline_ref)" = 33333333 ]
-printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"scoped ops（沿用完整成功基準 44444444）"}]}' "$CI_BASE" > "$CI_BASE_STATUS"
+printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"scoped ops（沿用完整成功基準 44444444）；go 快取停用"}]}' "$CI_BASE" > "$CI_BASE_STATUS"
 [ "$(baseline_ref)" = 44444444 ]
 for bad in 'web+daemon（沿用完整成功基準 33333333）' 'scoped foo+bar（沿用完整成功基準 33333333）' 'scoped none+web（沿用完整成功基準 33333333）' 'scoped（沿用完整成功基準 33333333）' 'scoped web+daemon（沿用完整成功基準 3333）' 'foo+bar（沿用完整成功基準 33333333）' 'web+（沿用完整成功基準 33333333）' 'web（沿用完整成功基準 3333）'; do
     printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"%s"}]}' "$CI_BASE" "$bad" > "$CI_BASE_STATUS"

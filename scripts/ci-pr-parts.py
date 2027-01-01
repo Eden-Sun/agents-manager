@@ -45,7 +45,7 @@ if __name__ == "__main__":
         try:
             status = json.loads(Path(sys.argv[2]).read_text())
             latest = next((s for s in status.get("statuses", []) if s.get("context") == "ubuntu-ci"), {})
-            desc = latest.get("description", "")
+            desc = latest.get("description", "").removesuffix("；go 快取停用")
             if latest.get("state") == "success":
                 if desc == "ob+ops+web+daemon+go 全綠":
                     print(status["sha"])
