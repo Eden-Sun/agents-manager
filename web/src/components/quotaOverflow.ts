@@ -66,36 +66,56 @@ function titleFloor(title: HTMLElement, sub: HTMLElement): number {
   return Math.max(name, fixed + px(getComputedStyle(title).paddingLeft))
 }
 
-function squeezeTitle(title: HTMLElement, widths: number[], available: number, room: (v: number) => number, keep: number, hidden: boolean[]): boolean[] {
+function spare(wrap: HTMLElement, open: HTMLElement): number {
+  let available = budget(wrap, open)
+  for (const el of open.children) {
+    if (!el.matches('.quota-more, .quota-hp')) available -= outerWidth(el as HTMLElement)
+  }
+  return available
+}
+
+function reclaimable(title: HTMLElement, sub: HTMLElement, wrap: HTMLElement): number {
+  const spareTitle = boxWidth(title) - titleFloor(title, sub)
+  const max = getComputedStyle(wrap).maxWidth
+  const headroom = max.endsWith('px') ? px(max) - (boxWidth(wrap) || wrap.clientWidth) : Infinity
+  return Math.floor(Math.min(spareTitle, headroom))
+}
+
+function squeezeTitle(title: HTMLElement, wrap: HTMLElement, open: HTMLElement, fits: (available: number) => boolean[], widths: number[], hidden: boolean[]): boolean[] {
   const sub = title.querySelector<HTMLElement>(':scope > .main-title-sub')
   if (!sub) return hidden
   const full = boxWidth(title)
-  const give = Math.floor(full - titleFloor(title, sub))
-  if (give <= 0) return hidden
-  const wider = hiddenCells(widths, room(available + give), QUOTA_MORE_PX, keep)
-  const used = widths.reduce((sum, w, i) => sum + (wider[i] ? 0 : w), wider.includes(true) ? QUOTA_MORE_PX : 0)
-  const need = Math.min(give, Math.ceil(used - available))
-  if (need <= 0) return hidden
-  title.style.width = `${full - need}px`
+  const give = reclaimable(title, sub, wrap)
+  const available = spare(wrap, open)
+  let best = hidden
+  let bestGive = 0
+  for (let g = 1; g <= give; g++) {
+    const next = fits(available + g)
+    if (count(next) < count(best)) {
+      best = next
+      bestGive = g
+    }
+  }
+  if (!bestGive) return hidden
+  const used = widths.reduce((sum, w, i) => sum + (best[i] ? 0 : w), best.includes(true) ? QUOTA_MORE_PX : 0)
+  title.style.width = `${full - Math.min(bestGive, Math.ceil(used - available))}px`
   title.setAttribute('data-squeezed', '')
-  return wider
+  const actual = fits(spare(wrap, open))
+  if (count(actual) < count(hidden)) return actual
+  release(title)
+  return hidden
 }
 
 function fit(wrap: HTMLElement, open: HTMLElement): number {
   const title = titleOf(wrap)
   release(title)
-  const more = open.querySelector<HTMLElement>(':scope > .quota-more')
   const cells = [...open.querySelectorAll<HTMLElement>(':scope > .quota-hp')]
   for (const c of cells) c.removeAttribute('data-overflow')
-  let available = budget(wrap, open)
-  for (const el of open.children) {
-    if (el !== more && !el.classList.contains('quota-hp')) available -= outerWidth(el as HTMLElement)
-  }
-  const room = (v: number) => (wrap.clientWidth > 0 ? Math.max(v, 1) : v)
   const widths = cells.map(outerWidth)
   const keep = cells.findIndex((c) => c.matches('.focused, [data-focused]'))
-  let hidden = hiddenCells(widths, room(available), QUOTA_MORE_PX, keep)
-  if (title && hidden.includes(true)) hidden = squeezeTitle(title, widths, available, room, keep, hidden)
+  const fits = (available: number) => hiddenCells(widths, wrap.clientWidth > 0 ? Math.max(available, 1) : available, QUOTA_MORE_PX, keep)
+  let hidden = fits(spare(wrap, open))
+  if (title && hidden.includes(true)) hidden = squeezeTitle(title, wrap, open, fits, widths, hidden)
   cells.forEach((c, i) => c.toggleAttribute('data-overflow', hidden[i]))
   return count(hidden)
 }
@@ -138,6 +158,7 @@ export function useQuotaOverflow(wrap: RefObject<HTMLElement | null>, enabled: b
       if (title) cancelAnimationFrame(frame)
       content?.disconnect()
       size?.disconnect()
+      release(title)
     }
   })
   return count

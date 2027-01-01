@@ -1,6 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { useState } from 'react'
 import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { sharedMock } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
@@ -325,12 +326,12 @@ it('.quota-open 縮成剛好包住格子後，反覆調寬調窄結果只由外�
   }
 })
 
-function headLayout(total: () => number, cellWidths: number[], badge = 0): () => void {
+function headLayout(total: () => number, cellWidths: number[], badge = 0, name = 150): () => void {
   const proto = HTMLElement.prototype as unknown as Record<string, unknown>
   const saved = (['offsetWidth', 'clientWidth'] as const).map((n) => [n, Object.getOwnPropertyDescriptor(proto, n)] as const)
   const titleWidth = (el: HTMLElement) => {
     if (el.style.width) return Number.parseFloat(el.style.width)
-    return el.querySelector<HTMLElement>(':scope > .main-title-sub')?.style.display === 'none' ? 150 : 250
+    return el.querySelector<HTMLElement>(':scope > .main-title-sub')?.style.display === 'none' ? name : 250
   }
   Object.defineProperty(proto, 'offsetWidth', {
     configurable: true,
@@ -354,11 +355,12 @@ function headLayout(total: () => number, cellWidths: number[], badge = 0): () =>
   }
 }
 
-async function mountHead() {
-  mockApi(sharedMock)
-  resetStoreForTest()
-  useStore.setState({ quota: { claude: reading, codex: reading, grok: reading }, identities: [] } as never)
-  await mount(
+let dropStrip = () => {}
+
+function Head() {
+  const [strip, setStrip] = useState(true)
+  dropStrip = () => setStrip(false)
+  return (
     <div className="main-head">
       <div className="main-title">
         <div className="main-title-row">lead</div>
@@ -366,10 +368,18 @@ async function mountHead() {
           <span className="turn-error-badge">!</span>
         </div>
       </div>
-      <QuotaStrip />
-    </div>,
+      {strip ? <QuotaStrip /> : null}
+    </div>
   )
-  await until(() => cells().length === 3, '三格')
+}
+
+async function mountHead(extra: Record<string, typeof reading> = {}) {
+  mockApi(sharedMock)
+  resetStoreForTest()
+  useStore.setState({ quota: { claude: reading, codex: reading, grok: reading, ...extra }, identities: [] } as never)
+  await mount(<Head />)
+  const total = 3 + Object.keys(extra).length
+  await until(() => cells().length === total, '額度格')
 }
 
 const head = () => document.querySelector<HTMLElement>('.main-title')!
@@ -399,5 +409,47 @@ it('讓出全部也放不下任何一格、或徽章佔著第二行：標題不�
       await unmountAll()
       restore()
     }
+  }
+})
+
+it('讓寬反而讓露出的格子變少時不讓', async () => {
+  const restore = headLayout(() => 250 + 221, [190, 90, 90, 90], 0, 230)
+  try {
+    await mountHead({ agy: reading })
+    assert.deepEqual(hiddenNow(), [true, false, false, true])
+    assert.equal(head().style.width, '')
+    assert.equal(head().hasAttribute('data-squeezed'), false)
+  } finally {
+    restore()
+  }
+})
+
+it('額度列被 max-width 卡住時，讓出的寬度只算到上限', async () => {
+  for (const [max, width, shown] of [[290, '', 2], [320, '230px', 3]] as const) {
+    const style = document.head.appendChild(document.createElement('style'))
+    style.textContent = `.quota-strip { max-width: ${max}px }`
+    const restore = headLayout(() => 250 + 281, [100, 100, 100])
+    try {
+      await mountHead()
+      assert.equal(head().style.width, width, `${max}`)
+      assert.equal(hiddenNow().filter((h) => !h).length, shown, `${max}`)
+    } finally {
+      await unmountAll()
+      restore()
+      style.remove()
+    }
+  }
+})
+
+it('額度列拿掉後，標題的寬度與記號一起還原', async () => {
+  const restore = headLayout(() => 250 + 281, [100, 100, 100])
+  try {
+    await mountHead()
+    assert.equal(head().style.width, '230px')
+    await act(async () => dropStrip())
+    assert.equal(head().style.width, '')
+    assert.equal(head().hasAttribute('data-squeezed'), false)
+  } finally {
+    restore()
   }
 })
