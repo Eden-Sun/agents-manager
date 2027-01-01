@@ -28,3 +28,19 @@ func TestAFullModelWeekWithoutAResetExpiresLikeTheWeeklyReading(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExpiredModelWeekDoesNotCountAgainstTheReserve(t *testing.T) {
+	observed := qm.FormatTime(now.Add(-8 * 24 * time.Hour))
+	w := &qm.Window{UsedPct: 100, ObservedAt: &observed}
+	for model, q := range map[string]*qm.Quota{
+		"claude-fable-5-2": {Fable: w, UpdatedAt: qm.FormatTime(now)},
+		"claude-argon-1":   {ArgonWeekly: w, UpdatedAt: qm.FormatTime(now)},
+	} {
+		reading := ReadingFor("claude", model, q, false, false, now)
+		got := Rank([]Input{{ID: "a", Key: "claude", Pool: config.PoolMain, Model: model, Reading: reading}},
+			[]config.ExecutorRuleCfg{rule("claude", config.ExecutorRuleFields{ReservePct: 10})}, "", nil)
+		if got[0].Drop != "" {
+			t.Errorf("%s: %q", model, got[0].Drop)
+		}
+	}
+}
