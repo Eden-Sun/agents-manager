@@ -73,7 +73,7 @@ test('被夾掉的提問：第一下展開，第二下才捲到那則', async ()
   }
 })
 
-test('手機上提問浮窗是輸入列上方的正常流一行，不再浮在訊息上；× 在手機上看得到', () => {
+test('手機上提問浮窗是輸入列上方的正常流條，不再浮在訊息上；× 在手機上看得到', () => {
   const css = readFileSync(new URL('./chatPanel.css', import.meta.url), 'utf8')
   const at = css.indexOf('.lastq-host {')
   assert.ok(at > 0, '手機列要有 .lastq-host')
@@ -81,5 +81,17 @@ test('手機上提問浮窗是輸入列上方的正常流一行，不再浮在�
   assert.match(phone, /^@media \(width <= 640px\)/)
   assert.match(phone, /\.lastq-slot \{\s*position: static;/)
   assert.match(phone, /\.lastq button\.lastq-x \{\s*display: grid;/)
-  assert.match(phone, /\.lastq-body \{[^}]*-webkit-line-clamp: 1;/)
+  assert.match(phone, /\.lastq-text \{[^}]*-webkit-line-clamp: 2;/)
+})
+
+test('標籤和時間包成一個騎在上邊框的小標題，提問文字吃滿整條寬度', async () => {
+  await renderAsk('短問題')
+  const cap = document.querySelector('.lastq-cap')!
+  assert.deepEqual([...cap.children].map((c) => c.className), ['lastq-tag', 'lastq-time'])
+  assert.equal(document.querySelector('.lastq-body > .lastq-text')!.textContent, '短問題')
+  const css = readFileSync(new URL('./chatPanel.css', import.meta.url), 'utf8')
+  assert.match(css, /\.lastq-cap,\s*\.lastq-text \{\s*display: contents;/)
+  const phone = css.slice(css.indexOf('.lastq-host {'))
+  assert.match(phone, /\.lastq-cap \{[^}]*position: absolute;[^}]*top: 0;[^}]*right: 12px;[^}]*background: var\(--bg-panel\);[^}]*transform: translateY\(-50%\);/)
+  assert.match(phone, /\.lastq \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;[^}]*overflow: visible;/)
 })

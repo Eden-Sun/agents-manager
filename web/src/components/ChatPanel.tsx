@@ -611,7 +611,8 @@ export function LastAskPeek({ msg, turnId, onJump }: { msg: Message; turnId: str
   useLayoutEffect(() => {
     const el = bodyRef.current
     if (!el || ui.open) return
-    setClamped(el.scrollHeight - el.clientHeight > 2)
+    const text = el.firstElementChild ?? el
+    setClamped(Math.max(el.scrollHeight - el.clientHeight, text.scrollHeight - text.clientHeight) > 2)
   }, [msg.content, ui.open])
 
   if (ui.closed) return null
@@ -623,10 +624,12 @@ export function LastAskPeek({ msg, turnId, onJump }: { msg: Message; turnId: str
     <div className="lastq-slot">
       <div className={`lastq${ui.open ? ' open' : ''}`} role="region" aria-label={t('這回合的提問')}>
         <div className="lastq-head">
-          <span className="lastq-tag">{t('這回合的提問')}</span>
-          <time className="lastq-time" dateTime={msg.created_at} title={msgTimeTitle(msg.created_at)}>
-            {msgTimeLabel(msg.created_at, today)}
-          </time>
+          <span className="lastq-cap">
+            <span className="lastq-tag">{t('這回合的提問')}</span>
+            <time className="lastq-time" dateTime={msg.created_at} title={msgTimeTitle(msg.created_at)}>
+              {msgTimeLabel(msg.created_at, today)}
+            </time>
+          </span>
           {clamped ? <span className="lastq-hint">{ui.open ? t('再點一下 · 捲到這則') : t('點一下 · 展開全文')}</span> : null}
           <button
             type="button"
@@ -653,7 +656,7 @@ export function LastAskPeek({ msg, turnId, onJump }: { msg: Message; turnId: str
             setUi((u) => ({ ...u, open: false }))
           }}
         >
-          {body}
+          <span className="lastq-text">{body}</span>
         </button>
       </div>
     </div>
