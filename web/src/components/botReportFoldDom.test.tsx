@@ -144,7 +144,7 @@ test('the answer to a daemon notification stays whole, a dispatch report folds, 
     ask('live', '再修 D5'),
     reply({ id: 'a-live', turn_id: 'live' }),
   ]
-  const turns = reportTurnIds(list, 'live')
+  const turns = reportTurnIds(list, 'live', { expertMember: true, parentId: null })
   for (const [id, folded] of [['a-result', false], ['a-alert', false], ['a-dispatch', true], ['a-live', false]] as const) {
     const msg = list.find((x) => x.id === id)!
     const el = await mount(<Bubble msg={msg} report={isBotReport(msg, turns)} />)

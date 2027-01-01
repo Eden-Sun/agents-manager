@@ -107,6 +107,7 @@ import { quotedFrom } from '../lib/agmQuote'
 import { relayProjectLabels, relaySource } from '../lib/relaySource'
 import { relayPreview } from '../lib/relayPreview'
 import { relayFromName } from '../lib/relayFromName'
+import { isExpertBot } from '../store/unread'
 import { isBotReport, reportPreview, reportTurnIds } from '../lib/botReport'
 import { pastedFiles } from '../lib/pasteFiles'
 import { driftFieldsLabel, driftTitle, runningFast, runtimeDrift, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
@@ -790,7 +791,9 @@ function MessageList({ botId, askHost }: { botId: string; askHost: HTMLDivElemen
   const turnId = phone
     ? (!working && !inFlight && completedAnswered ? phoneAskTurn(list, latestCompletedTurnId) : null)
     : inFlightTurnId
-  const reports = useMemo(() => reportTurnIds(messages ?? [], inFlightTurnId), [messages, inFlightTurnId])
+  const expertMember = useStore((s) => isExpertBot(s.bots.find((b) => b.id === botId), s.projects))
+  const parentId = useStore((s) => s.bots.find((b) => b.id === botId)?.parent_bot_id ?? null)
+  const reports = useMemo(() => reportTurnIds(messages ?? [], inFlightTurnId, { expertMember, parentId }), [messages, inFlightTurnId, expertMember, parentId])
   const recentIds = useMemo(() => new Set((messages ?? []).slice(-AUTO_TRANSLATE_RECENT).map((m) => m.id)), [messages])
   const lastAsk = turnId ? lastAskOf(list, turnId) : null
   const askVisible = useMsgVisible(tail.ref, lastAsk?.id ?? null, list.length)

@@ -571,6 +571,7 @@ export interface Message {
   attachments: Attachment[]
   relay_from: string | null
   relay_unverified?: boolean
+  relay_tracked?: boolean
   relay_from_name?: string | null
   via_cluster?: string | null
   assignee_bot_id?: string | null

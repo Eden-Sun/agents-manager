@@ -78,6 +78,7 @@ import { attachPhoneUseSocket } from '../lib/phoneUse'
 import { gateFrame } from './frameSeen'
 import { applyUpstreamItem, loadUpstreamUpdates, type UpstreamItem } from './upstreamUpdate'
 import { dropHostModels, modelsKey, saveLastModels, shouldFetchModels, type ModelsCache, type ModelsMetaCache } from './modelsCache'
+import { markRelayTracked } from '../lib/relayTracked'
 import { byTime, capList, keptAfterPage, oldestByInsert, pruneTurns, reuseUnchanged, upsertSorted } from './lists'
 import { recoverLostCursor } from './pageCursor'
 import { type CapFloors, capFor, clearFloor, raiseFloor } from './messageCap'
@@ -1054,6 +1055,7 @@ export const useStore = create<StoreState>((set, get) => {
     for (const b of st.bots) runs[b.id] = st.runs.find((r) => r.bot_id === b.id) ?? null
     set((s) => {
       const turns = { ...s.turns }
+      let messages = s.messages
       const listed = new Set(st.turns.map((t) => t.id))
       const inSnapshot = new Set(st.bots.map((b) => b.id))
       for (const [botId, map] of Object.entries(turns)) {
@@ -1070,6 +1072,7 @@ export const useStore = create<StoreState>((set, get) => {
         const botId = t.bot_id ?? st.bots.find((b) => runs[b.id]?.id === t.run_id)?.id
         if (!botId) continue
         if (t.status === 'in_flight' && t.run_id !== runs[botId]?.id) continue
+        messages = trackedPatch(messages, botId, { [t.id]: t }).messages ?? messages
         turns[botId] = pruneTurns({ ...(turns[botId] ?? {}), [t.id]: t })
       }
       const selected =
@@ -1114,6 +1117,7 @@ export const useStore = create<StoreState>((set, get) => {
         projectOrder,
         runs,
         turns,
+        messages,
         userQueueLimit: st.user_queue_limit ?? s.userQueueLimit,
         connected: st.connected,
         defaultConnected: st.default_connected,
@@ -3392,7 +3396,10 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         const more: Record<string, boolean> = {}
         const sameShown = (a: Message, b: Message) =>
           a.content === b.content && a.source === b.source && a.incomplete === b.incomplete && a.relay_from === b.relay_from && a.created_at === b.created_at && a.turn_id === b.turn_id && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
-        const grown = upsertSorted(s.messages[botId] ?? [], msg, byTime, sameShown)
+        const held = s.messages[botId] ?? []
+        const known = msg.relay_from == null ? undefined : held.find((m) => m.id === msg.id)?.relay_tracked
+        const [shown] = markRelayTracked([known === undefined ? msg : { ...msg, relay_tracked: known }], s.turns[botId] ?? {})
+        const grown = upsertSorted(held, shown, byTime, sameShown)
         if (grown) {
           const cut = capList(grown, capFor(s.messageCapFloors, botId))
           patch.messages = { ...s.messages, [botId]: cut.list }
@@ -3422,6 +3429,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       if (turn.status !== 'in_flight' && turn.status !== 'queued') clearLiveThrottle(botId, turn.id)
       set((s) => ({
         turns: { ...s.turns, [botId]: pruneTurns({ ...(s.turns[botId] ?? {}), [turn.id]: turn }) },
+        ...trackedPatch(s.messages, botId, { [turn.id]: turn }),
         liveReply:
           turn.status !== 'in_flight' && s.liveReply[botId]?.turnId === turn.id ? withoutKey(s.liveReply, botId) : s.liveReply,
       }))
@@ -3755,6 +3763,13 @@ function withoutKey<T>(map: Record<string, T>, key: string): Record<string, T> {
 }
 
 const SEND_RETRY_WINDOW_MS = 5 * 60 * 1000
+
+function trackedPatch(all: Record<string, Message[]>, botId: string, turns: Record<string, Turn>): { messages?: Record<string, Message[]> } {
+  const held = all[botId]
+  if (!held) return {}
+  const next = markRelayTracked(held, turns)
+  return next === held ? {} : { messages: { ...all, [botId]: next } }
+}
 
 function sendIdIsSpent(turns: Record<string, Turn> | undefined, crid: string): boolean {
   return Object.values(turns ?? {}).some((t) => t.client_request_id === crid && t.status !== 'queued' && t.status !== 'in_flight')
