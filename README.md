@@ -66,6 +66,24 @@ The phone connects to your machine over your own network or Tailscale; you turn 
 - Add a project, add an agent, sign in to an account, switch the model, and read past conversations, all in the web page.
 - The real CLI still runs underneath, with its own tools and your own login. Its terminal screen is one tab away when you want it.
 
+The old way in a terminal, and what you do in AG Man:
+
+| In a terminal | In AG Man |
+|---|---|
+| Typing long or multi-line text is awkward, more so on a phone | Use a normal text box with your phone keyboard, or dictate. Drafts are saved and follow you to your other devices |
+| Messages you queue are tied to that one window | Queue up to three messages while it works, and see them on any device |
+| Pasting an image depends on your terminal app | Paste or attach images and files |
+| Files the agent makes sit in a folder on that machine | They appear beside the chat. Preview web pages, PDFs, and images, or download to the device in your hand |
+| You retype what you are referring to | Reply to one message, or quote part of it |
+| Good ideas and loose ends scroll away | Press **Track** on a message to keep it on a follow-up list |
+| Going back to an earlier point takes a command and a menu | Press rewind on an earlier message of yours (Claude Code and Antigravity; files are not changed back) |
+| You answer questions with arrow keys and numbers | Tap the answer |
+| You check every window to see who is finished | One list shows every agent, with unread marks, and your phone gets a notification |
+| Finding something said last week means scrolling | Search the messages of all your bots |
+| Closing the window ends the session | Close the page; the agents keep running and the history is there when you return |
+| You need the keyboard shortcut to stop it | Press **Interrupt** |
+| Replies come in English | Translate them into Traditional Chinese |
+
 You may still need a terminal once, to install AG Man.
 
 ### 3. Agents on different accounts and models can ask each other
@@ -107,8 +125,8 @@ A single CLI session runs one vendor's tool under one login. AG Man connects sep
 - Antigravity's Claude/GPT quota has its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity). An announced Codex reset shows a countdown.
 
 **Chat**
-- Queue up to three messages while a turn is running. Quote part of a reply, interrupt, rewind, or fork a bot to continue from its context. Rewinding an Antigravity bot works if AG Man started it, and restores the chat only, not files.
-- Dictate in the language you choose (OpenAI or Gemini API, each can back up the other), and translate replies (Claude, OpenAI, or Gemini API).
+- Queue up to three messages while a turn is running. Fork a Claude Code, Codex, or Grok bot to continue from its context in a new one. Rewinding an Antigravity bot works only if AG Man started it.
+- Dictate in the language you choose (OpenAI or Gemini API, each can back up the other), and translate replies into Traditional Chinese (Claude, OpenAI, or Gemini API).
 - Warnings that Codex hides behind "f2 to view" appear in the chat.
 
 **Voice**
