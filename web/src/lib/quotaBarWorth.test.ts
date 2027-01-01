@@ -45,8 +45,7 @@ test('cc1 依 Ultra 的比例推估：金額照月費縮放、倍數與 Ultra �
 })
 
 test('推估那一筆只對得上方案 other 的 claude cc1 的 7d', () => {
-  const table = cc1WeekFromUltra(20)
-  const find = (kind: 'claude' | 'codex', plan: string, pool: 'five_hour' | 'seven_day' | 'fable', identity: string | null) => quotaBarWorth(kind, plan, pool, identity, table)
+  const find = (kind: 'claude' | 'codex', plan: string, pool: 'five_hour' | 'seven_day' | 'fable', identity: string | null) => quotaBarWorth(kind, plan, pool, identity)
   assert.equal(find('claude', 'other', 'seven_day', 'cc1')?.usdPerFull, 450)
   assert.equal(find('claude', 'other', 'five_hour', 'cc1'), null)
   assert.equal(find('claude', 'other', 'fable', 'cc1'), null)
