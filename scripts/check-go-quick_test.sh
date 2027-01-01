@@ -401,6 +401,12 @@ got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
 broken_list '[ "$GOOS" != windows ] || exit 0'
 got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
 [ "$got" = "./... " ] && ok "select: an empty listing selects everything" || bad "select: empty listing: $got"
+mkdir -p "$sel/godaemon/mp"
+sfile mp/mp.go 'package mp\n'
+sfile mp/mp_linux_test.go 'package mp\n\nimport _ "m/lib"\n'
+broken_list '[ "$GOOS" != linux ] || { "'"$realgo"'" "$@" | jq '"'"'select(.ImportPath != "m/mp")'"'"'; exit 0; }'
+got="$(PATH="$tmp/partial:$PATH" selected lib/lib.go)"
+[ "$got" = "./... " ] && ok "select: a package missing from one listing selects everything" || bad "select: missing from linux listings: $got"
 c=cmd/agents-managerd-go
 sfile $c/helper_test.go 'package main\n\nimport "testing"\n\nfunc sharedBox() int { return 1 }\n\nfunc TestHelperFile(t *testing.T) {}\n'
 sfile $c/user_test.go 'package main\n\nimport "testing"\n\nfunc TestUser(t *testing.T) { _ = sharedBox() }\n'

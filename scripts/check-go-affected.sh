@@ -28,11 +28,71 @@ done
 [ -f "$table" ] || all no-cross-read-table
 if grep -rq --include='*.go' '^//go:linkname' .; then all go-linkname; fi
 
+source_list="$(find . \( -name testdata -o -name '_*' -o -name '.?*' \) -prune -o -name '*.go' -print | sed 's#^\./##; s#[^/]*$##; s#/$##' | LC_ALL=C sort -u)" || all source-walk-failed
+arch="$(go env GOARCH 2>/dev/null)" || arch=""
+
+left_out() {
+    local file="$1" os="$2" race="$3" name last prev expr tag value out=""
+    name="${file##*/}"
+    name="${name%.go}"
+    name="${name%_test}"
+    if [[ "$name" == *_* ]]; then
+        name="_${name#*_}"
+        last="${name##*_}"
+        name="${name%_*}"
+        prev="${name##*_}"
+        case "$last" in
+            386 | amd64 | arm | arm64 | loong64 | mips | mipsle | mips64 | mips64le | ppc64 | ppc64le | riscv64 | s390x | wasm)
+                if [ -n "$arch" ] && [ "$last" != "$arch" ]; then return 0; fi
+                last="$prev"
+                ;;
+        esac
+        case "$last" in
+            aix | android | dragonfly | freebsd | illumos | ios | js | netbsd | openbsd | plan9 | solaris | wasip1 | linux | darwin | windows)
+                if [ "$last" != "$os" ]; then return 0; fi
+                ;;
+        esac
+    fi
+    expr="$(sed -n '/^package /q; s#^//go:build ##p' "$file")"
+    [ -n "$expr" ] || return 1
+    while [[ "$expr" =~ ^([^A-Za-z0-9_.]*)([A-Za-z0-9_.]+)(.*)$ ]]; do
+        out+="${BASH_REMATCH[1]}"
+        tag="${BASH_REMATCH[2]}"
+        expr="${BASH_REMATCH[3]}"
+        case "$tag" in
+            cgo | gc | gccgo | go1.* | goexperiment.* | amd64.* | arm64.*) return 1 ;;
+            386 | amd64 | arm | arm64 | loong64 | mips | mipsle | mips64 | mips64le | ppc64 | ppc64le | riscv64 | s390x | wasm)
+                [ -n "$arch" ] || return 1
+                if [ "$tag" = "$arch" ]; then value=1; else value=0; fi
+                ;;
+            unix) if [ "$os" = windows ]; then value=0; else value=1; fi ;;
+            race) if [ "$race" = race ]; then value=1; else value=0; fi ;;
+            "$os") value=1 ;;
+            *) value=0 ;;
+        esac
+        out+="$value"
+    done
+    out+="$expr"
+    [[ "$out" =~ ^[01\ \!\&\|\(\)]+$ ]] || return 1
+    value="$((out))" || return 1
+    [ "$value" = 0 ]
+}
+
 listing() {
-    local cfg out
+    local cfg os race out have missing dir f
     for cfg in linux: linux:race darwin: windows:; do
-        out="$(GOOS="${cfg%:*}" go list -tags="${cfg#*:}" -json ./...)" || return 1
+        os="${cfg%:*}"
+        race="${cfg#*:}"
+        out="$(GOOS="$os" go list -tags="$race" -json ./...)" || return 1
         [ -n "$out" ] || return 1
+        have="$(jq -r --arg base "$base" '.Dir | ltrimstr($base) | ltrimstr("/")' <<<"$out" | LC_ALL=C sort -u)" || return 1
+        missing="$(LC_ALL=C comm -23 <(printf '%s\n' "$source_list") <(printf '%s\n' "$have"))" || return 1
+        while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            for f in "$dir"/*.go; do
+                left_out "$f" "$os" "$race" || return 1
+            done
+        done <<<"$missing"
         printf '%s\n' "$out"
     done
 }
@@ -49,7 +109,7 @@ graph="$(listing | jq -s -c --arg base "$base" '
       tembed: paths((.TestEmbedFiles // [])[], (.XTestEmbedFiles // [])[]) })
 ')" || all go-list-failed
 
-source_dirs="$(find . \( -name testdata -o -name '_*' -o -name '.?*' \) -prune -o -name '*.go' -print | sed 's#^\./##; s#[^/]*$##; s#/$##' | LC_ALL=C sort -u | jq -R . | jq -s -c .)" || all source-walk-failed
+source_dirs="$(jq -R . <<<"$source_list" | jq -s -c .)" || all source-walk-failed
 jq -e --argjson d "$source_dirs" '($d | length) > 0 and ($d - [ .[].dir ] | length) == 0' <<<"$graph" >/dev/null || all incomplete-package-graph
 
 files_json="$(printf '%s\n' "${files[@]}" | jq -R . | jq -s -c 'unique')"
