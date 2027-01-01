@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import winreg
 
 smoke = runpy.run_path(str(pathlib.Path(__file__).with_name("windows-smoke.py")))
@@ -51,22 +50,13 @@ def recheck(token):
     return state["connected"], local["herdr"], tools["claude"]["installed"]
 
 
-def start_herdr_by_recheck(daemon, token, herdr_dir, user):
-    try:
-        connected, herdr, claude = recheck(token)
-        assert (connected, herdr["cli_version"], claude) == (False, None, False), "nothing is installed yet"
-        set_user_path(os.pathsep.join([*user, herdr_dir]))
-        connected, herdr, claude = recheck(token)
-        assert connected and herdr["cli_version"] and herdr["server_version"], "herdr must be found, started and connected"
-        assert not claude
-    except OSError as error:
-        time.sleep(2)
-        try:
-            after = smoke["request"]("GET", "/api/healthz", timeout=5)
-        except OSError as again:
-            after = again
-        print(f"request failed: {error!r}; serve exit code: {daemon.proc.poll()}; healthz 2s later: {after}", flush=True)
-        raise
+def start_herdr_by_recheck(token, herdr_dir, user):
+    connected, herdr, claude = recheck(token)
+    assert (connected, herdr["cli_version"], claude) == (False, None, False), "nothing is installed yet"
+    set_user_path(os.pathsep.join([*user, herdr_dir]))
+    connected, herdr, claude = recheck(token)
+    assert connected and herdr["cli_version"] and herdr["server_version"], "herdr must be found, started and connected"
+    assert not claude
 
 
 def report_pane_claude(token):
@@ -117,7 +107,7 @@ def main():
             daemon = smoke["Daemon"](exe, pathlib.Path(tempfile.gettempdir()) / "agents-managerd-late-herdr.log", "serve")
             daemon.wait_healthy()
             token = smoke["session"]()
-            start_herdr_by_recheck(daemon, token, str(source), user)
+            start_herdr_by_recheck(token, str(source), user)
             print(f"start {round_number}/{ROUNDS}: ok", flush=True)
             if round_number < ROUNDS:
                 daemon.stop()
