@@ -127,6 +127,7 @@ Phone calls and voice meetings do not work on a Windows daemon either, without t
 Also different on Windows:
 
 - Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot open managed child agents.
+- Claude hooks use exec form (`command` + `args`, requiring Claude Code 2.1.139 or newer; fail-closed kill guard `onFailure: "block"` requires 2.1.295 or newer), so paths with spaces work with or without Git Bash. The kill guard covers both the `Bash` and `PowerShell` tools, blocking broad kills (`taskkill /IM`, `/FI`, wildcards, `Stop-Process`/`spps`/`kill` by name or piped process objects, `wmic process ... delete`/`terminate`, `Invoke-CimMethod ... Terminate`, including inside `powershell -Command`/`-EncodedCommand` and `cmd /c`) while allowing literal PIDs and `Get-NetTCPConnection -LocalPort <port>` owners.
 - The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.

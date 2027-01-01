@@ -26,8 +26,9 @@ const KILLALLDeny = "擋下 killall：killall 一律不准用（會殺掉同名�
 const HowTo = "只殺自己記下的 PID 或 port：`lsof -ti :PORT | xargs kill`，或 `kill <自己啟動時記下的 PID>`。不要用 pkill／killall 比對寬鬆的字串。"
 
 type ctx struct {
-	notes              []string
-	lenientKillTargets bool
+	notes                 []string
+	lenientKillTargets    bool
+	allowOwningProcessVar bool
 }
 
 func (c *ctx) note(s string) {
@@ -155,6 +156,12 @@ func checkDepth(cmd string, depth int, c *ctx) Verdict {
 		return v
 	}
 	for i := range script.cmds {
+		if v, handled := checkWindowsSimple(script.cmds, i, script.subs, depth, c); handled {
+			if v.Denied {
+				return v
+			}
+			continue
+		}
 		if v := checkSimple(&script.cmds[i], depth, c); v.Denied {
 			return v
 		}
@@ -688,6 +695,7 @@ type doc struct {
 type simple struct {
 	words []string
 	docs  []doc
+	sep   rune
 }
 
 type script struct {
@@ -895,6 +903,7 @@ func parseShell(cmd string) script {
 	has := false
 	var pending []pendingDoc
 	lineCmds, lineSubs := 0, 0
+	var nextSep rune
 	i := 0
 	single, double := false, false
 	failed := ""
@@ -946,8 +955,13 @@ scan:
 			case c == '"':
 				double = false
 			case c == '\\' && i+1 < len(chars):
-				i++
-				cur = append(cur, chars[i])
+				next := chars[i+1]
+				if next == '"' || next == '\\' || next == '$' || next == '`' || next == '\n' {
+					i++
+					cur = append(cur, next)
+				} else {
+					cur = append(cur, c)
+				}
 			default:
 				cur = append(cur, c)
 			}
@@ -960,8 +974,12 @@ scan:
 				double = true
 				has = true
 			case c == '\\' && i+1 < len(chars):
-				i++
-				cur = append(cur, chars[i])
+				if len(cur) >= 2 && isASCIIAlpha(cur[0]) && cur[1] == ':' && chars[i+1] != ' ' && chars[i+1] != '\t' && chars[i+1] != '\r' && chars[i+1] != '\n' {
+					cur = append(cur, c)
+				} else {
+					i++
+					cur = append(cur, chars[i])
+				}
 				has = true
 			case c == '#' && !has:
 				for i < len(chars) && chars[i] != '\n' {
@@ -990,8 +1008,13 @@ scan:
 			case c == ';' || c == '&' || c == '|' || c == '\n' || c == '(' || c == ')':
 				flushWord()
 				if len(words) > 0 {
-					raw = append(raw, simple{words: words})
+					raw = append(raw, simple{words: words, sep: nextSep})
 					words = nil
+					nextSep = c
+				} else if c == '|' && nextSep == '|' {
+					nextSep = ';'
+				} else if c == '(' || c == ')' {
+					nextSep = c
 				}
 				if c == '\n' {
 					if len(pending) == 0 {
@@ -1020,14 +1043,14 @@ scan:
 	} else {
 		flushWord()
 		if len(words) > 0 {
-			raw = append(raw, simple{words: words})
+			raw = append(raw, simple{words: words, sep: nextSep})
 		}
 	}
 	for _, sm := range raw {
 		w, docs := stripRedirects(sm.words)
 		all := append(append([]doc{}, sm.docs...), docs...)
 		if len(w) > 0 {
-			s.cmds = append(s.cmds, simple{words: w, docs: all})
+			s.cmds = append(s.cmds, simple{words: w, docs: all, sep: sm.sep})
 		}
 	}
 	s.subs = subs

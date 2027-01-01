@@ -420,18 +420,27 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	}
 	switch kinds.Harness(bot.Kind) {
 	case "claude":
-		cmd := shellJoin(parts("claude"))
-		statusline := ""
-		if !isWindows {
-			statusline = shellJoin(StatuslineParts(parts("claude")))
-		}
+		hookParts := parts("claude")
 		timeZone := d.agentsConfig(ctx).TimeZone()
-		settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
-		withRoleConnectors(settings, bot)
-		withAcceptEditsMvAllow(settings, bot)
-		withKillGuard(settings, cmd)
-		if d.InterruptHook(ctx, localHost) {
-			withInterruptHook(settings, cmd)
+		var settings map[string]any
+		if isWindows {
+			settings = claudeSettingsWindows(hookParts, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+			withRoleConnectors(settings, bot)
+			withAcceptEditsMvAllow(settings, bot)
+			withWindowsKillGuard(settings, hookParts)
+			if d.InterruptHook(ctx, localHost) {
+				withWindowsInterruptHook(settings, hookParts)
+			}
+		} else {
+			cmd := shellJoin(hookParts)
+			statusline := shellJoin(StatuslineParts(hookParts))
+			settings = ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+			withRoleConnectors(settings, bot)
+			withAcceptEditsMvAllow(settings, bot)
+			withKillGuard(settings, cmd)
+			if d.InterruptHook(ctx, localHost) {
+				withInterruptHook(settings, cmd)
+			}
 		}
 		if restricted != nil {
 			if bot.InjectHooks == 0 {
