@@ -2,6 +2,11 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+if ! command -v go >/dev/null 2>&1; then
+    for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
+        [ -d "$d" ] && PATH="$d:$PATH"
+    done
+fi
 table="$root/scripts/go-cross-reads.tsv"
 mode=closure
 if [ "${1:-}" = --direct ]; then mode=direct; fi
@@ -25,6 +30,10 @@ while IFS= read -r f; do
 done
 [ "${#files[@]}" -gt 0 ] || exit 0
 
+if ! command -v go >/dev/null 2>&1; then
+    echo "check-go-affected: 找不到 go（PATH、~/.local/go/bin、~/go/bin），全部都跑" >&2
+    all no-go
+fi
 [ -f "$table" ] || all no-cross-read-table
 if grep -rq --include='*.go' '^//go:linkname' .; then all go-linkname; fi
 

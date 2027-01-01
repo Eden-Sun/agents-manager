@@ -389,7 +389,10 @@ quick_plan="$(printf 'godaemon/cmd/agents-managerd-go/testdata/c.json\n' | bash 
 sfile lib/link.go 'package lib\n\nimport _ "unsafe"\n\n//go:linkname x runtime.nanotime\nfunc x() int64\n'
 want "go:linkname selects everything" "./... " lib/lib.go
 rm "$sel/godaemon/lib/link.go"
-realgo="$(command -v go)"
+realgo="$(command -v go || true)"
+[ -n "$realgo" ] || realgo="$HOME/.local/go/bin/go"
+got="$(printf 'godaemon/lib/lib.go\n' | env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$sel/scripts/check-go-affected.sh" 2>"$tmp/nogo.err")"
+[ "$got" = ./... ] && grep -q '找不到 go' "$tmp/nogo.err" && ok "select: no go anywhere selects everything and says so" || bad "select: no go: $got $(cat "$tmp/nogo.err")"
 mkdir -p "$tmp/partial"
 broken_list() {
     printf '#!/usr/bin/env bash\nif [ "$1" = list ]; then %s; fi\nexec "%s" "$@"\n' "$1" "$realgo" >"$tmp/partial/go"
