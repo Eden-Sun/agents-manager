@@ -1,6 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { toRun } from '../api/normalize'
 import { ChatPanel } from './ChatPanel'
@@ -8,7 +8,8 @@ import { ChatPanel } from './ChatPanel'
 const CONTENT_H = 10000
 const VIEW_H = 500
 const geo = new WeakMap<Element, number>()
-const maxTop = () => CONTENT_H - VIEW_H
+let contentH = CONTENT_H
+const maxTop = () => contentH - VIEW_H
 
 let realMatchMedia: typeof window.matchMedia
 let realResizeObserver: unknown
@@ -41,7 +42,7 @@ class FakeResizeObserver {
 
 function installGeometry() {
   for (const k of GEOMETRY_KEYS) realGeometry.set(k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k))
-  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => CONTENT_H })
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => contentH })
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => VIEW_H })
   Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
     configurable: true,
@@ -78,6 +79,7 @@ afterEach(async () => {
   window.matchMedia = realMatchMedia
   globalThis.ResizeObserver = realResizeObserver as typeof ResizeObserver
   callbacks.clear()
+  contentH = CONTENT_H
   restoreGeometry()
 })
 
@@ -189,6 +191,49 @@ test('貼底時點展開的提問再點一下捲到那則，訊息列的貼底�
   flushResizeObservers()
   await settle(20)
   assert.equal(list.scrollTop, topInContent - 72, '跳到那則，沒被貼底釘回底部')
+})
+
+async function jumpFromBar(topInContent: number) {
+  installMatchMedia(1440)
+  installGeometry()
+  seed('b1')
+  fakeApi((req) => (req.path.includes('/ledger?status=open')
+    ? { items: [{ id: 'li1', code: 'L1', code_no: 1, project_id: 'p1', source_message_id: 'b1-ask', ordinal: 0, title: '追蹤項', status: 'following', version: 1, updated_at: iso(0) }] }
+    : undefined))
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await until(() => document.querySelector('.track-summary') !== null, '追蹤列出現')
+  const list = msgList()
+  assert.equal(list.scrollTop, maxTop(), '進來時貼在底部')
+  list.scrollTo = ((o: ScrollToOptions) => {
+    const from = list.scrollTop
+    list.scrollTop = o.top ?? 0
+    if (list.scrollTop !== from) list.dispatchEvent(new Event('scroll', { bubbles: true }))
+  }) as typeof list.scrollTo
+  const target = document.querySelector<HTMLElement>('[data-msg-id="b1-ask"]')!
+  target.getBoundingClientRect = () => ({ top: topInContent - list.scrollTop, bottom: topInContent - list.scrollTop + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: 0, toJSON() {} }) as DOMRect
+  await click(document.querySelector('.track-summary')!)
+  await click(document.querySelector('.track-jump')!)
+  return list
+}
+
+async function newReply() {
+  contentH += 600
+  await act(async () => useStore.setState((s) => ({ messages: { ...s.messages, b1: [...s.messages.b1!, msg('b1-new', 'b1', 'assistant', 'b1-t2', '新回答', 200) as never] } })))
+  await settle(20)
+}
+
+test('追蹤列跳到的訊息已在最後一屏：畫面沒動，之後的新訊息照樣貼底', async () => {
+  const list = await jumpFromBar(CONTENT_H - 200)
+  assert.equal(list.scrollTop, maxTop(), '目標已在最後一屏，捲不動')
+  await newReply()
+  assert.equal(list.scrollTop, maxTop(), '新訊息進來仍貼底')
+})
+
+test('追蹤列跳到上面的訊息：停在那則，新訊息進來不拉回底部', async () => {
+  const list = await jumpFromBar(3000)
+  assert.equal(list.scrollTop, 3000 - 72)
+  await newReply()
+  assert.equal(list.scrollTop, 3000 - 72)
 })
 
 test('切換 bot：浮窗換成新 bot 的提問、展開狀態不帶過去，且只剩一顆', async () => {

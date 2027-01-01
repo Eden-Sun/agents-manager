@@ -799,10 +799,11 @@ function MessageList({ botId, askHost }: { botId: string; askHost: HTMLDivElemen
     const box = tail.ref.current
     const el = box?.querySelector(`[data-msg-id="${CSS.escape(id)}"]`)
     if (!box || !(el instanceof HTMLElement)) return false
-    tail.release()
-    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 72
+    const target = Math.max(0, Math.min(top, box.scrollHeight - box.clientHeight))
+    if (Math.abs(target - box.scrollTop) >= 1) tail.release()
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    box.scrollTo({ top: Math.max(0, top - 72), behavior: still ? 'auto' : 'smooth' })
+    box.scrollTo({ top: target, behavior: still ? 'auto' : 'smooth' })
     setFlashId(null)
     requestAnimationFrame(() => setFlashId(id))
     return true
