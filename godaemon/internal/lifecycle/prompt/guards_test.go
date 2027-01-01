@@ -552,11 +552,7 @@ func TestALoginScreenRefusalIsReportedAndOtherDialogsAreNot(t *testing.T) {
 
 func TestAMuseAtItsLoginScreenIsReportedByTheFinalGuard(t *testing.T) {
 	t.Parallel()
-	screen, err := os.ReadFile("../../composer/testdata/muse-1.4.28-login.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := newGuardEnv(t, "muse", string(screen))
+	e := newGuardEnv(t, "muse", fixture(t, "muse-1.4.28-login.txt"))
 	var refused []string
 	e.g.SetLoginRefused(func(_ context.Context, b db.Bot, _ *db.Run) { refused = append(refused, b.ID) })
 	reason, ok := e.final(t)
