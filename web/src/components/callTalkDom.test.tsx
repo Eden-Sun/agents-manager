@@ -9,6 +9,7 @@ import { minimizeVoiceCallSheet, resetVoiceCallForTest, setVoiceCallDepsForTest,
 import { markRewound } from '../lib/rewind'
 import { parseCallTalk } from '../lib/callTalk'
 import type { Message } from '../api/types'
+import type { VoiceCallCallbacks } from '../api/voiceCall'
 
 const reset = () => {
   fakeApi(() => undefined)
@@ -168,11 +169,13 @@ test('倒回時還在收話的通話不標成已倒回，收完的照標', () =>
   assert.deepEqual(marked({ open: false, ended_at: '2026-01-05T09:01:00.000Z' }), ['now', 'now'])
 })
 
-test('還沒有任何一句、Bot 又在做事時，全頁也說明會晚一點才出現', async () => {
+test('Bot 在做事時全頁先顯示畫面上的話，transcript 到了就換成正式那一句', async () => {
+  let cb!: VoiceCallCallbacks
   setVoiceCallDepsForTest({
     support: () => 'ok',
     startAudio: async () => ({ play() {}, stop() {} }),
-    connect: (_id, cb) => {
+    connect: (_id, given) => {
+      cb = given
       cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
       return { sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }
     },
@@ -182,10 +185,21 @@ test('還沒有任何一句、Bot 又在做事時，全頁也說明會晚一點�
     await startVoiceCall('b1', 'demo')
   })
   await settle()
-  assert.equal(root.querySelector('.vc-late-note'), null)
   await act(async () => useStore.setState({ runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'working' } } } as never))
-  assert.match(root.querySelector('.vc-sheet .vc-late-note')?.textContent ?? '', /會晚一點才出現/)
-  assert.equal(root.querySelector('.vc-sheet .call-lines'), null)
+  const at = '2026-01-05T09:00:01.000Z'
+  await act(async () => {
+    cb.onSaid?.({ call_id: 'c1', seq: 1, who: 'user', text: '第0句', after: at, at })
+    cb.onSaid?.({ call_id: 'c1', seq: 2, who: 'claude', text: '第1句', after: at, at })
+  })
+  const sheet = root.querySelector('.vc-sheet')!
+  assert.deepEqual(texts(sheet, '.call-text'), ['第0句', '第1句'])
+  assert.equal(sheet.querySelectorAll('.call-line.live').length, 2)
+  assert.equal(root.querySelector('.vc-late-note'), null)
+  const first = sheet.querySelector('.call-line')
+  await act(async () => noteCallTalk('b1', talk(1)))
+  assert.deepEqual(texts(sheet, '.call-text'), ['第0句', '第1句'])
+  assert.deepEqual(Array.from(sheet.querySelectorAll('.call-line')).map((e) => e.classList.contains('live')), [false, true])
+  assert.equal(sheet.querySelector('.call-line'), first)
 })
 
 test('通話列顯示最新一句，全頁顯示對話；別通電話的話不會混進來', async () => {

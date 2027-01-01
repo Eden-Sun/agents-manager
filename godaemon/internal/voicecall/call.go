@@ -112,6 +112,7 @@ type Call struct {
 	timing      greetTiming
 	result      string
 	trace       trace
+	talk        liveTalk
 }
 
 func (c *Call) attach() *Link {
@@ -622,6 +623,9 @@ func (c *Call) typeStart(ctx context.Context, dev Device) (ending, bool) {
 		return end, false
 	}
 	c.before, c.beforeEnded, c.typed = startAnswer(screen), endedText(screen), true
+	if c.meeting == nil {
+		c.talk.skip(screen, time.Now())
+	}
 	sent := false
 	defer func() {
 		if !sent {
@@ -786,10 +790,12 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})
 			c.mu.Unlock()
 		}
+		at := time.Now()
 		screen, _, end, ok := c.look(ctx)
 		if !ok {
 			return end
 		}
+		c.caption(screen, at)
 		call := readCall(screen)
 		if call.shown {
 			missing = 0
