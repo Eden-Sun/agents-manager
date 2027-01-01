@@ -354,6 +354,29 @@ worktree
 check "沒遮蔽：六支讀 module 外的探針都是綠的" "$(probed 1)" "method:green starter:green funcvar:green value:green alias:green literal:green "
 check "遮蔽下：六支都紅（重試也不能轉綠）" "$(probed 0)" "method:red starter:red funcvar:red value:red alias:red literal:red "
 
+worktree
+check "cp 只複製到一半就失敗：不用快取" "$(cp() { command cp "$@"; return 1; }; prepared)" 1
+
+H="$TMP/hash"
+datahash() { env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$HERE/go-test-mtimes.py" "$H"; }
+rehashed() {
+    /bin/rm -rf "${H:?}"
+    mkdir -p "$H/testdata"
+    echo one >"$H/a.txt"
+    echo 'package p' >"$H/p.go"
+    echo 'package q' >"$H/testdata/q.go"
+    chmod 644 "$H/a.txt"
+    local before
+    before="$(datahash)"
+    eval "$1"
+    [ "$(datahash)" = "$before" ] && echo same || echo changed
+}
+check "資料雜湊：什麼都沒改" "$(rehashed true)" same
+check "資料雜湊：含檔名" "$(rehashed 'mv "$H/a.txt" "$H/b.txt"')" changed
+check "資料雜湊：含權限" "$(rehashed 'chmod 755 "$H/a.txt"')" changed
+check "資料雜湊：含 testdata 下的 .go" "$(rehashed 'echo "package r" >"$H/testdata/q.go"')" changed
+check "資料雜湊：不含要編譯的 .go" "$(rehashed 'echo "package r" >"$H/p.go"')" same
+
 GO_SCRIPTS_DIR="$TMP/nowhere"
 check "normalize 失敗就改成不快取" "$(go_cache_prepare 2>/dev/null; echo "${CHECK_GO_UNCACHED:-0}")" 1
 
