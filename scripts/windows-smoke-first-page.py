@@ -23,8 +23,10 @@ wait = smoke["wait"]
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    exe, shot = sys.argv[1], pathlib.Path(sys.argv[2])
+    built, shot = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
     root = pathlib.Path(tempfile.mkdtemp(prefix="am-first-page-"))
+    exe = shutil.copy2(built, root / "agents-managerd.exe")
+    os.chdir(root)
     data = pathlib.Path(os.environ["APPDATA"]) / "agents-manager"
     subprocess.run(["herdr", "--session", "agents-manager", "server", "stop"], capture_output=True, timeout=30)
     if data.exists():
@@ -67,6 +69,7 @@ def main():
         daemon.stop()
         print("first page: ok")
     finally:
+        os.chdir(built.parent)
         subprocess.run(["herdr", "--session", "agents-manager", "server", "stop"], capture_output=True, timeout=30)
         if daemon:
             daemon.close()
