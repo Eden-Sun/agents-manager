@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { rawTransport } from '../api'
 import { fetchDeployWhatsNew, mockWhatsNewMode, type DeployWhatsNew } from '../api/whatsNew'
 import { AUTO_REASK_DELAY_MS, useWhatsNew } from '../hooks/useWhatsNew'
+import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useLang, useT, type Lang } from '../lib/i18n'
 import {
   announceStaleBundle,
@@ -74,7 +75,14 @@ export function StaleBundleBanner({
     autoRetryDelayMs,
   })
 
+  const phone = useMediaQuery(PHONE_QUERY)
+
   if (!stale) return null
+
+  const items = wn.data?.items ?? []
+  const more = wn.data?.more ?? 0
+  const hidden = Math.max(items.length - 1, 0) + more
+  const showList = phone || wn.expanded
 
   return (
     <div className="stale-bundle-banner">
@@ -82,6 +90,16 @@ export function StaleBundleBanner({
         <span className="stale-bundle-text" role="alert">
           {t('AG Man 已更新，請重新整理頁面')}
         </span>
+        {phone ? null : (
+          <span className="stale-bundle-first" aria-live="polite">
+            {wn.expanded ? null : items[0]}
+          </span>
+        )}
+        {!phone && items.length > 0 ? (
+          <button type="button" className="stale-bundle-expand" aria-expanded={wn.expanded} onClick={wn.toggleExpanded}>
+            {wn.expanded ? t('收合') : hidden > 0 ? t('還有 {n} 項', { n: hidden }) : t('展開')}
+          </button>
+        ) : null}
         <button type="button" className="stale-bundle-reload" onClick={() => window.location.reload()}>
           {t('重新整理')}
         </button>
@@ -95,17 +113,20 @@ export function StaleBundleBanner({
         </button>
       </div>
       <div className="stale-bundle-whats-new" aria-live="polite">
-        <WhatsNewList
-          items={wn.data?.items ?? []}
-          more={wn.data?.more ?? 0}
-          expanded={wn.expanded}
-          onToggleExpand={wn.toggleExpanded}
-          showTranslate={wn.showTranslate}
-          translateBusy={wn.translateBusy}
-          translateDisabled={wn.translateDisabled}
-          translateLabel={wn.translateLabel}
-          onTranslate={wn.onTranslate}
-        />
+        {showList ? (
+          <WhatsNewList
+            items={items}
+            more={more}
+            collapsedLimit={phone ? undefined : Infinity}
+            expanded={wn.expanded}
+            onToggleExpand={wn.toggleExpanded}
+            showTranslate={wn.showTranslate}
+            translateBusy={wn.translateBusy}
+            translateDisabled={wn.translateDisabled}
+            translateLabel={wn.translateLabel}
+            onTranslate={wn.onTranslate}
+          />
+        ) : null}
       </div>
     </div>
   )

@@ -107,6 +107,92 @@
   text-decoration: none;
 }
 
+@media (width >= 641px) {
+  .stale-bundle-banner {
+    position: static;
+    z-index: auto;
+    flex: 0 1000 auto;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 40px;
+    margin: 2px 16px 6px;
+    padding: 4px 6px 4px 12px;
+    border: 1px solid var(--warn);
+    border-radius: 8px;
+    font-size: 13px;
+    box-shadow: none;
+    pointer-events: auto;
+  }
+
+  .stale-bundle-head {
+    gap: 8px;
+  }
+
+  .stale-bundle-text,
+  .stale-bundle-first {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .stale-bundle-text {
+    flex: 0 1 auto;
+  }
+
+  .stale-bundle-first {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .stale-bundle-head > .stale-bundle-expand {
+    flex: none;
+    min-height: 28px;
+  }
+
+  .stale-bundle-reload {
+    padding: 4px 10px;
+  }
+
+  .notices-host > .notices-host:has(> .stale-bundle-banner) {
+    position: fixed;
+    bottom: calc(var(--composer-bottom-offset, 76px) + var(--composer-bottom-gap, 0px) + 12px);
+    left: calc(var(--sidebar-col) + 12px);
+    z-index: 1100;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(480px, calc(100vw - var(--sidebar-col) - 24px));
+    max-height: calc(100vh - 100px);
+    pointer-events: none;
+  }
+
+  .notices-host > .notices-host:has(> .stale-bundle-banner) > .notices {
+    position: static;
+    align-self: flex-start;
+    min-height: 0;
+  }
+
+  .notices-host > .notices-host > .stale-bundle-banner {
+    margin: 0;
+    box-shadow: var(--shadow);
+  }
+}
+
+@media (641px <= width <= 1024px) {
+  .notices-host > .notices-host:has(> .stale-bundle-banner) {
+    left: 12px;
+    width: min(480px, calc(100vw - 24px));
+  }
+}
+
+@media (width >= 641px) {
+  body:has(.modal-backdrop, .confirm-backdrop) .notices-host > .notices-host:has(> .stale-bundle-banner) {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+    width: min(480px, calc(100vw - 24px));
+  }
+}
+
 @media (width <= 640px) {
   .stale-bundle-banner {
     top: 50%;

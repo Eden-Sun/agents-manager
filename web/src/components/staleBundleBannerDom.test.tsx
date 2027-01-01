@@ -32,6 +32,11 @@ async function openSocket() {
   await act(() => useStore.setState({ socket: 'open' } as never))
 }
 
+async function expand() {
+  await until(() => document.querySelector('.stale-bundle-expand') !== null)
+  await click(document.querySelector('.stale-bundle-expand')!)
+}
+
 const emptyWhatsNew = async (): Promise<DeployWhatsNew | null> => null
 
 test('換版：連上後跳橫幅；相同版不跳', async () => {
@@ -108,7 +113,9 @@ test('橫幅立刻出現，不等摘要；摘要到達後以純文字顯示並�
     })
     await Promise.resolve()
   })
-  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
+  await until(() => document.querySelector('.stale-bundle-first')?.textContent === '更新橫幅顯示重點')
+  assert.equal(document.querySelector('.stale-bundle-first')?.getAttribute('aria-live'), 'polite')
+  await expand()
   assert.equal(seenFrom, 'a1b2c3d4e')
   assert.equal(seenLang, 'zh-TW')
   assert.equal(document.querySelector('.stale-bundle-list img'), null)
@@ -116,7 +123,7 @@ test('橫幅立刻出現，不等摘要；摘要到達後以純文字顯示並�
   assert.deepEqual(texts, ['更新橫幅顯示重點', '<img src=x onerror=alert(1)>', '還有 3 項'])
 })
 
-test('桌機寬度先顯示 3 行與「還有 N 項」，展開後變「收合」並可再折回', async () => {
+test('桌機收合時只有一行：標題、第一項、「還有 N 項」、重新整理、×；展開列出全部並可再折回，焦點留在同一顆鈕', async () => {
   serve('/assets/index-NEW.js')
   const fetchList = async (): Promise<DeployWhatsNew> => ({
     from: 'a1b2c3d4e',
@@ -128,25 +135,50 @@ test('桌機寬度先顯示 3 行與「還有 N 項」，展開後變「收合�
     more: 3,
   })
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetchList} />)
+  const before = document.activeElement
   await openSocket()
-  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
-  const expandBtn = document.querySelector('.stale-bundle-expand')
-  assert.ok(expandBtn)
-  assert.equal(expandBtn.textContent, '還有 5 項')
-  assert.equal(expandBtn.getAttribute('aria-expanded'), 'false')
+  await until(() => document.querySelector('.stale-bundle-expand') !== null)
+  assert.equal(document.activeElement, before, '出現時不搶焦點')
+  const head = document.querySelector('.stale-bundle-head')!
+  assert.deepEqual([...head.children].map((el) => el.textContent), ['AG Man 已更新，請重新整理頁面', '第一項', '還有 7 項', '重新整理', '×'])
+  assert.equal(document.querySelector('.stale-bundle-whats-new')!.childElementCount, 0)
+  const toggle = document.querySelector<HTMLButtonElement>('.stale-bundle-expand')!
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
 
-  await click(expandBtn)
-  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 6)
-  const collapseBtn = document.querySelector('.stale-bundle-expand')
-  assert.ok(collapseBtn)
-  assert.equal(collapseBtn.textContent, '收合')
-  assert.equal(collapseBtn.getAttribute('aria-expanded'), 'true')
-  assert.equal(document.querySelector('.stale-bundle-more')?.textContent, '還有 3 項')
+  toggle.focus()
+  await click(toggle)
+  assert.deepEqual([...document.querySelectorAll('.stale-bundle-list li')].map((el) => el.textContent), ['第一項', '第二項', '第三項', '第四項', '第五項', '還有 3 項'])
+  assert.equal(document.querySelectorAll('.stale-bundle-expand').length, 1)
+  assert.equal(document.querySelector('.stale-bundle-first')!.textContent, '')
+  assert.equal(toggle.textContent, '收合')
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+  assert.equal(document.activeElement, toggle)
 
-  await click(collapseBtn)
-  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
-  assert.equal(document.querySelector('.stale-bundle-expand')?.textContent, '還有 5 項')
-  assert.equal(document.querySelector('.stale-bundle-expand')?.getAttribute('aria-expanded'), 'false')
+  await click(toggle)
+  assert.equal(document.querySelector('.stale-bundle-list'), null)
+  assert.equal(toggle.textContent, '還有 7 項')
+})
+
+test('桌機只有一項時按鈕是「展開」，長到被截斷也讀得到全文', async () => {
+  serve('/assets/index-NEW.js')
+  const one = async (): Promise<DeployWhatsNew> => ({ from: 'a', to: 'b', lang: 'zh-TW', source: 'summary', items: ['唯一一項'], total: 1, more: 0 })
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={one} />)
+  await openSocket()
+  await until(() => document.querySelector('.stale-bundle-expand')?.textContent === '展開')
+  await expand()
+  assert.equal(document.querySelector('.stale-bundle-list li')?.textContent, '唯一一項')
+})
+
+test('桌機 CSS：橫幅排在版面流裡、第一項截斷、清單限高自捲；沒有對話欄時才浮動，對話欄裡開彈窗也不浮起來', () => {
+  const css = readFileSync(resolve(import.meta.dirname, 'staleBundleBanner.css'), 'utf8')
+  const desktop = css.slice(css.indexOf('@media (width >= 641px)'))
+  assert.match(/\.stale-bundle-banner \{([^}]*)\}/.exec(desktop)![1]!, /position: static;/)
+  assert.match(/\.stale-bundle-text,\s*\.stale-bundle-first \{([^}]*)\}/.exec(desktop)![1]!, /text-overflow: ellipsis;/)
+  const list = /\.stale-bundle-whats-new \{([^}]*)\}/.exec(css)![1]!
+  assert.match(list, /max-height: min\(20dvh, 160px\);/)
+  assert.match(list, /overflow-y: auto;/)
+  assert.match(desktop, /\n  \.notices-host > \.notices-host:has\(> \.stale-bundle-banner\) \{\s*position: fixed;/)
+  assert.doesNotMatch(css, /notices-slot/)
 })
 
 test('手機寬度先顯示 2 行與「還有 N 項」，點開後變「收合」並可再折回', async () => {
@@ -232,6 +264,7 @@ test('zh-TW fallback 顯示「翻譯」按鈕，點擊送 retry=1 呈現翻譯�
   }
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetcher} autoRetryDelayMs={60_000} />)
   await openSocket()
+  await expand()
   await until(() => document.querySelector('.stale-bundle-translate') !== null)
   const btn = document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!
   assert.equal(btn.textContent, '翻譯')
@@ -305,6 +338,7 @@ test('fallback 約 10 秒後自動再問一次並切回翻譯摘要；英文介�
   }
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetcher} autoRetryDelayMs={25} />)
   await openSocket()
+  await expand()
   await until(() => document.querySelector('.stale-bundle-translate') !== null)
   await until(() => document.querySelector('.stale-bundle-list li')?.textContent === '自動補回的中文摘要')
   assert.equal(document.querySelector('.stale-bundle-translate'), null)
@@ -323,6 +357,7 @@ test('fallback 約 10 秒後自動再問一次並切回翻譯摘要；英文介�
   })
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={enFallback} autoRetryDelayMs={60_000} />)
   await openSocket()
+  await expand()
   await until(() => document.querySelectorAll('.stale-bundle-list li').length === 1)
   assert.equal(document.querySelector('.stale-bundle-translate'), null)
 })
@@ -364,6 +399,7 @@ test('rate_limit 維持可點擊再試且首次回覆帶 rate_limit 仍會自動
   }
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetcher} autoRetryDelayMs={25} />)
   await openSocket()
+  await expand()
   await until(() => document.querySelector('.stale-bundle-translate')?.textContent === '翻譯次數已達上限，請稍後再試')
   const btn = document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!
   assert.equal(btn.disabled, false)
@@ -425,6 +461,7 @@ test('rate_limit 維持可點擊再試且首次回覆帶 rate_limit 仍會自動
   })
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={disabledFetch} autoRetryDelayMs={60_000} />)
   await openSocket()
+  await expand()
   await until(() => document.querySelector('.stale-bundle-translate')?.textContent === '翻譯功能未開啟')
   assert.equal(document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!.disabled, true)
 })
@@ -457,6 +494,7 @@ test('busy 不顯示上限文字、靜默重問至多 3 次，之後仍可手動
   }
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetcher} autoRetryDelayMs={25} />)
   await openSocket()
+  await expand()
   await until(() => document.querySelector('.stale-bundle-list li')?.textContent === '忙碌後重問成功的中文摘要')
   assert.equal(calls.length, 4)
   assert.equal(calls.every((c) => !c.retry), true)
@@ -471,6 +509,7 @@ test('busy 不顯示上限文字、靜默重問至多 3 次，之後仍可手動
   }
   await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={alwaysBusy} autoRetryDelayMs={25} />)
   await openSocket()
+  await expand()
   await until(() => alwaysBusyCalls.length === 4)
   await act(() => new Promise((r) => setTimeout(r, 80)))
   assert.equal(alwaysBusyCalls.length, 4)
