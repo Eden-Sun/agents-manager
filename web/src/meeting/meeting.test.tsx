@@ -2575,6 +2575,64 @@ test('every slides request carries the meeting and its deck, and a stale tab dro
   assert.ok(q('meeting-slide-next'))
 })
 
+const chooseFile = async () => {
+  const input = document.querySelector<HTMLInputElement>('[data-k="meeting-slide-file"]')!
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File(['x'], 'a.png', { type: 'image/png' })] })
+  await act(async () => {
+    input.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  await settle()
+}
+
+const deckChanged = () => Object.assign(new Error('409'), { status: 409, body: { error: 'deck_changed' } })
+
+for (const [name, shown, kept] of [
+  ['an upload another tab superseded keeps the own deck that is still the current one', 1, true],
+  ['an upload another tab superseded drops the own deck once the other one replaced it', 3, false],
+] as const) {
+  test(name, async () => {
+    const seen: string[] = []
+    let begun = 0
+    let current = 0
+    let phase = 'idle'
+    const { press, status, q } = await slidesRig({
+      api: {
+        stagedSlides: async () => null,
+        slides: async (cmd, _label, at) => {
+          if (cmd !== 'state') seen.push(`${cmd}:${at?.deck}`)
+          if (cmd !== 'stop' && at?.deck && at.deck !== current) throw deckChanged()
+          if (cmd === 'share') phase = 'sharing'
+          if (cmd === 'stop') phase = 'idle'
+          return cmd === 'state' ? { sharing: phase === 'sharing', phase, pages: current ? 3 : 0, page: 1, error: false } : { ok: true }
+        },
+        slidesPagesBegin: async () => ({ deck: ++begun }),
+        slidesPagesPut: async () => {
+          if (begun === 1) return true
+          current = shown
+          throw deckChanged()
+        },
+        slidesPagesFinish: async () => {
+          current = 1
+          return 3
+        },
+      },
+    })
+    await press('meeting-slides-open')
+    await chooseFile()
+    assert.equal(status(), '分享中 · 1/3')
+    await press('meeting-slide-stop')
+    await press('meeting-slides-change')
+    await chooseFile()
+    assert.equal(status().includes('此簡報已由其他頁面更換'), !kept, status())
+    assert.equal(status().includes('操作失敗'), kept, status())
+    assert.equal(q('meeting-slide-share') !== null, kept)
+    if (!kept) return
+    await press('meeting-slide-share')
+    assert.equal(seen.at(-1), 'share:1')
+    assert.equal(status(), '分享中 · 1/3')
+  })
+}
+
 test('an unconfirmed send is a quiet note until frames rise, and a failed restore disables turning', async () => {
   const clock = fakeTicks()
   try {

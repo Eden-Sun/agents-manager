@@ -55,6 +55,10 @@ function staleTab(e: unknown): boolean {
   return code === 'deck_changed' || code === 'meeting_changed'
 }
 
+function uploadSuperseded(e: unknown): boolean {
+  return (e as { body?: { error?: unknown } } | null)?.body?.error === 'deck_changed'
+}
+
 function errorCode(e: unknown): string {
   if (e && typeof e === 'object') {
     const code = (e as { code?: unknown }).code
@@ -331,12 +335,14 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       setState((s) => (s ? { ...s, pages: count, page: 1, ended: null, phase: null } : s))
       ready = !cancel.cancelled
     } catch (e) {
-      if (staleTab(e)) dropDeck(meeting.id)
+      const keepsDeck = uploadSuperseded(e) && slideTab(meeting.id).deck > 0
+      if (staleTab(e) && !keepsDeck) dropDeck(meeting.id)
       else if (!cancel.cancelled) {
         const code = errorCode(e)
         setFailed(code)
         setPanelOpen(code !== 'staged_slides_changed')
       }
+      if (keepsDeck) await refreshState(true)
     } finally {
       setDownloading(false)
       setProgress(null)

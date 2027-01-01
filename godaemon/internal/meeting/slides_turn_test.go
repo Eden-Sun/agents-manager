@@ -311,3 +311,53 @@ func TestSlidesEdgeTurnAnswersLikeAnyOtherTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestANewDeckThatDoesNotLoadWhileSharingGivesTheOldPageBack(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		break_   func(*fake)
+		restored bool
+	}{
+		{"old page comes back", func(*fake) {}, true},
+		{"old page does not load", func(f *fake) { f.slideShowFail = true }, false},
+		{"old page is not written", func(f *fake) { f.slideWriteFails = 1 }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, f, r := sharedDeck(t)
+			r.slides.deck, r.slides.shownDeck = 7, 7
+			if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.MarkSlide(t.Context(), "", 7, SlideMark{Page: 2, X: 0.1, Y: 0.1, W: 0.2, H: 0.2}); err != nil || got != true {
+				t.Fatal(got, err)
+			}
+			deck, err := s.BeginSlidesPages("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.PutSlidesPage(1, slideJPEGBytes(t, 32, 18), "", deck); err != nil {
+				t.Fatal(err)
+			}
+			out := captureSlideLogs(t)
+			f.slideCmds, f.slideShown, f.slideDecks, f.slideFailPage = nil, nil, nil, 1
+			c.break_(f)
+			if _, err := s.FinishSlidesPages(t.Context(), "", deck); err != ErrInvalid {
+				t.Fatal(err)
+			}
+			if len(f.slideCmds) < 4 || !slices.Equal(f.slideCmds[:4], []string{"state", "page:1", "invalidate", "page:2"}) {
+				t.Fatalf("joiner calls: %v", f.slideCmds)
+			}
+			if !strings.Contains(out.String(), "restored="+strconv.FormatBool(c.restored)) {
+				t.Fatal(out.String())
+			}
+			got, err := s.Slides(t.Context(), "state", "", "", 7)
+			m, _ := got.(map[string]any)
+			if err != nil || m["page"] != 2 || m["pages"] != 3 || (m["screen_unknown"] == true) == c.restored || (m["mark_unknown"] == true) == c.restored {
+				t.Fatalf("state: %v %v", got, err)
+			}
+			if c.restored && (!slices.Equal(f.slideDecks, []int{7}) || f.slideShown[0] == nil || f.slideShown[0].Page != 2) {
+				t.Fatalf("old page: decks %v marks %v", f.slideDecks, f.slideShown)
+			}
+		})
+	}
+}

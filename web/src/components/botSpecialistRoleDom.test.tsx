@@ -139,6 +139,33 @@ test('非 claude、codex 的種類：自動保溫停用並寫明原因（muse-cl
   assert.match(kwText(), /目前只支援 claude 與 codex/)
 })
 
+test('專家模式忽略自動保溫次數：非主力 codex 留有舊次數時仍顯示「不保溫」', async () => {
+  await setup({ ...mk('executor'), kind: 'codex', primary: false, runtime_override: { keep_warm_rounds: 3 } } as Bot)
+  assert.match(document.querySelector('.rt-fields')?.textContent ?? '', /非主力的 codex 不保溫/)
+})
+
+test('工作模式開著的 codex 顧問會保溫，不顯示「不保溫」；關掉工作模式、關保溫或不是顧問就顯示', async () => {
+  const shown = async (role: Bot['role'], work_mode: boolean, override: Bot['runtime_override'] = null, role_policy: Project['role_policy'] = null) => {
+    await unmountAll()
+    const bot = { ...mk(role), kind: 'codex', primary: false, runtime_override: override } as Bot
+    await setup(bot)
+    await act(async () => useStore.setState({ projects: [{ ...expert, work_mode, role_policy }] }))
+    return /非主力的 codex 不保溫/.test(document.querySelector('.rt-fields')?.textContent ?? '')
+  }
+  assert.equal(await shown('advisor', true), false)
+  assert.equal(await shown('advisor', true, { keep_warm_rounds: 3 }), false)
+  assert.equal(await shown('advisor', false), true)
+  assert.equal(await shown('executor', true), true)
+  assert.equal(await shown('advisor', true, { keep_warm: false }), true)
+  assert.equal(await shown('advisor', true, null, { advisor: { keep_warm: false } }), true)
+  assert.equal(await shown('advisor', true, { keep_warm: true }, { advisor: { keep_warm: false } }), false)
+})
+
+test('自動保溫的說明寫明次數用完後回到原本的排程', async () => {
+  await setupStandard(mk('executor'))
+  assert.match(kwText(), /用完就回到原本的排程/)
+})
+
 test('專家模式專案不顯示自動保溫', async () => {
   await setup(mk('executor'))
   assert.equal(document.querySelector('.kw-rounds'), null)

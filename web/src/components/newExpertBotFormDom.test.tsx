@@ -472,3 +472,25 @@ test('專家模式：角色 PATCH 失敗時不啟動 Bot，表單留著並顯示
   assert.equal(requests.some((r) => r.method === 'POST' && /\/bots\/new-b1\/start/.test(r.path)), false, 'PATCH 失敗不應啟動')
   assert.ok(document.querySelector('.new-expert-bot-form')?.textContent?.includes('角色設定失敗'), '表單要留著並顯示錯誤')
 })
+
+test('專家模式：工作模式開著時新增 codex 顧問不顯示「不保溫」，沒開就顯示', async () => {
+  for (const work_mode of [true, false]) {
+    await unmountAll()
+    useStore.setState({
+      projects: [{ ...project('p-expert', 'expert'), work_mode }],
+      bots: [],
+      selectedProjectId: 'p-expert',
+      selectedBotId: null,
+    } as never)
+    await openAddBot()
+    await click([...document.querySelectorAll<HTMLLabelElement>('.expert-role-card')].find((c) => c.textContent?.includes('顧問'))!)
+    await settle()
+    await click([...document.querySelectorAll<HTMLButtonElement>('[aria-label="kind"] .opt')].find((b) => b.textContent?.trim() === 'codex')!)
+    await settle()
+    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '自訂')!)
+    await settle()
+    const editor = document.querySelector('.expert-runtime-editor')
+    assert.ok(editor)
+    assert.equal(/非主力的 codex 不保溫/.test(editor.textContent ?? ''), !work_mode)
+  }
+})

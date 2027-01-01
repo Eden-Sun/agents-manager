@@ -711,7 +711,7 @@
 }
 
 @media (width <= 640px) {
-  .app:has(> .main > .vc-slot-page > .vc-bar) > .notices {
+  .app:has(> .main > .vc-slot-page > .vc-bar) > .notices-host .notices {
     bottom: calc(100px + env(safe-area-inset-bottom));
   }
 }

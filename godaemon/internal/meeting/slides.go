@@ -54,6 +54,7 @@ type slidePages struct {
 	lastPhase      string
 	confirmed      bool
 	overAttempt    int
+	revived        int
 	queue          *slideEventQueue
 }
 
@@ -269,7 +270,7 @@ func (s *Service) pumpSlidesEvents(q *slideEventQueue, r *session) {
 
 func (s *Service) handleSlidesEventSafely(r *session, payload string) {
 	defer gosafe.Recover("meeting slides events")
-	s.handleSlidesEventMode(r, payload, true)
+	s.handleSlidesEvent(r, payload)
 }
 
 func (s *Service) slidesSession(forState bool) (*session, error) {
@@ -489,7 +490,11 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 				s.slideLog(r, "finish", "meeting_changed", nil, false, false)
 				return 0, ErrChanged
 			}
-			s.slideLog(r, "finish", "invalid", nil, false, false)
+			var extra []any
+			if ok {
+				extra = []any{"restored", s.restoreFinish(ctx, r)}
+			}
+			s.slideLog(r, "finish", "invalid", nil, false, false, "", extra)
 			return 0, ErrInvalid
 		}
 	}
@@ -588,6 +593,19 @@ func (s *Service) restoreSlide(ctx context.Context, r *session, page int, jpeg [
 	}
 	_, err = s.writeTurnFrame(ctx, r, slideTurnBudget)
 	return err == nil
+}
+
+func (s *Service) restoreFinish(ctx context.Context, r *session) bool {
+	jpeg, page, ok := r.slides.page()
+	restored := ok && s.restoreSlide(ctx, r, page, jpeg)
+	if !ok {
+		_, _ = s.cfg.Joiner.Slides(ctx, r.view.ID, "invalidate", "")
+	}
+	if !restored {
+		r.slides.setScreenUnknown(true)
+	}
+	r.slides.setMarkUnknown(!restored)
+	return restored
 }
 
 func (s *Service) slideStateInfo(ctx context.Context, meetingID string) (bool, string, string, error) {
@@ -994,19 +1012,12 @@ func (s *Service) SlidesEvent(payload string) {
 }
 
 func (s *Service) handleSlidesEvent(r *session, payload string) {
-	s.handleSlidesEventMode(r, payload, false)
-}
-
-func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) {
 	if len(payload) > 512 || r == nil || r.slides == nil {
 		return
 	}
 	s.mu.Lock()
 	ended := r.view.State == Ended || r.view.State == Failed
 	s.mu.Unlock()
-	if ended && !drain {
-		return
-	}
 	var ev slideEventPayload
 	if json.Unmarshal([]byte(payload), &ev) != nil || !slideEventCodes[ev.Code] {
 		return
@@ -1017,6 +1028,10 @@ func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) 
 	attempt := p.currentAttempt
 	if ev.Code == "asked" && p.pressing {
 		attempt = p.attempts + 1
+	}
+	if ev.Code == "attached" || ev.Code == "reattached" || ev.Code == "asked" && ev.Result == "granted" {
+		p.overAttempt = 0
+		p.revived++
 	}
 	share, current := slideClamp(ev.Share, 1000000), true
 	switch ev.Code {

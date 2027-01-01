@@ -7,6 +7,7 @@ import {
   type RuntimeSettings,
 } from '../api/types'
 import { useT } from '../lib/i18n'
+import { workModeKeepsWarm } from '../lib/keepWarm'
 import { cleanSettings, firstRangeError } from '../lib/runtimePolicy'
 import { BOT_NAME_HINT, isValidBotName } from '../lib/botName'
 import { modelMatches } from '../lib/modelMatches'
@@ -467,7 +468,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
                 onChange={setRuntimeDraft}
                 inheritLabel={t('跟角色')}
                 idPrefix="new-expert-bot-rt"
-                codexNote={kind === 'codex'}
+                codexNote={kind === 'codex' && !workModeKeepsWarm({ kind, role, runtime_override: runtimeDraft }, project)}
               />
             </div>
           ) : null}

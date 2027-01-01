@@ -196,3 +196,16 @@ func TestSkipRouteAcceptsARunningBotWithManualRounds(t *testing.T) {
 	e.exec("UPDATE runs SET state = 'stopped' WHERE id = ?", run.ID)
 	refused("stopped")
 }
+
+func TestManualRoundsStartAfterARealTurnThatFollowsAWarmCompaction(t *testing.T) {
+	for _, kind := range []string{"claude", "codex"} {
+		e := newEnv(t)
+		bot, run := e.rounds("a", kind, 2)
+		e.compacted(bot, 100)
+		e.wantNoPing(bot, run, plus(163))
+		e.realTurn(bot, "again", plus(105))
+		if p := e.wantStep(bot, run, plus(163), StepKeepWarm); p.Round != 0 || p.Anchor != isoAt(plus(105)) {
+			t.Fatal(kind, p)
+		}
+	}
+}
