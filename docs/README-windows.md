@@ -129,6 +129,8 @@ Also different on Windows:
 - Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot open managed child agents.
 - The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
+- Antigravity (`agy`) bots keep the broad-kill guard: their hooks run `agents-managerd.exe` directly, and a bot does not start if the guard does not answer. On a drive without short (8.3) file names this needs agy 1.5.8 or newer.
+- Grok bots on Windows have no kill guard: they start without hooks and replies are read from the terminal.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
 - Windows Service, an installer, automatic start and code signing do not exist.

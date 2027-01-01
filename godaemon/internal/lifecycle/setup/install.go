@@ -456,6 +456,9 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 		if err := d.Hooks.InstallLocalAgy(ctx); err != nil {
 			return nil, fmt.Errorf("refusing to start agy bot %s without its kill guard (agy 1.5.25+ runs the tool when a PreToolUse hook cannot execute): %w", bot.Name, err)
 		}
+		if isWindows {
+			return []string{"--settings", filepath.Join(d.Meta.DataDir(), agy.WindowsSettingsFile)}, nil
+		}
 		return agy.SessionSettingsArgs(filepath.Join(d.Meta.DataDir(), agy.DispatchSH)), nil
 	case muse.Kind:
 		return d.localMuseArgs(ctx, dir, bot.ID, parts(muse.Kind), runID)

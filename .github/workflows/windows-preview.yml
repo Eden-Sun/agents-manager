@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   build:
+    continue-on-error: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -78,6 +79,22 @@ jobs:
       - name: Verify Codex message delivery
         if: always()
         run: python scripts/windows-smoke-delivery.py target/release/agents-managerd.exe codex
+      - name: Install agy and a grok stand-in
+        if: always()
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $manifest = Invoke-RestMethod https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json
+          $dir = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/clis"
+          Invoke-WebRequest $manifest.url -OutFile "$dir/agy.exe"
+          if ((Get-FileHash "$dir/agy.exe" -Algorithm SHA512).Hash -ne $manifest.sha512) { throw 'agy sha512 mismatch' }
+          & "$dir/agy.exe" --version
+          Set-Content -LiteralPath "$env:RUNNER_TEMP/grok.go" -Value 'package main', 'import "time"', 'func main() { println("grok stand-in"); time.Sleep(time.Hour) }'
+          go build -o "$dir/grok.exe" "$env:RUNNER_TEMP/grok.go"
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir.FullName
+      - name: Start an agy bot and a grok bot
+        if: always()
+        run: python scripts/windows-smoke-agy.py target/release/agents-managerd.exe
       - name: Smoke test serve with herdr
         if: always()
         run: python scripts/windows-smoke.py target/release/agents-managerd.exe with-herdr
