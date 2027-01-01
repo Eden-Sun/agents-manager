@@ -844,13 +844,28 @@ func hitQuietOrder(left, right []rune) bool {
 	} else if clauseIsQuietOrder(nextClause) {
 		return true
 	}
-	if !slices.ContainsFunc(right, func(r rune) bool { return !isCallPunct(r) && !unicode.IsSpace(r) }) {
+	if !addressesOrAsks(right) {
 		prev := prevClauseBefore(left)
 		if prev != "" && !namesSomeoneAsAddress(prev) && !calledForm([]rune(afterOpeners(prev))) && clauseIsQuietOrder(prev) {
 			return true
 		}
 	}
 	return false
+}
+
+var quietTagEndings = []string{"好嗎", "好吗", "可以嗎", "可以吗", "好不好"}
+
+func addressesOrAsks(right []rune) bool {
+	isGap := func(r rune) bool { return isCallPunct(r) || unicode.IsSpace(r) }
+	tail := strings.TrimLeftFunc(string(right), isGap)
+	bare := strings.TrimRightFunc(tail, isGap)
+	for _, tag := range quietTagEndings {
+		if rest, ok := strings.CutSuffix(bare, tag); ok {
+			tail = strings.TrimRightFunc(rest, isGap)
+			break
+		}
+	}
+	return hasAnyPrefix(tail, []string{"你", "妳", "您", "請", "请"}) || asks(tail)
 }
 
 func isBareQuietOrder(text string) bool {

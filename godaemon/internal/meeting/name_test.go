@@ -853,6 +853,16 @@ func TestQuietPhraseBeforeTheName(t *testing.T) {
 		"先停一下，弱雞。":      matchQuiet,
 		"不用講話，弱雞":       matchQuiet,
 		"安靜，弱雞！ ":       matchQuiet,
+		"安靜，弱雞，謝謝":      matchQuiet,
+		"先停，弱雞，OK":      matchQuiet,
+		"閉嘴，弱雞，吵死了":     matchQuiet,
+		"安靜，弱雞，好嗎":      matchQuiet,
+		"先停一下，弱雞，好嗎？":   matchQuiet,
+		"先停一下，弱雞，可以嗎？":  matchQuiet,
+		"安靜，弱雞，好不好":     matchQuiet,
+		"不用說了，弱雞。我們繼續":  matchQuiet,
+		"先不要說，弱雞，等我講完":  matchQuiet,
+		"安靜，弱雞，這個怎麼算？":  matchCall,
 	} {
 		if got := m.judge(text, nil); got != want {
 			t.Errorf("%q: got %v, want %v", text, got, want)
