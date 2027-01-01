@@ -18,6 +18,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	var p *db.Project
 	var run *db.Run
 	var projBots []db.Bot
+	var parent *parentRunState
 	projRuns := map[string]db.Run{}
 	var recorded string
 	hasRev := false
@@ -39,6 +40,25 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		}
 		if shareBot, err = db.IsShareBot(ctx, q, bot.ID); err != nil {
 			return err
+		}
+		if bot.ManagedBy == "child" && bot.ParentBotID != nil && run != nil && run.Adopted != 0 {
+			pb, err := db.Fetch[db.Bot](ctx, q, *bot.ParentBotID)
+			if err != nil {
+				return err
+			}
+			if pb != nil && pb.DeletedAt == nil {
+				pp, err := db.ProjectByID(ctx, q, pb.ProjectID)
+				if err != nil {
+					return err
+				}
+				if pp != nil && pp.DeletedAt == nil {
+					pr, err := db.ActiveRun(ctx, q, pb.ID)
+					if err != nil {
+						return err
+					}
+					parent = &parentRunState{host: pp.Host, run: pr}
+				}
+			}
 		}
 		if run != nil {
 			rows, scanErr := q.QueryContext(ctx, "SELECT policy_rev FROM runs WHERE id = ? AND policy_rev IS NOT NULL", run.ID)
@@ -97,7 +117,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	}
 	patch := b.sharedBotFields(ctx, *p, *bot, run, botFacts{
 		rolePolicy: RolePolicy(*p), recordedRev: recorded, hasRev: hasRev, shareBot: shareBot,
-		shareEnabled: shareEnabled, hostStale: hostStale, cluster: cluster,
+		shareEnabled: shareEnabled, hostStale: hostStale, cluster: cluster, parent: parent,
 	})
 	out := map[string]any{
 		"bot_id":           bot.ID,
