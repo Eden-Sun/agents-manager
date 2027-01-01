@@ -17,13 +17,14 @@ import (
 )
 
 const (
-	msgNoLoginCLI  = "CLI 不在 PATH，無法登入"
-	msgNoLogoutCLI = "CLI 不在 PATH，無法登出"
-	msgLogoutKinds = "kind must be one of claude | codex | grok | agy | muse"
-	defaultClaude  = "cc0"
-	claudeKind     = "claude"
-	agyKind        = "agy"
-	museKind       = "muse"
+	msgNoLoginCLI         = "CLI 不在 PATH，無法登入"
+	msgNoLogoutCLI        = "CLI 不在 PATH，無法登出"
+	msgLogoutKinds        = "kind must be one of claude | codex | grok | agy | muse"
+	msgWindowsAgyIdentity = "Windows 尚不支援獨立 agy 帳號的登入與登出（避免覆蓋預設帳號，請直接用預設 agy 帳號）"
+	defaultClaude         = "cc0"
+	claudeKind            = "claude"
+	agyKind               = "agy"
+	museKind              = "muse"
 )
 
 var ErrNotReady = errors.New("identitylogin: dependencies are not wired")
@@ -217,6 +218,14 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 			return hostshell.Shell{}, NotFound("identity")
 		}
 		idn = tools.Identity{Name: defaultClaude, Kind: claudeKind, Env: map[string]string{}}
+	}
+	if localPowerShell && host == tools.LocalHost && idn.Kind == agyKind {
+		return hostshell.Shell{}, &ports.LcError{Kind: ports.LcUnprocessable, Body: map[string]any{
+			"error":   "unsupported_on_windows",
+			"reason":  "unsupported_on_windows",
+			"feature": "separate agy account",
+			"message": msgWindowsAgyIdentity,
+		}}
 	}
 	toolPath, ok := s.d.Tools.Cache.ToolPath(host, idn.Kind)
 	if !ok {

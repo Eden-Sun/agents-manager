@@ -172,8 +172,12 @@ def main():
             )
 
             token_file.write_text("stand-in", encoding="utf-8")
-            ok("POST", "/api/hosts/local/identities/smoke-agy/logout", {}, token)
-            wait("the agy stand-in token to be removed", lambda: not token_file.exists(), 30)
+            for op in ("login", "logout"):
+                code, raw = smoke["request"]("POST", f"/api/hosts/local/identities/smoke-agy/{op}", {}, token)
+                assert code == 422, f"smoke-agy {op} expected 422, got {code} {raw!r}"
+                body = json.loads(raw)
+                assert body.get("reason") == "unsupported_on_windows", f"smoke-agy {op} body: {body!r}"
+            assert token_file.exists(), "smoke-agy stand-in token must remain untouched"
             daemon.stop()
             print("login: ok")
         finally:

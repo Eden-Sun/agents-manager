@@ -2,6 +2,8 @@ package identitylogin
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -180,5 +182,76 @@ func TestWatchClearsLoggedOutOnlyAfterCleanLocalWindowsSignIn(t *testing.T) {
 				t.Fatalf("HostChanged=%d, want %d", *changed, tc.wantChange)
 			}
 		})
+	}
+}
+
+func TestAuthRefusesSeparateAgyAccountOnLocalWindows(t *testing.T) {
+	prevPS := localPowerShell
+	localPowerShell = true
+	t.Cleanup(func() { localPowerShell = prevPS })
+
+	hosts := h12Hosts{FakeHostAuthority: portstest.NewFakeHostAuthority(nil)}
+	hosts.SetLive("local", 1)
+	hosts.SetLive("m4p", 1)
+	hosts.SetHome("local", t.TempDir())
+	hosts.SetHome("m4p", "/home/u")
+	shells := &h12Shells{}
+	assist, err := loginassist.New(loginassist.Deps{
+		Shells:  h12AssistShells{},
+		Hosts:   h12AssistHosts{},
+		Herdr:   h12AssistHerdr{},
+		Outcome: h12AssistOutcome{},
+		Now:     time.Now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := tools.NewCache()
+	for _, host := range []string{"local", "m4p"} {
+		fence, _ := hosts.Fence(context.Background(), ports.HostID(host))
+		p := `C:\bin\agy.cmd`
+		cache.Publish(context.Background(), hosts.FakeHostAuthority, host, tools.HostTools{
+			Tools:     map[string]tools.ToolInfo{"agy": {Installed: true, Path: &p}},
+			CheckedAt: "t",
+		}, *fence)
+	}
+	svc, err := New(Deps{
+		Hosts:   hosts,
+		Shells:  shells,
+		Clients: h12Clients{},
+		Herdr:   h12Herdr{},
+		Assist:  h12Assist{real: assist},
+		Tools: tools.Deps{
+			Exec: portstest.NewFakeHostExecPort(nil),
+			Auth: hosts.FakeHostAuthority,
+			Config: func(context.Context) []tools.Identity {
+				return []tools.Identity{{Name: "ag1", Kind: "agy", Env: map[string]string{"HOME": "~/.agy-1"}}}
+			},
+			Cache: cache,
+			Now:   func() string { return "NOW" },
+		},
+		Recheck:     &h12Recheck{},
+		Prompts:     &h12Prompts{},
+		HostChanged: func(context.Context, ports.HostFence) {},
+		Detect:      func(string) {},
+		Lifetime:    context.Background(),
+		Now:         time.Now,
+		Sleep:       func(context.Context, time.Duration) bool { return false },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, logout := range []bool{false, true} {
+		_, err := svc.Auth(context.Background(), "local", "ag1", logout)
+		var lc *ports.LcError
+		if !errors.As(err, &lc) || lc.HTTPStatus() != http.StatusUnprocessableEntity || lc.Body["reason"] != "unsupported_on_windows" {
+			t.Fatalf("logout=%v: got %v, want 422 unsupported_on_windows", logout, err)
+		}
+	}
+	if opens, _, sent := shells.snapshot(); opens != 0 || len(sent) != 0 {
+		t.Fatalf("expected no shell opened or typed, got opens=%d sent=%v", opens, sent)
+	}
+	if _, err := svc.Auth(context.Background(), "m4p", "ag1", false); err != nil {
+		t.Fatalf("remote host must not be refused: %v", err)
 	}
 }

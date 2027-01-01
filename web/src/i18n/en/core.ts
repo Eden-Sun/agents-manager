@@ -248,6 +248,7 @@ export default {
   '有回合還在進行中，登入指令會被當成那個提問的一部分。等這回合結束再按。': 'A turn is still running; the sign-in command would be treated as part of that prompt. Press again after it ends.',
   '未知原因': 'unknown reason',
   '本機': 'This machine',
+  'Windows 尚不支援獨立 agy 帳號的登入與登出（避免覆蓋預設帳號，請直接用預設 agy 帳號）': 'Signing in or out of a separate agy account is not supported on Windows yet (to avoid overwriting the default account; use the default agy account instead)',
   '正在跑的那一批只動某台的 CLI，其餘等著套用的會在它跑完後自動接著重啟': 'The running batch only updates one host’s CLI; the rest will restart automatically after it finishes',
   '沒有等著套用更新的 Bot': 'No Bots are waiting to apply an update',
   '沒有閒置的 Bot 可以重啟（都在忙）': 'No idle Bots to restart (all are busy)',
