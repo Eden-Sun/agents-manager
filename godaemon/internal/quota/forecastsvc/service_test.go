@@ -652,6 +652,27 @@ func TestHistoryInMemoryExpiresSixHoursAfterTheLastGoodRead(t *testing.T) {
 	want(t, judged(6*h+time.Minute), "unknown", reasonHistory)
 }
 
+func TestAfterAPauseASlowReadDoesNotUseExpiredHistory(t *testing.T) {
+	f := one("claude", reading(nil, win(1, at(3*day))), hist("claude", "seven_day", 1, 3*day))
+	s := f.service()
+	snapshot(t, s, f.readings)
+	f.now = base.Add(7 * h)
+	q := reading(nil, win(1, at(3*day)))
+	q.UpdatedAt = f.now.Format(stamp)
+	f.readings = map[string]quota.Quota{"claude": q}
+	release := make(chan struct{})
+	read := s.Samples
+	s.Samples = func(ctx context.Context, since time.Time) ([]quota.HistorySample, error) {
+		<-release
+		return read(ctx, since)
+	}
+	s.Wait = 0
+	want(t, window(snapshot(t, s, f.readings), "claude", winSeven), "unknown", reasonLoading)
+	s.Wait = time.Minute
+	close(release)
+	want(t, window(snapshot(t, s, f.readings), "claude", winSeven), "ample", "")
+}
+
 func TestAPanickingMergeRecordsNoRows(t *testing.T) {
 	horizon := base.Add(-historyLong)
 	st := merged(&state{}, []quota.HistorySample{row("claude", "five_hour", -2*h, 1, 2*h)}, horizon)

@@ -2489,7 +2489,7 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
 - **資料太少＝`unknown`**（`too_little_history`）：除非該窗切點後、在回看範圍內最早的儲存樣本至少 1 小時前，且切點後有兩筆以上儲存樣本（或一筆重置時間與目前讀數相同），否則就是太少；沒有變動的時間也算歷史（`argon_weekly` 沒有歷史樣本，一律如此）。例外：撞限、剩不到 2% 仍是 `short`；未起算的 5h 窗有新鮮讀數時仍是 `ample`。
 - **舊讀數**：標了 stale 的讀數一律 `unknown`（撞限除外）；每個窗看自己的觀測時間，超過 30 分鐘不回 `ample`。剩不到 2% 沒有重置時間也是 `short`。
 - 樣本來自 `quota_samples` 加目前讀數（目前讀數優先），往回看 5h 窗 34 小時、週窗 21 天。結果最多快取 60 秒，有新讀數就重算。
-- 讀樣本與計算在背景做，路由最多等 15 毫秒（含鎖），之後用記憶體裡的歷史加目前讀數當場算（另加幾毫秒）。第一次載入完成前是 `unknown`（`history_loading`）；讀失敗或 panic 且記憶體沒有該 key 的歷史，或最後一次成功讀取超過 6 小時，是 `unknown`（`history_unavailable`），一分鐘內不再讀（重疊的請求也一樣）；單窗計算 panic 只讓那個窗是 `forecast_failed`。路由一律照常 200。`quota_updated` 事件不帶 `forecast`。
+- 讀樣本與計算在背景做，路由最多等 15 毫秒（含鎖），之後用記憶體裡的歷史加目前讀數當場算（另加幾毫秒）。第一次載入完成前是 `unknown`（`history_loading`）；讀失敗或 panic 且記憶體沒有該 key 的歷史，是 `unknown`（`history_unavailable`）；最後一次成功讀取超過 6 小時的記憶體歷史不用來回答（還在讀＝`history_loading`，讀失敗＝`history_unavailable`），一分鐘內不再讀（重疊的請求也一樣）；單窗計算 panic 只讓那個窗是 `forecast_failed`。路由一律照常 200。`quota_updated` 事件不帶 `forecast`。
 
 ### 12.4 額度 `GET /api/quota?refresh=1&host=<name>`
 

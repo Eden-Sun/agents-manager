@@ -180,10 +180,11 @@ wait:
 		if !st.failedAt.IsZero() {
 			ifEmpty = reasonHistory
 		}
-		if ifEmpty != "" && now.Sub(st.fetched) > memoryMaxAge {
-			history, noHistory = nil, ifEmpty
+		expired := !st.fetched.IsZero() && now.Sub(st.fetched) > memoryMaxAge
+		if expired {
+			history = nil
 		}
-		if st.fetched.IsZero() {
+		if expired || st.fetched.IsZero() {
 			noHistory = reasonLoading
 			if ifEmpty != "" {
 				noHistory = ifEmpty
