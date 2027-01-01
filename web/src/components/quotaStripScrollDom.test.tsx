@@ -27,7 +27,7 @@ const strip = () => document.querySelector<HTMLElement>('.quota-open')!
 const cells = () => [...document.querySelectorAll<HTMLElement>('.quota-open > .quota-hp')]
 
 function layout(): () => void {
-  const original = HTMLElement.prototype.getBoundingClientRect
+  const original = Element.prototype.getBoundingClientRect
   const scroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft')
   const widths = (['clientWidth', 'scrollWidth'] as const).map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const)
   const offsets = new WeakMap<Element, number>()
@@ -38,13 +38,13 @@ function layout(): () => void {
   })
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('quota-open') ? stripWidth : 0 } })
   Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get(this: HTMLElement) { return this.classList.contains('quota-open') ? Math.max(stripWidth, this.children.length * cellWidth) : 0 } })
-  HTMLElement.prototype.getBoundingClientRect = function () {
+  Element.prototype.getBoundingClientRect = function () {
     if (this.classList.contains('quota-open')) return new DOMRect(0, 0, stripWidth, 60)
     const i = this.parentElement?.classList.contains('quota-open') ? [...this.parentElement.children].indexOf(this) : -1
     return i < 0 ? new DOMRect() : new DOMRect(i * cellWidth - strip().scrollLeft, 0, cellWidth, 60)
   }
   return () => {
-    HTMLElement.prototype.getBoundingClientRect = original
+    Element.prototype.getBoundingClientRect = original
     for (const [name, d] of widths) {
       if (d) Object.defineProperty(HTMLElement.prototype, name, d)
       else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name]
