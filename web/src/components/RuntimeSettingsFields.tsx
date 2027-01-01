@@ -75,7 +75,7 @@ export function RuntimeSettingsFields({
             {t('關')}
           </button>
         </div>
-        {codexNote && value.keep_warm_rounds == null ? <span className="hint">{t('非主力的 codex 不保溫，只在 cache 到期前自動壓縮一次（context 夠大時）')}</span> : null}
+        {codexNote ? <span className="hint">{t('非主力的 codex 不保溫，只在 cache 到期前自動壓縮一次（context 夠大時）')}</span> : null}
       </div>
 
       {value.keep_warm === false ? null : <label className="field">
