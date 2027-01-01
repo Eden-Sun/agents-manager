@@ -34,7 +34,7 @@ AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管�
 | `claude-api` | 直连 Anthropic API（无需 CLI；担任顾问） |
 | `openai-api` | 直连 OpenAI API（无需 CLI；担任顾问） |
 
-CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；每回合成本上限对 Claude API bot 是必填项，对 OpenAI bot 是可选项。可用模型与 effort 等级会从各 CLI 或提供商实时读取，CLI 支持时可直接在网页切换。每种 CLI 均支持多账号。
+CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；每回合成本上限对 Claude API bot 是必填项，对 OpenAI bot 是可选项。可用模型与 effort 等级来自各 CLI 或提供商，支持时可直接在网页切换。每种 CLI 均支持多账号。
 
 ## 主要功能
 
@@ -44,11 +44,11 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 - 在 Linux 上通话需要 glibc 2.17 或更高版本，以及系统的 ALSA 库和配置文件（`/usr/share/alsa`）。Mac 主机需要安装 BlackHole 2ch（先运行 `brew install --cask blackhole-2ch`，再运行 `sudo killall coreaudiod`），并授予麦克风和系统音频录制权限；通话期间，那台 Mac 的默认输入会切换为 BlackHole。
 - 浏览器须通过 HTTPS（或 `localhost`）打开才能使用麦克风。通话使用 bot 自己的 Claude 登录，账号能否通话由 Claude Code 决定。每台主机同一时间一通，最长 30 分钟；权限确认仍需在屏幕上操作。
 - 你和 Claude 说的话会以文字显示在对话和通话栏中。bot 正在工作时，文字可能会晚几分钟才出现。
-- 页面切到后台时通话保留最多 10 分钟；接通后 bot 会先打招呼（招呼声需要已连接的 Mac，没有时改播提示音）。
+- 页面切到后台时通话保留最多 10 分钟。接通时 AG Man 会播一句简短的中文开场白（声音由已连接的 Mac 生成，没有时改播提示音）。
 
 **让 bot 参加语音会议**
 - 目前只支持 AG Man 适配过的那一家网页会议服务，Google Meet、Zoom、Microsoft Teams 不能用。加入时 bot 会替自己同意会议页面的录音与文字记录条款，请先问过会议里的其他人。
-- 从你自己的日历脚本送来的列表里挑一场。默认是加入并聆听、叫名字才发言，也可以静音加入。没播出的回答会标出来，最新一句可以请它再说一次。
+- 先到「环境设置 → 语音与翻译」选一个可以加入会议的项目，没选之前不会出现这个功能。再从你自己的日历脚本送来的列表里挑一场。默认是加入并聆听、叫名字才发言，也可以静音加入。没播出的回答会标出来，最新一句可以请它再说一次。
 - 另需能接电话的 bot、AG Man 主机上的 Chrome for Testing（`agent-browser install`）、允许访客的会议，以及一台已连接的 Mac 生成报名字和请它重说的声音。一次一场；会议里所有人说的话 bot 都听得到。
 
 **像即时通讯应用一样跟 agent 聊天**
@@ -62,7 +62,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 **任何设备都掌握进度**
 - 支持桌面、iPad（竖／横屏，支持 Apple Pencil 悬停预览）与手机，局域网或 Tailscale 皆可连。
 - 手机的输入卡片平时只占一行，给对话留出更多空间；双击屏幕可截图，裁剪、画框后放进文件暂存。
-- 网页推送（Web Push）通知回合完成、等待回答、排程结果与额度重置；你正在看画面时自动静音。
+- 网页推送（Web Push）通知回合完成、等待回答、排程结果与额度用完；你正在看画面时自动静音。
 - 网页推送会标明是哪一颗 bot 与哪个项目，点击即打开该 bot。
 - 换上新版后，页面会先列出更新内容，再由你刷新。从源码安装并自动更新时，有人在用手机或正在通话就会先等待。
 
@@ -70,8 +70,8 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 - **团队角色（专家模式）**：为项目指派管理者 bot，由它派工给执行者并咨询顾问。
 - 管理者可代项目执行者回答选择题，让工作没有你介入也能继续；还可以从 Codex 或 Claude 成员分叉（fork）出新成员，沿用原有上下文。
 - **群集派工**：将同规格执行者组成群集，自动分配给闲置成员。
-- **工作模式**：在项目开启后，你工作时闲置的顾问会保温；两小时没有你的消息就自动关闭。
-- **子 agent 与总管**：子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检并收起闲置 bot。
+- **工作模式**：在专家模式的项目开启后，你工作时闲置的顾问会保温；两小时没有你的消息就自动关闭。
+- **子 agent 与总管**：子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检。
 - 管理者可在输入框上方看到自己派出、进行中的工作；专家也能看到自己派给执行者的工作。
 
 **账号、额度与余额**
@@ -91,14 +91,14 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 - 跨 bot **文件暂存**与每颗 bot 的 **Outbox**，支持 `.html` 一键网页预览与产图内嵌聊天。
 - **分享链接**：通过独立入口将受限或受信任的 bot 分享给团队成员使用。
 
-提供中英文界面（于“设置 → Display”切换）。完整行为与限制见 [`docs/SPEC.md`](docs/SPEC.md)。
+提供中英文界面（于「环境设置 → 显示」切换）。完整行为与限制见 [`docs/SPEC.md`](docs/SPEC.md)。
 
 ## 支持平台与需求
 
 - **macOS（arm64）**、**Linux（x86_64、arm64）**和 **Windows 11 x64**（可原生运行，部分功能不支持；需要完整功能请用 WSL2）。
 - **[herdr](https://herdr.dev)**——Homebrew 会自动安装；若使用预编译可执行文件或从源码构建，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr`。
 - **至少一个上表支持的 agent CLI 或 API key**。
-- 从源码构建另需 Go 工具链（`go`）与 [Bun](https://bun.sh)。
+- 从源码构建另需 Go 工具链（`go`）、[Bun](https://bun.sh) 与 Python 3。
 
 设置页会自动检查各主机环境，缺少可选辅助工具（`rtk`、`zsh`、`jq`、`gh`）时主动提示。
 
@@ -135,7 +135,7 @@ agents-managerd serve   # 请确认 ~/.local/bin 在 PATH 中
 
 macOS 下载的可执行文件首次运行可能需要 `xattr -d com.apple.quarantine ~/.local/bin/agents-managerd`。
 
-**方式三：从源码构建**（需先安装 `herdr`、Go 与 Bun）
+**方式三：从源码构建**（需先安装 `herdr`、Go、Bun 与 Python 3）
 
 ```bash
 git clone https://github.com/Eden-Sun/agents-manager.git
@@ -154,14 +154,14 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.6.0-windows-x64.zip` 并解压。
 3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
-Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新、共享文件夹、受管的子 agent、给 bot 打电话、语音会议。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
+Windows 尚不支持：预览、SSH 远程主机、一键更新、共享文件夹、受管的子 agent、给 bot 打电话、语音会议。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
 
 ## 数据与安全
 
 - 设置与历史记录存于 `~/.config/agents-manager/`（可用 `AM_DATA_DIR` 覆盖），远程项目的聊天记录也保存在这里；远程项目的工作文件留在各自的主机上。
 - 该目录内的 `ui-token` 拥有完整网页权限，请妥善保管。
 - 新安装只监听 `127.0.0.1`。要让手机经局域网或 Tailscale 连接，到「环境设置 → 主机」开启「允许其他设备连接」，再复制地址。**能连上的设备无需密码就有完整管理权限。** 开关立即生效。已经直接运行的 Linux／macOS 安装升级后保留外部连接。
-- 付费第三方功能（Claude API、OpenAI API、消息翻译、分享入口）默认全部关闭，需手动启用。
+- 付费第三方功能（Claude、OpenAI、Gemini 与 Meta API、消息翻译）与分享入口默认全部关闭，需手动启用。
 - 网页推送经由各浏览器厂商推送服务传递（内容加密，但推送服务可见发送时间与对象）。
 
 ## 开发
