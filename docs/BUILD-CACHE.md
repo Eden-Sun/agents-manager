@@ -2,6 +2,14 @@
 
 正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go。main 沒有 Rust 原始碼；舊 Rust 版只在分支 `rust-legacy` 供對照，不再改。
 
+## Go 測試結果重用
+
+- `check.sh` 把 `godaemon/` 複製到 `/tmp` 的臨時 git repo，可快取的那組（含單獨重試）在那裡跑；go 包裝的沙箱只掛這個 repo，所以讀 module 外的檔不論寫法都紅。worktree 本身不改。副本建好之後才存檔的修改，這一輪不會測到。
+- `scripts/go-test-mtimes.py` 只改副本：mtime 設成內容雜湊推出的值（內容相同＝mtime 相同），並把全部非 Go 檔（含 `testdata/`）的雜湊放進 `-timeout`（`1200s<鹽>ms<雜湊>ns`），子行程讀的資料改了也會重跑。
+- `scripts/go-uncached.txt` 列的套件或 cmd 測試檔在 worktree 裡 `-count=1`；`cmd/agents-managerd-go` 不收整套件一行；`internal/repoguard` 寫死不快取。子行程讀編譯用的 `.go` 原始碼仍看不到：**ubuntu-ci 每 24 小時的不快取整樹跑是最後防線**。
+- 整輪 `-count=1`：沒有本機沙箱（macOS、無 bwrap）、清單空白／壞掉／指到不存在的東西、`godaemon/` 下有 symlink、腳本失敗。
+- 快取鹽在 `~/.cache/agents-manager/go-local/test-salt`：缺檔寫隨機值；不快取那輪的 go test 紅了才換。
+
 ## Go
 
 Go 版 daemon 在 `godaemon/`（module `github.com/Eden-Sun/agents-manager/godaemon`），是正式版。工具鏈裝在 `~/.local/go`，不用 sudo、不改系統套件：
@@ -32,7 +40,6 @@ GOBIN="$HOME/go/bin" go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v0.18.0
 ```
 
-升級時改這裡的版本號並重跑 `scripts/check.sh go`。`check.sh go` 會先把 `~/.local/go/bin`、`~/go/bin` 加進 PATH，先跑 `gofmt -l`，再同時跑 `go vet`、`staticcheck`、`exhaustive` 與 linux／darwin／windows 三平台的 `go build`＋`go vet`，最後分片跑 `go test -race -count=1`（在 `godaemon/`）；明確跑 `scripts/check.sh go`，或改動含 `godaemon/` 時，缺任一工具直接 exit 2 並印出缺哪個。full／default／all 模式傳 `scripts/check.sh go lenient`：缺 `go` 就略過整個 go 段，缺其他工具只略過那一項並印出缺哪個，避免沒裝 Go 的主機整個失敗。`-race` 需要 gcc。`godaemon/` 有改動時 `scripts/check.sh changed` 與 ubuntu-ci 只跑 go 段。
 
 ### 本機名額（Go，使用者 2026-12-16）
 
@@ -47,7 +54,7 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 - 可用 RAM 低於 16 GB、磁碟低於 40 GB、一分鐘負載到 16（白天 14）時不在本機開新的；正式版建置中的 `go build` 只看 RAM 與磁碟。整套 `-race` 也在本機沙箱跑。
 - 沙箱是 bwrap＋systemd scope：獨立的 PID 與網路、空的家目錄與 `/run`、原始碼唯讀、CPU 權重 20。所以碰不到正式 daemon、herdr 與憑證，也不能連外。要寫回原始碼（更新 golden 檔、`go generate`）時不適用。
-- 快取是 `~/.cache/agents-manager/go-local/gocache`，各工作樹共用同一個沙箱路徑；每小時最多一次清掉一天沒用到的檔。
+- 快取是 `~/.cache/agents-manager/go-local/gocache`，各工作樹共用同一個沙箱路徑（所以測試結果也能跨工作樹重用）；每小時最多一次清掉一天沒用到的檔。
 - `go build -o <檔>` 與 profile 類旗標不進沙箱，維持直接在本機執行。
 - 實測（16 核、62 GB）：一份整套測試 358 秒、2.0 GB；三份同時 385 秒、各約 2.0 GB。
 
@@ -57,7 +64,7 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 ### `quick` 輕量檢查與 `changed` 公平排隊
 
-- `scripts/check.sh quick`（worker 推前用）：與 `changed` 共用靜態檢查與 `RACE_GOFLAGS` 快取，但 Go 測試限制在改動套件＋直接 import 者（`-race`、`GOMAXPROCS=4 -p=4 -parallel=4`）加上 `cmd/agents-managerd-go` 相關測試（無 `-race`），最多 3 份同時執行（`CHECK_QUICK_SLOTS=3`），不排進重型佇列；觸及 `schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum` 或 `full` 時退回 `changed`。
+- `scripts/check.sh quick`（worker 推前用）：與 `changed` 共用靜態檢查與 `RACE_GOFLAGS` 快取，但 Go 測試限制在改動套件＋直接 import 者（`-race`、`GOMAXPROCS=4 -p=4 -parallel=8`）加上 `cmd/agents-managerd-go` 相關測試（無 `-race`），最多 3 份同時執行（`CHECK_QUICK_SLOTS=3`），不排進重型佇列；觸及 `schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum` 或 `full` 時退回 `changed`。
 - `scripts/check-queue.sh`（`changed` 負載閘前的公平排隊）：在 `${XDG_CACHE_HOME:-$HOME/.cache}/agents-manager/check-queue` 以 `flock`（macOS 用 `python3 fcntl.flock`）與遞增票號維持 FIFO，一次只放行一份 `changed` 進入負載閘與 16 核 `-race` 分片，避免多份 `changed` 同時佔滿核心並互相搶輪詢。持有者或排隊者被殺時核心自動釋放鎖。
 
 ### `-race` 不檢查 SQLite 函式庫

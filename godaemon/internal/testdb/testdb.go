@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 
@@ -48,11 +46,6 @@ func seedInto(path, seed string) error {
 func init() { db.SetOpenBudget(0) }
 
 func buildTemplate() ([]byte, error) {
-	_, self, _, _ := runtime.Caller(0)
-	fresh, err := os.ReadFile(filepath.Join(filepath.Dir(self), "..", "schemaguard", "fresh.sql"))
-	if err != nil {
-		return nil, err
-	}
 	dir, err := os.MkdirTemp("", "testdb-template-")
 	if err != nil {
 		return nil, err
@@ -63,7 +56,7 @@ func buildTemplate() ([]byte, error) {
 		return nil, err
 	}
 	rw.SetMaxOpenConns(1)
-	_, err = rw.Exec(string(fresh))
+	_, err = rw.Exec(schemaguard.FreshSQL())
 	if err == nil {
 		_, err = rw.Exec(fmt.Sprintf("PRAGMA user_version = %d;\n", schemaguard.PinnedVersion))
 	}

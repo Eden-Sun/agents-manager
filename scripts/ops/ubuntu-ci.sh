@@ -181,6 +181,22 @@ full_due() {
     [ $((now - latest)) -ge "${FULL_INTERVAL}" ]
 }
 
+epoch_in() {
+    local t now
+    now="$(date +%s)"
+    t="$(cat "${CI_ROOT}/$1" 2>/dev/null || echo 0)"
+    case "${t}" in *[!0-9]*|''|0[0-9]*) t=0 ;; esac
+    [ "${#t}" -le 12 ] || t=0
+    t=$((10#${t}))
+    [ "${t}" -le "${now}" ] || t=0
+    echo "${t}"
+}
+go_uncached=0
+if [ "${FULL_INTERVAL}" -gt 0 ] && [ $(($(date +%s) - $(epoch_in uncached-success-at))) -ge "${FULL_INTERVAL}" ]; then go_uncached=1; fi
+uncached_full_due() {
+    [ "${go_uncached}" = 1 ] && [ $(($(date +%s) - $(epoch_in uncached-attempt-at))) -ge "${FULL_INTERVAL}" ]
+}
+
 sha="$(git rev-parse origin/main)"
 last="$(cat "${CI_ROOT}/last-sha" 2>/dev/null || true)"
 
@@ -238,7 +254,7 @@ if [ "${sha}" = "${last}" ] && [ "$(cat "${CI_ROOT}/last-state" 2>/dev/null || t
 force_full=0
 full_reason=""
 if [ "${sha}" = "${last}" ]; then
-    if full_due; then
+    if full_due || uncached_full_due; then
         full_reason=periodic
     elif quiet_full_due; then
         full_reason=quiet
@@ -461,6 +477,7 @@ bounded() {
 run_part() {
     local part="$1" out="$2" prc=0
     local -a clean_env=(env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH)
+    if [ "${go_uncached}" = 1 ] && [ "${part}" = go ]; then clean_env+=(CHECK_GO_UNCACHED=1); fi
     if [ "${part}" = go ] && [ ! -f web/dist/index.html ]; then
         printf '\n==> [ubuntu-ci] web bundle for go（本輪 HEAD 重建）\n' >> "${out}"
         bounded "${out}" "${clean_env[@]}" bash -c "${WEB_BUNDLE_CMD}" || prc=$?
@@ -740,7 +757,10 @@ if [ "${rc}" != 0 ] && { [ "${disk_full}" = 1 ] || { [ -n "${interrupted}" ] && 
     fail_prefix="${fail_kind}"
 fi
 rm -f -- "${irc_file}"
-if [ "${mode}" = full ]; then date +%s > "${CI_ROOT}/full-attempt-at" 2>/dev/null || true; fi
+if [ "${mode}" = full ]; then
+    date +%s > "${CI_ROOT}/full-attempt-at" 2>/dev/null || true
+    if [ "${go_uncached}" = 1 ]; then date +%s > "${CI_ROOT}/uncached-attempt-at" 2>/dev/null || true; fi
+fi
 if [ "${rc}" = 0 ]; then
     state=success
     case "${mode}" in
@@ -753,7 +773,8 @@ if [ "${rc}" = 0 ]; then
         *)
             desc="ob+ops+web+go 全綠"
             echo "${sha}" > "${CI_ROOT}/full-success-sha"
-            date +%s > "${CI_ROOT}/full-success-at" 2>/dev/null || true ;;
+            date +%s > "${CI_ROOT}/full-success-at" 2>/dev/null || true
+            if [ "${go_uncached}" = 1 ]; then date +%s > "${CI_ROOT}/uncached-success-at" 2>/dev/null || true; fi ;;
     esac
     if [ "${mode}" != docs_only ] && [ "${AGM_CI_PREBUILT_POPULATE:-1}" != 0 ] && [ -x scripts/ops/go-daemon-build.sh ]; then
         printf '\n==> [ubuntu-ci] populate prebuilt daemon cache（失敗不影響 CI 結果）\n' >> "${log}"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset CHECK_GO_UNCACHED
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-go-quick.XXXXXX")"
@@ -80,9 +81,12 @@ git -C "$repo" config user.name test
 cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$ROOT/scripts/check-go-affected.sh" \
    "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" \
    "$ROOT/scripts/check-go-ci-plan.sh" "$ROOT/scripts/go-cross-reads.tsv" "$repo/scripts/"
+cp "$ROOT/scripts/go-test-mtimes.py" "$repo/scripts/"
+echo internal/leaf >"$repo/scripts/go-uncached.txt"
 printf 'internal/quota\ninternal/guarded\ncmd/agents-managerd-go/wire_test.go\n' >"$repo/scripts/ci-go-guards.txt"
-ln -s "$ROOT/godaemon/go.mod" "$repo/godaemon/go.mod"
-ln -s "$ROOT/godaemon/cmd" "$repo/godaemon/cmd"
+cp "$ROOT/godaemon/go.mod" "$repo/godaemon/go.mod"
+mkdir -p "$repo/godaemon/cmd"
+cp -R "$ROOT/godaemon/cmd/agents-managerd-go" "$repo/godaemon/cmd/agents-managerd-go"
 printf 'package quota\n' >"$repo/godaemon/internal/quota/q.go"
 printf 'package schemaguard\n' >"$repo/godaemon/internal/schemaguard/s.go"
 printf 'package guarded\n' >"$repo/godaemon/internal/guarded/g.go"
@@ -102,8 +106,15 @@ for t in gofmt staticcheck exhaustive; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"
     chmod +x "$tmp/fake/$t"
 done
+mkdir -p "$tmp/home/.config/agents-manager" "$tmp/home/.cache/agents-manager/go-local"
+echo 1 >"$tmp/home/.cache/agents-manager/go-local/test-salt"
+for t in "$tmp/home/.config/agents-manager/go-shim-local.sh" "$tmp/fake/bwrap"; do
+    printf '#!/bin/sh\nexit 0\n' >"$t"
+    chmod +x "$t"
+done
 cat >"$tmp/fake/go" <<EOF
 #!/usr/bin/env bash
+: AGM_GO_SHIM_LOCAL
 echo "go GOMAXPROCS=\${GOMAXPROCS:-} \$*" >> "$tmp/calls.log"
 if [ "\$1" = list ] && [[ " \$* " == *" -json "* ]]; then
     printf '{"ImportPath":"$m/internal/quota","Dir":"%s/godaemon/internal/quota","Imports":[]}\n' "$repo"
@@ -127,14 +138,16 @@ printf '\n' >>"$repo/godaemon/internal/quota/q.go"
 rc=0
 env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/quick.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
-    && grep -q "go GOMAXPROCS=4 test -race -count=1 -timeout 20m -p=4 -parallel=4 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
+    && grep -q "go GOMAXPROCS=4 test -race -timeout 1200s1ms[0-9]*ns -p=4 -parallel=8 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
     && ! grep -q 'internal/twohop' "$tmp/calls.log" \
-    && grep -q 'go GOMAXPROCS=4 test -count=1 -timeout 20m -p=4 -parallel=4 -run ' "$tmp/calls.log" \
+    && grep -q 'go GOMAXPROCS=4 test -timeout 1200s1ms[0-9]*ns -p=4 -parallel=8 -run ' "$tmp/calls.log" \
     && ! grep -q 'test -race.*agents-managerd-go' "$tmp/calls.log"; then
     ok "check.sh quick: runs direct+self with -race (4 cores), skips 2-hop, runs cmd without -race"
 else
     bad "check.sh quick calls unexpected (rc=${rc}): $(cat "$tmp/calls.log") / $(cat "$tmp/quick.out")"
 fi
+
+rm "$tmp/calls.log"
 
 guard_test="$(sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' "$ROOT/godaemon/cmd/agents-managerd-go/wire_test.go" | head -1)"
 quick_run() {
@@ -318,7 +331,7 @@ else
 fi
 printf 'RACE example.com/m/internal/quota\nCMD_ALL\n' >"$tmp/plan.txt"
 run_plan "$tmp/plan.txt"
-if [ "$rc" = 0 ] && [ "$(grep -o -- 'test -count.*-run ^([A-Za-z|]*)' "$tmp/calls.log" | grep -c Test)" = 5 ]; then
+if [ "$rc" = 0 ] && [ "$(grep -o -- 'test -timeout.*-run ^([A-Za-z|]*)' "$tmp/calls.log" | grep -c Test)" = 5 ]; then
     ok "check.sh go-plan: CMD_ALL runs every listed cmd test in shards"
 else
     bad "check.sh go-plan CMD_ALL (rc=${rc}): $(cat "$tmp/calls.log")"

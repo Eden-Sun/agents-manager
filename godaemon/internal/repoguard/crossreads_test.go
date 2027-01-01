@@ -15,7 +15,6 @@ const crossRel = "scripts/go-cross-reads.tsv"
 
 var callerWithoutRead = map[string]bool{
 	"internal/runners/reconcile": true,
-	"internal/testdb":            true,
 }
 
 type crossRead struct {
