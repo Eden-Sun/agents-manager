@@ -661,11 +661,6 @@ func resetMatchesUntil(obsReset, until time.Time) bool {
 }
 
 func resolveHitBucket(base, kind, content string, at time.Time, cacheHits []limitHitEvent, streams map[string]*forecast.LogicalStream) (string, time.Time) {
-	for _, ch := range cacheHits {
-		if ch.Base == base && ch.Bucket != "" && !ch.At.After(at) && at.Sub(ch.At) <= 30*time.Minute {
-			return ch.Bucket, ch.Until
-		}
-	}
 	obsFor := func(pool string) (time.Time, bool) {
 		if streams == nil {
 			return time.Time{}, false
@@ -696,8 +691,8 @@ func resolveHitBucket(base, kind, content string, at time.Time, cacheHits []limi
 			if fits7d && !fits5h {
 				return "seven_day", obs7d
 			}
+			return "", time.Time{}
 		}
-		return "", time.Time{}
 	}
 	if kind == "agy" {
 		if m := reResetsIn.FindStringSubmatch(content); len(m) == 4 && (m[1] != "" || m[2] != "" || m[3] != "") {
@@ -722,8 +717,19 @@ func resolveHitBucket(base, kind, content string, at time.Time, cacheHits []limi
 			if fits7d && !fits5h {
 				return bkt7d, until
 			}
+			return "", time.Time{}
 		}
-		return "", time.Time{}
+	}
+	for _, ch := range cacheHits {
+		if ch.Base == base && ch.Bucket != "" && !ch.Until.IsZero() && !ch.At.After(at) && at.Sub(ch.At) <= 30*time.Minute {
+			pool := poolForBucket(ch.Bucket)
+			if pool == "" {
+				continue
+			}
+			if obs, ok := obsFor(pool); ok && resetMatchesUntil(obs, ch.Until) {
+				return ch.Bucket, ch.Until
+			}
+		}
 	}
 	return "", time.Time{}
 }
@@ -787,24 +793,25 @@ func loadLimitHitMessages(ctx context.Context, conn *sql.DB, since time.Time) ([
 	return hits, rows.Err()
 }
 
-func bucketMatchesPool(bucket, pool string) bool {
-	if bucket == "" {
-		return false
-	}
+func poolForBucket(bucket string) string {
 	switch bucket {
 	case "five_hour", quota.AgyGeminiBucket:
-		return pool == forecast.LogicalFiveHour
+		return forecast.LogicalFiveHour
 	case "seven_day", quota.AgyGeminiWeeklyBucket:
-		return pool == forecast.LogicalSevenDay
+		return forecast.LogicalSevenDay
 	case quota.AgyClaudeGPTBucket:
-		return pool == forecast.LogicalClaudeGPTFiveHour
+		return forecast.LogicalClaudeGPTFiveHour
 	case quota.AgyClaudeGPTWeeklyBucket:
-		return pool == forecast.LogicalClaudeGPTSevenDay
+		return forecast.LogicalClaudeGPTSevenDay
 	case "fable":
-		return pool == forecast.LogicalFable
+		return forecast.LogicalFable
 	default:
-		return false
+		return ""
 	}
+}
+
+func bucketMatchesPool(bucket, pool string) bool {
+	return pool != "" && poolForBucket(bucket) == pool
 }
 
 func matchWindowHitOnce(hits []limitHitEvent, used map[int]bool, w forecast.Window, pool string, winLen time.Duration) (confirmed bool, hitUncertain bool, outcomeUncertain bool) {

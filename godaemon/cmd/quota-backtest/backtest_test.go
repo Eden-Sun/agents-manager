@@ -426,3 +426,54 @@ func TestExactResetBoundaryHitBelongsToNewWindow(t *testing.T) {
 		t.Fatalf("hit exactly at w1.ResetsAt (= w2 start) must belong to new window w2")
 	}
 }
+
+func TestCachedHitRequiresObservedResetAgreement(t *testing.T) {
+	at := time.Date(2026, 12, 28, 5, 10, 0, 0, time.UTC)
+	expired5hCache := []limitHitEvent{
+		{
+			Base:   "codex",
+			Kind:   "codex",
+			At:     at.Add(-20 * time.Minute),
+			Until:  at.Add(-10 * time.Minute),
+			Bucket: "five_hour",
+			Source: "quota_cache",
+		},
+	}
+	streams := map[string]*forecast.LogicalStream{
+		forecast.LogicalFiveHour: {
+			Pool:    forecast.LogicalFiveHour,
+			Class:   forecast.Pool5h,
+			Samples: []forecast.Sample{{At: at.Add(-2 * time.Minute), Used: 5, ResetsAt: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)}},
+		},
+		forecast.LogicalSevenDay: {
+			Pool:    forecast.LogicalSevenDay,
+			Class:   forecast.PoolWeekly,
+			Samples: []forecast.Sample{{At: at.Add(-2 * time.Minute), Used: 100, ResetsAt: time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)}},
+		},
+	}
+
+	bktWeekly, _ := resolveHitBucket("codex", "codex", "ERROR: You’ve hit your usage limit. try again at 8:00 AM.", at, expired5hCache, streams)
+	if bktWeekly != "seven_day" {
+		t.Fatalf("expired 5h cache hit 20m earlier must not override message fitting only weekly reset; got %q", bktWeekly)
+	}
+
+	bktUncertain, _ := resolveHitBucket("codex", "codex", "ERROR: You’ve hit your usage limit.", at, expired5hCache, streams)
+	if bktUncertain != "" {
+		t.Fatalf("cached bucket whose reset disagrees with observed boundary must be uncertain, got %q", bktUncertain)
+	}
+
+	matchingCache := []limitHitEvent{
+		{
+			Base:   "codex",
+			Kind:   "codex",
+			At:     at.Add(-10 * time.Minute),
+			Until:  time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC),
+			Bucket: "five_hour",
+			Source: "quota_cache",
+		},
+	}
+	bktAgree, untilAgree := resolveHitBucket("codex", "codex", "ERROR: You’ve hit your usage limit.", at, matchingCache, streams)
+	if bktAgree != "five_hour" || !untilAgree.Equal(matchingCache[0].Until) {
+		t.Fatalf("cached bucket agreeing with observed reset boundary must match five_hour, got %q %v", bktAgree, untilAgree)
+	}
+}
