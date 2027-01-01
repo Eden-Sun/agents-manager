@@ -101,6 +101,26 @@ jobs:
       - name: Start an agy bot and a grok bot
         if: always()
         run: python scripts/windows-smoke-agy.py target/release/agents-managerd.exe
+      - name: Upgrading from the last release keeps projects, bots and sign-in
+        if: always()
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/windows-smoke-upgrade.py target/release/agents-managerd.exe v0.6.0
+      - name: First start shows the setup page in Edge, already signed in
+        if: always()
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --quiet --disable-pip-version-check playwright==1.55.0
+          python scripts/windows-smoke-first-page.py target/release/agents-managerd.exe "$env:RUNNER_TEMP/first-page/first-page.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-first-page
+          path: ${{ runner.temp }}/first-page/first-page.png
+          if-no-files-found: warn
       - name: Smoke test serve with herdr
         if: always()
         run: python scripts/windows-smoke.py target/release/agents-managerd.exe with-herdr
