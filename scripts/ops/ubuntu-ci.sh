@@ -461,6 +461,7 @@ bounded() {
 run_part() {
     local part="$1" out="$2" prc=0
     local -a clean_env=(env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH)
+    if [ "${full_reason}" = periodic ]; then clean_env+=(CHECK_GO_UNCACHED=1); fi
     if [ "${part}" = go ] && [ ! -f web/dist/index.html ]; then
         printf '\n==> [ubuntu-ci] web bundle for go（本輪 HEAD 重建）\n' >> "${out}"
         bounded "${out}" "${clean_env[@]}" bash -c "${WEB_BUNDLE_CMD}" || prc=$?

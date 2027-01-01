@@ -80,6 +80,8 @@ git -C "$repo" config user.name test
 cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$ROOT/scripts/check-go-affected.sh" \
    "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" \
    "$ROOT/scripts/check-go-ci-plan.sh" "$ROOT/scripts/go-cross-reads.tsv" "$repo/scripts/"
+cp "$ROOT/scripts/go-test-mtimes.py" "$repo/scripts/"
+: >"$repo/scripts/go-uncached.txt"
 printf 'internal/quota\ninternal/guarded\ncmd/agents-managerd-go/wire_test.go\n' >"$repo/scripts/ci-go-guards.txt"
 ln -s "$ROOT/godaemon/go.mod" "$repo/godaemon/go.mod"
 ln -s "$ROOT/godaemon/cmd" "$repo/godaemon/cmd"
@@ -127,9 +129,9 @@ printf '\n' >>"$repo/godaemon/internal/quota/q.go"
 rc=0
 env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/quick.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
-    && grep -q "go GOMAXPROCS=4 test -race -count=1 -timeout 20m -p=4 -parallel=4 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
+    && grep -q "go GOMAXPROCS=4 test -race -timeout 20m -p=4 -parallel=8 $m/internal/direct $m/internal/guarded $m/internal/quota\$" "$tmp/calls.log" \
     && ! grep -q 'internal/twohop' "$tmp/calls.log" \
-    && grep -q 'go GOMAXPROCS=4 test -count=1 -timeout 20m -p=4 -parallel=4 -run ' "$tmp/calls.log" \
+    && grep -q 'go GOMAXPROCS=4 test -timeout 20m -p=4 -parallel=8 -run ' "$tmp/calls.log" \
     && ! grep -q 'test -race.*agents-managerd-go' "$tmp/calls.log"; then
     ok "check.sh quick: runs direct+self with -race (4 cores), skips 2-hop, runs cmd without -race"
 else
@@ -318,7 +320,7 @@ else
 fi
 printf 'RACE example.com/m/internal/quota\nCMD_ALL\n' >"$tmp/plan.txt"
 run_plan "$tmp/plan.txt"
-if [ "$rc" = 0 ] && [ "$(grep -o -- 'test -count.*-run ^([A-Za-z|]*)' "$tmp/calls.log" | grep -c Test)" = 5 ]; then
+if [ "$rc" = 0 ] && [ "$(grep -o -- 'test -timeout.*-run ^([A-Za-z|]*)' "$tmp/calls.log" | grep -c Test)" = 5 ]; then
     ok "check.sh go-plan: CMD_ALL runs every listed cmd test in shards"
 else
     bad "check.sh go-plan CMD_ALL (rc=${rc}): $(cat "$tmp/calls.log")"

@@ -6,6 +6,10 @@ RACE_WEIGHTS_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/race-weights.ts
 RACE_DEFAULT_TEST_WEIGHT=0.2
 RACE_CMD_SHARDS=5
 RACE_PKG_JOBS=16
+GO_TEST_PARALLEL=8
+GO_SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GO_UNCACHED_FILE="$GO_SCRIPTS_DIR/go-uncached.txt"
+GO_CMD_PKG=cmd/agents-managerd-go
 
 GO_RETRY_MAX=5
 if [ -f "$(dirname "${BASH_SOURCE[0]}")/flake-record.sh" ]; then
@@ -93,6 +97,77 @@ go_test_retrying() {
     return "$rc"
 }
 
+go_cache_prepare() {
+    [ "${CHECK_GO_UNCACHED:-0}" != 1 ] || return 0
+    if [ -r "$GO_UNCACHED_FILE" ] && python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" "$GO_SCRIPTS_DIR/../godaemon"; then
+        return 0
+    fi
+    echo "!! go: 無法讓測試快取可信（go-test-mtimes.py 或 go-uncached.txt 失敗），這次全部 -count=1 重跑" >&2
+    export CHECK_GO_UNCACHED=1
+}
+
+go_uncached_package() {
+    awk -v pkg="$1" 'NF == 1 { tail = "/godaemon/" $1; if (length(pkg) >= length(tail) && substr(pkg, length(pkg) - length(tail) + 1) == tail) found = 1 } END { exit !found }' "$GO_UNCACHED_FILE"
+}
+
+go_uncached_cmd_tests() {
+    local file
+    for file in $(awk -v pkg="$GO_CMD_PKG" 'NF == 2 && $1 == pkg { print $2 }' "$GO_UNCACHED_FILE"); do
+        sed -nE 's/^func ((Test|Fuzz|Example)[A-Za-z0-9_]*)\(.*/\1/p' "$GO_SCRIPTS_DIR/../godaemon/$GO_CMD_PKG/$file"
+    done | sed '/^TestMain$/d' | LC_ALL=C sort -u
+}
+
+go_test_split() {
+    local listed p rc=0
+    local -a run=() cached=() uncached=()
+    while [ "$1" != -- ]; do run+=("$1"); shift; done
+    shift
+    if [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; then "${run[@]}" -count=1 "$@"; return; fi
+    listed="$(printf '%s\n' "$@")"
+    case "$listed" in
+        *...* | ./*)
+            if ! listed="$(gorun go list "$@")" || [ -z "$listed" ]; then
+                "${run[@]}" -count=1 "$@"
+                return
+            fi
+            ;;
+    esac
+    while IFS= read -r p; do
+        if go_uncached_package "$p"; then uncached+=("$p"); else cached+=("$p"); fi
+    done <<<"$listed"
+    if [ "${#cached[@]}" -gt 0 ]; then "${run[@]}" "${cached[@]}" || rc=$?; fi
+    if [ "${#uncached[@]}" -gt 0 ]; then "${run[@]}" -count=1 "${uncached[@]}" || rc=$?; fi
+    return "$rc"
+}
+
+go_cmd_split() {
+    local names un keep only rc=0
+    local -a run=()
+    while [ "$1" != -- ]; do run+=("$1"); shift; done
+    names="$(tr '|' '\n' <<<"$2" | sed '/^$/d' | LC_ALL=C sort -u)"
+    if [ "${CHECK_GO_UNCACHED:-0}" = 1 ] || ! un="$(go_uncached_cmd_tests)"; then
+        if [ -n "$names" ]; then run+=(-run "^($(paste -sd '|' - <<<"$names"))$"); fi
+        "${run[@]}" -count=1 "./$GO_CMD_PKG/"
+        return
+    fi
+    if [ -z "$names" ]; then
+        if [ -z "$un" ]; then "${run[@]}" "./$GO_CMD_PKG/"; return; fi
+        un="$(paste -sd '|' - <<<"$un")"
+        "${run[@]}" -skip "^(${un})$" "./$GO_CMD_PKG/" || rc=$?
+        "${run[@]}" -count=1 -run "^(${un})$" "./$GO_CMD_PKG/" || rc=$?
+        return "$rc"
+    fi
+    keep="$(LC_ALL=C comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$un"))"
+    only="$(LC_ALL=C comm -12 <(printf '%s\n' "$names") <(printf '%s\n' "$un"))"
+    if [ -n "$keep" ]; then "${run[@]}" -run "^($(paste -sd '|' - <<<"$keep"))$" "./$GO_CMD_PKG/" || rc=$?; fi
+    if [ -n "$only" ]; then "${run[@]}" -count=1 -run "^($(paste -sd '|' - <<<"$only"))$" "./$GO_CMD_PKG/" || rc=$?; fi
+    return "$rc"
+}
+
+go_count_flag() {
+    if [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; then echo -count=1; fi
+}
+
 race_pkg_flags() {
     local cores="${AM_TEST_RACE_CORES:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)}"
     if [ "$cores" -ge "$RACE_PKG_JOBS" ]; then echo "-p=$RACE_PKG_JOBS"; fi
@@ -126,7 +201,7 @@ run_go_race_tests() {
         esac
     done
     if [ "$has_main" = 0 ]; then
-        go_test_retrying gorun go test -race -count=1 -timeout 20m "$@"
+        go_test_retrying go_test_split gorun go test -race -timeout 20m -parallel="$GO_TEST_PARALLEL" -- "$@"
         return $?
     fi
     main_pkg="$(gorun go list ./cmd/agents-managerd-go/ 2>/dev/null | tail -n 1)"
@@ -163,6 +238,16 @@ run_go_race_tests() {
         /bin/rm -rf "$tmpdir"
         return 1
     fi
+    local un=""
+    if [ "${CHECK_GO_UNCACHED:-0}" != 1 ]; then
+        if ! un="$(go_uncached_cmd_tests)"; then export CHECK_GO_UNCACHED=1; un=""; fi
+    fi
+    if [ -n "$un" ]; then
+        printf '%s\n' "$un" >"$tmpdir/uncached"
+        un="$(LC_ALL=C comm -12 "$sorted" "$tmpdir/uncached")"
+        LC_ALL=C comm -23 "$sorted" "$tmpdir/uncached" >"$tmpdir/rest"
+        mv "$tmpdir/rest" "$sorted"
+    fi
     local total
     total="$(wc -l <"$sorted" | tr -d ' ')"
     local -a sels=()
@@ -186,11 +271,11 @@ run_go_race_tests() {
             echo "go: 套件排序失敗，照原順序跑" >&2
         fi
     fi
-    race_step "go: go test -race -count=1 -timeout 20m：cmd/agents-managerd-go 分 ${RACE_CMD_SHARDS} 片（共 ${total} 項）與其餘套件並行"
+    race_step "go: go test -race -timeout 20m：cmd/agents-managerd-go 分 ${RACE_CMD_SHARDS} 片（共 ${total} 項）與其餘套件並行"
     if [ "${#others[@]}" -gt 0 ]; then
         logs+=("$tmpdir/others.log")
         labels+=("其餘套件")
-        (gorun go test -race -count=1 -timeout 20m $(race_pkg_flags) "${others[@]}") >"$tmpdir/others.log" 2>&1 &
+        (go_test_split gorun go test -race -timeout 20m -parallel="$GO_TEST_PARALLEL" $(race_pkg_flags) -- "${others[@]}") >"$tmpdir/others.log" 2>&1 &
         pids+=("$!")
     fi
     for ((s = 0; s < RACE_CMD_SHARDS; s++)); do
@@ -201,9 +286,15 @@ run_go_race_tests() {
         pattern="$(printf '%s\n' "$sel" | paste -sd '|' -)"
         logs+=("$tmpdir/shard${s}.log")
         labels+=("cmd/agents-managerd-go shard ${s}/${RACE_CMD_SHARDS}")
-        (gorun go test -race -count=1 -timeout 20m -run "^(${pattern})$" ./cmd/agents-managerd-go/) >"$tmpdir/shard${s}.log" 2>&1 &
+        (gorun go test -race $(go_count_flag) -timeout 20m -parallel="$GO_TEST_PARALLEL" -run "^(${pattern})$" ./cmd/agents-managerd-go/) >"$tmpdir/shard${s}.log" 2>&1 &
         pids+=("$!")
     done
+    if [ -n "$un" ]; then
+        logs+=("$tmpdir/uncached.log")
+        labels+=("cmd/agents-managerd-go 不快取的測試")
+        (gorun go test -race -count=1 -timeout 20m -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$un"))$" ./cmd/agents-managerd-go/) >"$tmpdir/uncached.log" 2>&1 &
+        pids+=("$!")
+    fi
     local i rc=0
     local -a failed=() failed_logs=()
     for i in "${!pids[@]}"; do
