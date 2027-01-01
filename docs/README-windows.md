@@ -117,7 +117,7 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - Share links for bots.
 - Trusted transcript promotion.
 - Running POSIX shell commands on the local host.
-- Signing in or out of a separate Antigravity (`agy`) account on this computer (a separate `agy` account isolates credentials via `HOME`, whereas Go binaries on Windows read `USERPROFILE`, so signing in or out could overwrite the default `agy` account; use the default `agy` account instead).
+- Signing in or out of a separate Antigravity (`agy`) account on this computer (a separate `agy` account isolates credentials via `HOME`, whereas Go binaries on Windows read `USERPROFILE`, so signing in or out could overwrite the default `agy` account; use the default `agy` account instead). Do not run bots on a separate `agy` account on Windows, as they would probably use the default account.
 
 Phone calls and voice meetings do not work on a Windows daemon either, without that error code:
 

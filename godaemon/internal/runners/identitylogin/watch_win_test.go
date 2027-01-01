@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -141,34 +143,59 @@ func TestWatchKeepsWindowsCLIOpenPastStartupAndClosesOnExit(t *testing.T) {
 
 func TestWatchClearsLoggedOutOnlyAfterCleanLocalWindowsSignIn(t *testing.T) {
 	winClaude := []ports.HerdrProcessInfo{{Argv: []string{`C:\bin\claude.exe`, "auth", "login"}}}
+	winCodex := []ports.HerdrProcessInfo{{Argv: []string{`C:\bin\codex.exe`, "login", "--device-auth"}}}
 	f := false
+	baseTime := time.Unix(1000, 0)
+	makeCred := func(t *testing.T, name string, mtime time.Time) string {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	freshClaude := makeCred(t, ".credentials.json", baseTime.Add(time.Second))
+	freshCodex := makeCred(t, "auth.json", baseTime.Add(time.Second))
+	oldCodex := makeCred(t, "auth.json", baseTime.Add(-time.Minute))
+	missingCred := filepath.Join(t.TempDir(), "auth.json")
 	cases := []struct {
 		name       string
 		host       string
+		kind       string
 		winLocal   bool
 		logout     bool
 		recheck    *bool
-		steps      [][]ports.HerdrProcessInfo
+		herdr      Herdr
+		credFile   string
 		wantNil    bool
 		wantChange int
 	}{
-		{"local windows clean exit clears false", "local", true, false, nil, [][]ports.HerdrProcessInfo{winClaude, nil}, true, 1},
-		{"local windows startup timeout keeps false", "local", true, false, nil, nil, false, 0},
-		{"remote host on windows keeps false", "m4p", true, false, nil, [][]ports.HerdrProcessInfo{winClaude, nil}, false, 0},
-		{"linux local host keeps false", "local", false, false, nil, [][]ports.HerdrProcessInfo{winClaude, nil}, false, 0},
-		{"local windows answered false keeps false", "local", true, false, &f, [][]ports.HerdrProcessInfo{winClaude, nil}, false, 0},
-		{"local windows logout keeps false", "local", true, true, nil, [][]ports.HerdrProcessInfo{winClaude, nil}, false, 1},
+		{"local windows claude success clears false", "local", "claude", true, false, nil, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winClaude, nil}}, freshClaude, true, 1},
+		{"local windows codex success clears false", "local", "codex", true, false, nil, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winCodex, nil}}, freshCodex, true, 1},
+		{"local windows ctrl-c without cred keeps false", "local", "codex", true, false, nil, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winCodex, nil}}, missingCred, false, 0},
+		{"local windows old cred from before keeps false", "local", "codex", true, false, nil, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winCodex, nil}}, oldCodex, false, 0},
+		{"local windows closed pane keeps false", "local", "claude", true, false, nil, h12Herdr{}, freshClaude, false, 0},
+		{"local windows startup timeout keeps false", "local", "claude", true, false, nil, &scriptHerdr{}, freshClaude, false, 0},
+		{"remote host on windows keeps false", "m4p", "claude", true, false, nil, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winClaude, nil}}, freshClaude, false, 0},
+		{"linux local host keeps false", "local", "claude", false, false, nil, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winClaude, nil}}, freshClaude, false, 0},
+		{"local windows answered false keeps false", "local", "claude", true, false, &f, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winClaude, nil}}, freshClaude, false, 0},
+		{"local windows logout keeps false", "local", "claude", true, true, nil, &scriptHerdr{steps: [][]ports.HerdrProcessInfo{winClaude, nil}}, freshClaude, false, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, _, cache, changed, _ := newWatchRig(t, &scriptHerdr{steps: tc.steps}, tc.recheck, tc.winLocal)
+			svc, _, cache, changed, _ := newWatchRig(t, tc.herdr, tc.recheck, tc.winLocal)
 			svc.watch(watched{
-				host:     tc.host,
-				identity: "cc1",
-				kind:     "claude",
-				shell:    hostshell.Shell{PaneID: "p1", HerdrSession: "s1"},
-				logout:   tc.logout,
-				fence:    ports.HostFence{HostID: tc.host, Generation: 1},
+				host:      tc.host,
+				identity:  "cc1",
+				kind:      tc.kind,
+				shell:     hostshell.Shell{PaneID: "p1", HerdrSession: "s1"},
+				logout:    tc.logout,
+				fence:     ports.HostFence{HostID: tc.host, Generation: 1},
+				credFile:  tc.credFile,
+				startedAt: baseTime,
 			})
 			snap, _ := cache.Snapshot(tc.host)
 			got := snap.Identities["cc1"].LoggedIn
@@ -225,7 +252,11 @@ func TestAuthRefusesSeparateAgyAccountOnLocalWindows(t *testing.T) {
 			Exec: portstest.NewFakeHostExecPort(nil),
 			Auth: hosts.FakeHostAuthority,
 			Config: func(context.Context) []tools.Identity {
-				return []tools.Identity{{Name: "ag1", Kind: "agy", Env: map[string]string{"HOME": "~/.agy-1"}}}
+				return []tools.Identity{
+					{Name: "ag0", Kind: "agy", Env: map[string]string{}},
+					{Name: "agy", Kind: "agy", Env: map[string]string{}},
+					{Name: "ag1", Kind: "agy", Env: map[string]string{"HOME": "~/.agy-1"}},
+				}
 			},
 			Cache: cache,
 			Now:   func() string { return "NOW" },
@@ -245,11 +276,18 @@ func TestAuthRefusesSeparateAgyAccountOnLocalWindows(t *testing.T) {
 		_, err := svc.Auth(context.Background(), "local", "ag1", logout)
 		var lc *ports.LcError
 		if !errors.As(err, &lc) || lc.HTTPStatus() != http.StatusUnprocessableEntity || lc.Body["reason"] != "unsupported_on_windows" {
-			t.Fatalf("logout=%v: got %v, want 422 unsupported_on_windows", logout, err)
+			t.Fatalf("ag1 logout=%v: got %v, want 422 unsupported_on_windows", logout, err)
 		}
 	}
 	if opens, _, sent := shells.snapshot(); opens != 0 || len(sent) != 0 {
-		t.Fatalf("expected no shell opened or typed, got opens=%d sent=%v", opens, sent)
+		t.Fatalf("expected no shell opened or typed for ag1, got opens=%d sent=%v", opens, sent)
+	}
+	for _, defName := range []string{"ag0", "agy"} {
+		for _, logout := range []bool{false, true} {
+			if _, err := svc.Auth(context.Background(), "local", defName, logout); err != nil {
+				t.Fatalf("default %s logout=%v must succeed: %v", defName, logout, err)
+			}
+		}
 	}
 	if _, err := svc.Auth(context.Background(), "m4p", "ag1", false); err != nil {
 		t.Fatalf("remote host must not be refused: %v", err)

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
 	"runtime"
 	"time"
 
@@ -87,6 +89,7 @@ type Deps struct {
 	Lifetime    context.Context
 	Now         func() time.Time
 	Sleep       func(ctx context.Context, d time.Duration) bool
+	Stat        func(name string) (fs.FileInfo, error)
 }
 
 type Service struct{ d Deps }
@@ -102,6 +105,9 @@ func New(d Deps) (*Service, error) {
 	}
 	if d.Sleep == nil {
 		d.Sleep = SleepFor
+	}
+	if d.Stat == nil {
+		d.Stat = os.Stat
 	}
 	return &Service{d: d}, nil
 }
@@ -219,7 +225,7 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 		}
 		idn = tools.Identity{Name: defaultClaude, Kind: claudeKind, Env: map[string]string{}}
 	}
-	if localPowerShell && host == tools.LocalHost && idn.Kind == agyKind {
+	if _, hasHome := tools.AgyIdentityHome(idn.Env); localPowerShell && host == tools.LocalHost && idn.Kind == agyKind && hasHome {
 		return hostshell.Shell{}, &ports.LcError{Kind: ports.LcUnprocessable, Body: map[string]any{
 			"error":   "unsupported_on_windows",
 			"reason":  "unsupported_on_windows",
@@ -258,13 +264,23 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 		defer reservation.Release()
 		opened = func(shell hostshell.Shell) { reservation.Register(shell.PaneID, shell.CreatedAt, idn.Kind) }
 	}
+	startedAt := s.d.Now()
 	shell, err := OpenAndRun(ctx, s.d.Hosts, s.d.Shells, fence, host, command, "identity authentication", opened)
 	if err != nil {
 		return hostshell.Shell{}, err
 	}
 	go func() {
 		defer gosafe.Recover("identitylogin.Service.Auth")
-		s.watch(watched{host: host, identity: identity, kind: idn.Kind, shell: shell, logout: logout, fence: fence})
+		s.watch(watched{
+			host:      host,
+			identity:  identity,
+			kind:      idn.Kind,
+			shell:     shell,
+			logout:    logout,
+			fence:     fence,
+			credFile:  credentialFilePath(idn.Kind, env),
+			startedAt: startedAt,
+		})
 	}()
 	return shell, nil
 }

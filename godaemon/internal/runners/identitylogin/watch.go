@@ -3,6 +3,7 @@ package identitylogin
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -22,12 +23,39 @@ const (
 )
 
 type watched struct {
-	host     string
-	identity string
-	kind     string
-	shell    hostshell.Shell
-	logout   bool
-	fence    ports.HostFence
+	host      string
+	identity  string
+	kind      string
+	shell     hostshell.Shell
+	logout    bool
+	fence     ports.HostFence
+	credFile  string
+	startedAt time.Time
+}
+
+func credentialFilePath(kind string, env map[string]string) string {
+	switch kind {
+	case claudeKind:
+		if dir := env["CLAUDE_CONFIG_DIR"]; dir != "" {
+			return filepath.Join(dir, ".credentials.json")
+		}
+	case "codex":
+		if dir := env["CODEX_HOME"]; dir != "" {
+			return filepath.Join(dir, "auth.json")
+		}
+	}
+	return ""
+}
+
+func (s *Service) credentialWrittenAfter(path string, since time.Time) bool {
+	if path == "" || since.IsZero() {
+		return false
+	}
+	st, err := s.d.Stat(path)
+	if err != nil || st.IsDir() {
+		return false
+	}
+	return !st.ModTime().Before(since)
 }
 
 func (s *Service) current(ctx context.Context, fence ports.HostFence) bool {
@@ -85,6 +113,7 @@ func (s *Service) finish(ctx context.Context, w watched, cleanExit bool) {
 		s.d.Prompts.ClearAndPush(ctx, w.host, w.identity)
 	}
 	if !w.logout && after == nil && cleanExit && localPowerShell && w.host == tools.LocalHost && w.identity != "" &&
+		s.credentialWrittenAfter(w.credFile, w.startedAt) &&
 		s.d.Tools.ClearLoggedOut(ctx, w.host, w.identity, reasonUnknownAfterLogin, w.fence) {
 		s.d.HostChanged(ctx, w.fence)
 	}

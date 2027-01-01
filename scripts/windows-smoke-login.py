@@ -19,6 +19,7 @@ STANDIN_CLAUDE_GO = """package main
 import (
 \t"fmt"
 \t"os"
+\t"path/filepath"
 \t"strings"
 \t"time"
 )
@@ -29,11 +30,15 @@ func main() {
 \t\tfmt.Println("9.9.9")
 \t\treturn
 \t}
-\tfmt.Printf("STANDIN home=<%s> args=<%s>\\n", os.Getenv("CLAUDE_CONFIG_DIR"), strings.Join(args, "|"))
+\tdir := os.Getenv("CLAUDE_CONFIG_DIR")
+\tfmt.Printf("STANDIN home=<%s> args=<%s>\\n", dir, strings.Join(args, "|"))
 \tstopFile := __STOP_FILE__
 \tdeadline := time.Now().Add(90 * time.Second)
 \tfor time.Now().Before(deadline) {
 \t\tif _, err := os.Stat(stopFile); err == nil {
+\t\t\tif dir != "" {
+\t\t\t\t_ = os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte("{}"), 0o600)
+\t\t\t}
 \t\t\treturn
 \t\t}
 \t\ttime.Sleep(250 * time.Millisecond)
@@ -42,18 +47,26 @@ func main() {
 """
 
 STANDIN_CODEX_JS = """const fs = require("fs");
+const path = require("path");
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === "--version") {
   console.log("9.9.9");
   process.exit(0);
 }
-console.log("STANDIN home=<" + (process.env.CODEX_HOME || "") + "> args=<" + args.join("|") + ">");
+const home = process.env.CODEX_HOME || "";
+console.log("STANDIN home=<" + home + "> args=<" + args.join("|") + ">");
+const cancelFile = __CANCEL_FILE__;
 const holdFile = __HOLD_FILE__;
 const stopFile = __STOP_FILE__;
-if (args[0] === "login" && fs.existsSync(holdFile)) {
+if (args[0] === "login" && fs.existsSync(cancelFile)) {
+  setTimeout(() => process.exit(1), 2000);
+} else if (args[0] === "login" && fs.existsSync(holdFile)) {
   const deadline = Date.now() + 90000;
   const tick = () => {
     if (fs.existsSync(stopFile) || Date.now() >= deadline) {
+      if (home) {
+        fs.writeFileSync(path.join(home, "auth.json"), "{}");
+      }
       process.exit(0);
     }
     setTimeout(tick, 250);
@@ -94,6 +107,7 @@ def main():
 
     root = pathlib.Path(tempfile.mkdtemp(prefix="am-login-"))
     stop_claude = root / "stop-claude"
+    cancel_codex = root / "cancel-codex"
     hold_codex = root / "hold-codex"
     stop_codex = root / "stop-codex"
 
@@ -101,7 +115,9 @@ def main():
     claude_src.write_text(STANDIN_CLAUDE_GO.replace("__STOP_FILE__", json.dumps(str(stop_claude))), encoding="utf-8")
     codex_js = root / "codex.js"
     codex_js.write_text(
-        STANDIN_CODEX_JS.replace("__HOLD_FILE__", json.dumps(str(hold_codex))).replace("__STOP_FILE__", json.dumps(str(stop_codex))),
+        STANDIN_CODEX_JS.replace("__CANCEL_FILE__", json.dumps(str(cancel_codex)))
+        .replace("__HOLD_FILE__", json.dumps(str(hold_codex)))
+        .replace("__STOP_FILE__", json.dumps(str(stop_codex))),
         encoding="utf-8",
     )
     agy_py = root / "standin_agy.py"
@@ -154,6 +170,11 @@ def main():
 
             check_logout_and_env_restore(token, "smoke-codex", "CODEX_HOME", f"STANDIN home=<{codex_home}> args=<logout>")
             wait("smoke-codex marked logged out", lambda: identity_logged_in(token, "smoke-codex") is False, 20)
+
+            cancel_codex.write_text("1", encoding="utf-8")
+            check_cancelled_login(token, "smoke-codex", f"STANDIN home=<{codex_home}> args=<login|--device-auth>")
+            assert identity_logged_in(token, "smoke-codex") is False, "cancelled login must keep smoke-codex signed out"
+            cancel_codex.unlink()
 
             hold_codex.write_text("1", encoding="utf-8")
             check_login_stays_open_past_30s(
@@ -208,6 +229,23 @@ def check_logout_and_env_restore(token, identity, env_var, expected):
         wait(f"{env_var} cleared after logout", lambda: shows("AM_AFTER=<>"), 10)
     finally:
         print(f"{identity} logout pane:\n{screen[-1500:]}", flush=True)
+
+
+def check_cancelled_login(token, identity, expected):
+    pane = ok("POST", f"/api/hosts/local/identities/{identity}/login", {}, token)["pane_id"]
+    url = f"/api/hosts/local/shells/{pane}"
+    screen = ""
+
+    def shows(text):
+        nonlocal screen
+        screen = ok("GET", url + "/terminal", token=token).get("text", "")
+        return text in screen.replace("\r", "").replace("\n", "")
+
+    try:
+        wait(f"{identity} cancelled login output", lambda: shows(expected), 15)
+        wait(f"{identity} cancelled login pane to close", lambda: not pane_exists(token, pane), 25)
+    finally:
+        print(f"{identity} cancelled login pane:\n{screen[-1500:]}", flush=True)
 
 
 def check_login_stays_open_past_30s(token, identity, expected, stop_file):
