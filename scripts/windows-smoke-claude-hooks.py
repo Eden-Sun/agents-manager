@@ -292,6 +292,15 @@ class GuardMessages(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(msg).encode())
 
 
+def probe_no_arguments(exe_path):
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "PowerShell", "tool_input": {"command": "Stop-Process -Name node"}})
+    try:
+        proc = subprocess.run([str(exe_path)], input=payload, env=dict(os.environ, AM_NO_BROWSER="1"), capture_output=True, encoding="utf-8", errors="replace", timeout=30)
+        print("NO-ARGUMENTS PROBE (Claude Code below 2.1.139): exit", proc.returncode, "stdout", repr(proc.stdout[-300:]), flush=True)
+    except subprocess.TimeoutExpired:
+        print("NO-ARGUMENTS PROBE (Claude Code below 2.1.139): still running after 30 s", flush=True)
+
+
 def run_powershell_guard_proof(src_exe):
     orig_appdata = os.environ.get("APPDATA")
     with delivery["temporary_project"]() as root:
@@ -316,6 +325,7 @@ def run_powershell_guard_proof(src_exe):
                         log = pathlib.Path(tempfile.gettempdir()) / f"{root.name}-psguard.log"
                         with contextlib.closing(smoke["Daemon"](str(exe_path), log, "serve")) as daemon:
                             daemon.wait_healthy()
+                            probe_no_arguments(exe_path)
                             token = smoke["session"]()
                             work = root / "delivery project"
                             work.mkdir()

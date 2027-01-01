@@ -26,9 +26,9 @@ const KILLALLDeny = "擋下 killall：killall 一律不准用（會殺掉同名�
 const HowTo = "只殺自己記下的 PID 或 port：`lsof -ti :PORT | xargs kill`，或 `kill <自己啟動時記下的 PID>`。不要用 pkill／killall 比對寬鬆的字串。"
 
 type ctx struct {
-	notes                 []string
-	lenientKillTargets    bool
-	allowOwningProcessVar bool
+	mode               Mode
+	notes              []string
+	lenientKillTargets bool
 }
 
 func (c *ctx) note(s string) {
@@ -43,7 +43,11 @@ func CheckCommand(cmd string) Verdict {
 }
 
 func CheckCommandLogged(cmd string) (Verdict, []string) {
-	c := &ctx{}
+	return checkIn(ModePOSIX, cmd)
+}
+
+func checkIn(mode Mode, cmd string) (Verdict, []string) {
+	c := &ctx{mode: mode}
 	v := checkDepth(cmd, 0, c)
 	return v, c.notes
 }
@@ -143,6 +147,9 @@ func checkDepth(cmd string, depth int, c *ctx) Verdict {
 		c.note("指令巢狀（$()／bash -c／eval）超過上限，放行")
 		return allow
 	}
+	if c.mode == ModePowerShell || c.mode == modeCmdShell {
+		return checkWindowsScript(cmd, depth, c)
+	}
 	script := parseShell(cmd)
 	for _, n := range script.notes {
 		c.note(n)
@@ -156,11 +163,13 @@ func checkDepth(cmd string, depth int, c *ctx) Verdict {
 		return v
 	}
 	for i := range script.cmds {
-		if v, handled := checkWindows(script.cmds, i, script.subs, depth, c); handled {
-			if v.Denied {
-				return v
+		if c.mode == ModeWindowsBash {
+			if v, handled := checkWindowsProgram(script.cmds[i].words, depth, c); handled {
+				if v.Denied {
+					return v
+				}
+				continue
 			}
-			continue
 		}
 		if v := checkSimple(&script.cmds[i], depth, c); v.Denied {
 			return v
@@ -695,8 +704,6 @@ type doc struct {
 type simple struct {
 	words []string
 	docs  []doc
-	sep   rune
-	call  bool
 }
 
 type script struct {
@@ -904,7 +911,6 @@ func parseShell(cmd string) script {
 	has := false
 	var pending []pendingDoc
 	lineCmds, lineSubs := 0, 0
-	var nextSep rune
 	i := 0
 	single, double := false, false
 	failed := ""
@@ -956,13 +962,8 @@ scan:
 			case c == '"':
 				double = false
 			case c == '\\' && i+1 < len(chars):
-				next := chars[i+1]
-				if next == '"' || next == '\\' || next == '$' || next == '`' || next == '\n' {
-					i++
-					cur = append(cur, next)
-				} else {
-					cur = append(cur, c)
-				}
+				i++
+				cur = append(cur, chars[i])
 			default:
 				cur = append(cur, c)
 			}
@@ -975,12 +976,8 @@ scan:
 				double = true
 				has = true
 			case c == '\\' && i+1 < len(chars):
-				if len(cur) >= 2 && isASCIIAlpha(cur[0]) && cur[1] == ':' && chars[i+1] != ' ' && chars[i+1] != '\t' && chars[i+1] != '\r' && chars[i+1] != '\n' {
-					cur = append(cur, c)
-				} else {
-					i++
-					cur = append(cur, chars[i])
-				}
+				i++
+				cur = append(cur, chars[i])
 				has = true
 			case c == '#' && !has:
 				for i < len(chars) && chars[i] != '\n' {
@@ -1007,16 +1004,10 @@ scan:
 				cur = append(cur, c)
 				has = true
 			case c == ';' || c == '&' || c == '|' || c == '\n' || c == '(' || c == ')':
-				called := c == '(' && has
 				flushWord()
 				if len(words) > 0 {
-					raw = append(raw, simple{words: words, sep: nextSep, call: called})
+					raw = append(raw, simple{words: words})
 					words = nil
-					nextSep = c
-				} else if c == '|' && nextSep == '|' {
-					nextSep = ';'
-				} else if c == '(' || c == ')' {
-					nextSep = c
 				}
 				if c == '\n' {
 					if len(pending) == 0 {
@@ -1045,14 +1036,14 @@ scan:
 	} else {
 		flushWord()
 		if len(words) > 0 {
-			raw = append(raw, simple{words: words, sep: nextSep})
+			raw = append(raw, simple{words: words})
 		}
 	}
 	for _, sm := range raw {
 		w, docs := stripRedirects(sm.words)
 		all := append(append([]doc{}, sm.docs...), docs...)
 		if len(w) > 0 {
-			s.cmds = append(s.cmds, simple{words: w, docs: all, sep: sm.sep, call: sm.call})
+			s.cmds = append(s.cmds, simple{words: w, docs: all})
 		}
 	}
 	s.subs = subs
@@ -1288,7 +1279,7 @@ func GuardLogged(provider, event, stdinText string, log func(string)) Guard {
 	if !ok {
 		return Guard{Kind: GuardPass}
 	}
-	verdict, notes, ok := checkSafely(command)
+	verdict, notes, ok := checkSafely(modeFor(provider, payload), command)
 	if !ok {
 		log("判斷時內部錯誤，放行")
 		return Guard{Kind: GuardPass}
@@ -1311,13 +1302,13 @@ func GuardLogged(provider, event, stdinText string, log func(string)) Guard {
 	})}
 }
 
-func checkSafely(command string) (v Verdict, notes []string, ok bool) {
+func checkSafely(mode Mode, command string) (v Verdict, notes []string, ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	v, notes = CheckCommandLogged(command)
+	v, notes = checkIn(mode, command)
 	return v, notes, true
 }
 

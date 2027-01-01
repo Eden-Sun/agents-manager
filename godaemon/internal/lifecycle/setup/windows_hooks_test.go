@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -23,6 +24,7 @@ func TestLocalClaudeSettingsUseExecFormAndPowerShellGuardOnWindows(t *testing.T)
 
 	h := newHarness(t, "")
 	exeWithSpace := `C:\Users\John Smith\agents-managerd.exe`
+	h.InterruptHook = func(context.Context, string) bool { return true }
 	h.Meta = exeOverrideMeta{RuntimeMeta: h.Meta, exe: exeWithSpace}
 	inject(t, h, "claude", false, nil)
 	path := filepath.Join(h.Meta.DataDir(), "bots", "b", "claude-settings.json")
@@ -55,7 +57,7 @@ func TestLocalClaudeSettingsUseExecFormAndPowerShellGuardOnWindows(t *testing.T)
 		t.Errorf("PreToolUse onFailure = %v", preHook["onFailure"])
 	}
 
-	for _, ev := range []string{"SessionStart", "Stop", "UserPromptSubmit", "Notification", "PreCompact", "PostCompact", "StopFailure", "SubagentStart", "SubagentStop"} {
+	for _, ev := range []string{"SessionStart", "Stop", "UserPromptSubmit", "Notification", "Interrupt", "PreCompact", "PostCompact", "StopFailure", "SubagentStart", "SubagentStop"} {
 		entry := hooks[ev].([]any)[0].(map[string]any)
 		hk := entry["hooks"].([]any)[0].(map[string]any)
 		if hk["command"] != exeWithSpace {

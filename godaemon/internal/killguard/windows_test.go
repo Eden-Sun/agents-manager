@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -107,11 +108,31 @@ func TestWindowsKillGuardTable(t *testing.T) {
 		{"try block taskkill", `try { taskkill /IM node.exe } catch {}`, true},
 		{"literal pid after condition", `if ($x) { Stop-Process -Id 1234 }`, false},
 		{"glued literal pid block", `& {Stop-Process -Id 1234}`, false},
-		{"bash kill -n signal", `kill -n 9 1234`, false},
 		{"literal pid in block", `try { Stop-Process -Id 1234 } catch {}`, false},
 		{"search for Kill", `Select-String -Pattern "proc.Kill()" main.go`, false},
 		{"commit mentioning Kill", `git commit -m "call cmd.Process.Kill() and $p.Kill()"`, false},
 		{"path containing .kill", `cat notes.kill`, false},
+		{"backtick n before", "Write-Host \"done`n\"; Stop-Process -Name node", true},
+		{"trailing backslash", `cd "C:\proj\"; taskkill /F /IM node.exe`, true},
+		{"pipe then backtick newline", "Get-Process node | `\nStop-Process", true},
+		{"pipe then newline", "Get-Process node |\nStop-Process", true},
+		{"backtick continuation", "Stop-Process `\n -Name node", true},
+		{"paren pipe", `(gps node) | kill`, true},
+		{"array arg pipe", `Get-Process -Name @('node','claude') | kill`, true},
+		{"array subexpr pipe", `@(Get-Process node) | % Kill`, true},
+		{"Start-Process taskkill", `Start-Process taskkill -ArgumentList '/F','/IM','node.exe'`, true},
+		{"cmd start", `cmd /c start /b taskkill /F /IM node.exe`, true},
+		{"Remove-CimInstance", `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Remove-CimInstance`, true},
+		{"ForEach method", `(Get-Process node).ForEach('Kill')`, true},
+		{"spaced pid list", `Stop-Process -Id 1234, 5678`, false},
+		{"spaced pid list before comma", `Stop-Process -Id 1234 , 5678`, false},
+		{"subexpr in string", `Write-Host "x $(Stop-Process -Name node)"`, true},
+		{"here string", "git commit -m @'\ntaskkill /IM node.exe\n'@", false},
+		{"comment", "Get-Date # Stop-Process -Name node", false},
+		{"bash from powershell", `bash -c "pkill -f node"`, true},
+		{"pkill", `pkill -f node`, true},
+		{"cmd caret", `cmd /c "task^kill /IM node.exe"`, true},
+		{"cmd backslash", `cmd /c "cd C:\x\ & taskkill /IM node.exe"`, true},
 		{"Get-Process harmless", `Get-Process`, false},
 		{"Get-Process node harmless", `Get-Process node | Select-Object Name, Id`, false},
 		{"git commit message mentioning taskkill /IM", `git commit -m "fix: guard taskkill /IM and Stop-Process -Name"`, false},
@@ -120,11 +141,11 @@ func TestWindowsKillGuardTable(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			v := CheckCommand(tc.cmd)
+			v, _ := checkIn(ModePowerShell, tc.cmd)
 			if v.Denied != tc.deny {
 				t.Errorf("cmd=%q: denied=%v, want %v (reason=%q)", tc.cmd, v.Denied, tc.deny, v.Reason)
 			}
-			if tc.deny && v.Denied {
+			if tc.deny && v.Denied && !strings.Contains(tc.cmd, "pkill") {
 				if !strings.Contains(v.Reason, "Stop-Process -Id") || !strings.Contains(v.Reason, "Get-NetTCPConnection -LocalPort") {
 					t.Errorf("cmd=%q: reason lacks Windows help text: %q", tc.cmd, v.Reason)
 				}
@@ -133,7 +154,79 @@ func TestWindowsKillGuardTable(t *testing.T) {
 	}
 }
 
+func TestWindowsBashModeAddsOnlyTheProgramNames(t *testing.T) {
+	for cmd, deny := range map[string]bool{
+		`taskkill //F //IM node.exe`:                    true,
+		`TSKILL node`:                                   true,
+		`wmic process where name="node.exe" delete`:     true,
+		`powershell -Command "Stop-Process -Name node"`: true,
+		`cmd //c "taskkill /IM node.exe"`:               true,
+		`start //b taskkill //IM node.exe`:              true,
+		`pkill -f node`:                                 true,
+		`taskkill //F //PID 4242`:                       false,
+		`kill -n 9 1234`:                                false,
+		`grep -rn "Stop-Process -Name" .`:               false,
+		`x | kill 1234`:                                 false,
+		`git commit -m "taskkill /IM"`:                  false,
+	} {
+		if v, _ := checkIn(ModeWindowsBash, cmd); v.Denied != deny {
+			t.Errorf("%q: denied=%v (%s)", cmd, v.Denied, v.Reason)
+		}
+	}
+}
+
+func TestPOSIXModeHasNoWindowsRules(t *testing.T) {
+	for cmd, deny := range map[string]bool{
+		`echo c:\'; pkill -f node; echo \'`: true,
+		`x | kill 1234`:                     false,
+		`kill -n TERM 1`:                    false,
+		`taskkill /IM node.exe`:             false,
+		`Stop-Process -Name node`:           false,
+	} {
+		if v := CheckCommand(cmd); v.Denied != deny {
+			t.Errorf("%q: denied=%v (%s)", cmd, v.Denied, v.Reason)
+		}
+	}
+}
+
+func TestModeIsChosenFromHostProviderAndTool(t *testing.T) {
+	old := hostOS
+	defer func() { hostOS = old }()
+	for _, tc := range []struct {
+		os, provider, tool string
+		want               Mode
+	}{
+		{"linux", "codex", "PowerShell", ModePOSIX},
+		{"darwin", "claude", "Bash", ModePOSIX},
+		{"windows", "claude", "Bash", ModeWindowsBash},
+		{"windows", "claude", "PowerShell", ModePowerShell},
+		{"windows", "codex", "Bash", ModePowerShell},
+		{"windows", "agy", "", ModePowerShell},
+	} {
+		hostOS = tc.os
+		if got := modeFor(tc.provider, map[string]any{"tool_name": tc.tool}); got != tc.want {
+			t.Errorf("%+v: %v", tc, got)
+		}
+	}
+}
+
+func TestLargeInputIsBounded(t *testing.T) {
+	for _, unit := range []string{"{a ", "(a ", "a|", "a , ", "`", "\"$(", "$(", "@'\n", "'", "kill 1|", "<#", "start taskkill "} {
+		cmd := strings.Repeat(unit, 100_000/len(unit))
+		for _, mode := range []Mode{ModePOSIX, ModeWindowsBash, ModePowerShell, modeCmdShell} {
+			began := time.Now()
+			checkIn(mode, cmd)
+			if d := time.Since(began); d > time.Second {
+				t.Errorf("%q mode %d took %v", unit, mode, d)
+			}
+		}
+	}
+}
+
 func TestPowerShellToolPayloadIsChecked(t *testing.T) {
+	old := hostOS
+	hostOS = "windows"
+	defer func() { hostOS = old }()
 	denyPayload := `{"hook_event_name":"PreToolUse","tool_name":"PowerShell","tool_input":{"command":"Stop-Process -Name node -Force"}}`
 	v := denyJSON(t, "claude", "", denyPayload)
 	if v == nil {
