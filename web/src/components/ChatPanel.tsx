@@ -1,3 +1,4 @@
+import { setNoticeSlot } from '../lib/noticeSlot'
 import { turboApplies } from '../lib/turbo'
 import { SidebarMenuButton } from './SidebarMenuButton'
 import { TurboPill } from './TurboMarks'
@@ -1616,44 +1617,18 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       if (h > 0) {
         document.documentElement.style.setProperty('--composer-bottom-offset', `${h}px`)
         document.documentElement.style.setProperty('--composer-bottom-gap', `${Math.max(0, Math.round(window.innerHeight - r.bottom))}px`)
-        document.documentElement.style.setProperty('--composer-left', `${Math.round(r.left)}px`)
-        let top = r.top
-        let prev = el.previousElementSibling
-        while (prev && !prev.classList.contains('msg-list-wrap')) {
-          top = Math.min(top, prev.getBoundingClientRect().top)
-          prev = prev.previousElementSibling
-        }
-        const chrome = prev ? Math.round(r.bottom - top) : h
-        document.documentElement.style.setProperty('--composer-chrome-h', `${Math.max(h, chrome)}px`)
       }
     }
-    const parent = el.parentElement
     apply()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply)
-    const watch = () => {
-      if (!ro) return
-      ro.disconnect()
-      ro.observe(el)
-      if (parent) {
-        ro.observe(parent)
-        for (const child of Array.from(parent.children)) ro.observe(child)
-      }
-    }
-    watch()
-    const mo = typeof MutationObserver === 'undefined' || !parent ? null : new MutationObserver(() => {
-      watch()
-      apply()
-    })
-    if (parent) mo?.observe(parent, { childList: true })
+    ro?.observe(el)
+    if (el.parentElement) ro?.observe(el.parentElement)
     window.addEventListener('resize', apply)
     return () => {
       ro?.disconnect()
-      mo?.disconnect()
       window.removeEventListener('resize', apply)
       document.documentElement.style.removeProperty('--composer-bottom-offset')
       document.documentElement.style.removeProperty('--composer-bottom-gap')
-      document.documentElement.style.removeProperty('--composer-left')
-      document.documentElement.style.removeProperty('--composer-chrome-h')
     }
   }, [dock])
   const mobileContextAnchor = useRef<HTMLButtonElement>(null)
@@ -2098,6 +2073,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             />
           ) : null}
           <MessageList botId={botId} askHost={askHost} />
+          <div className="notices-slot" ref={setNoticeSlot} />
           {!active && !waitingForStart && !isApiKind(bot.kind) ? (
             <div className="bot-stopped-bar" role="status">
               <span>{composerReason || t('Bot 未在執行中，無法送出訊息')}</span>

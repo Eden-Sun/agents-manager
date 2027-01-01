@@ -2197,8 +2197,8 @@ button.pane-toggle:hover:not(:disabled) {
 
 .notices {
   position: fixed;
-  bottom: calc(var(--composer-chrome-h, var(--composer-bottom-offset, 76px)) + var(--composer-bottom-gap, 0px) + 12px);
-  left: calc(var(--composer-left, var(--sidebar-col)) + 12px);
+  bottom: calc(var(--composer-bottom-offset, 76px) + var(--composer-bottom-gap, 0px) + 12px);
+  left: calc(var(--sidebar-col) + 12px);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2210,8 +2210,8 @@ button.pane-toggle:hover:not(:disabled) {
 
 @media (641px <= width <= 1024px) {
   .notices {
-    bottom: calc(var(--composer-chrome-h, var(--composer-bottom-offset, 76px)) + var(--composer-bottom-gap, 0px) + 12px);
-    left: calc(var(--composer-left, 0px) + 12px);
+    bottom: calc(var(--composer-bottom-offset, 76px) + var(--composer-bottom-gap, 0px) + 12px);
+    left: 12px;
   }
 }
 
@@ -2222,6 +2222,36 @@ button.pane-toggle:hover:not(:disabled) {
     bottom: max(12px, env(safe-area-inset-bottom));
     left: max(12px, env(safe-area-inset-left));
     max-width: min(360px, calc(100vw - 24px));
+  }
+}
+
+.notices-slot {
+  flex: none;
+  min-width: 0;
+}
+
+@media (width >= 641px) {
+  .notices-slot > .notices {
+    position: static;
+    flex-flow: row wrap;
+    gap: 6px;
+    max-width: none;
+  }
+
+  .notices-slot > .notices:not(:empty) {
+    padding: 4px 16px 6px;
+  }
+
+  .notices-slot > .notices > .notice {
+    max-width: min(420px, 100%);
+    box-shadow: none;
+  }
+
+  body:has(.modal-backdrop, .confirm-backdrop, .bot-settings) .notices-slot > .notices {
+    position: fixed;
+    flex-flow: column;
+    max-width: min(360px, calc(100vw - 24px));
+    padding: 0;
   }
 }
 

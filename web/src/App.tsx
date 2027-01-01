@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom'
+import { useNoticeSlot } from './lib/noticeSlot'
 import { AgmDeleteConfirm } from './components/AgmDeleteConfirm'
 import { SidebarMenuButton } from './components/SidebarMenuButton'
 import { ResetCreditOffer } from './components/ResetCreditOffer'
@@ -7,7 +9,7 @@ import { useDialogFocus } from './hooks/useDialogFocus'
 import { useViewportPin } from './hooks/useViewportPin'
 import { useWakeLockHolder } from './hooks/useWakeLock'
 import { useFileDropGuard } from './hooks/useFileDropGuard'
-import { DRAWER_QUERY, useMediaQuery } from './hooks/useMediaQuery'
+import { DRAWER_QUERY, useMediaQuery, usePhoneChat } from './hooks/useMediaQuery'
 import { usePrimaryJumpKeys } from './hooks/usePrimaryJumpKeys'
 import { useBotSwitchKeys } from './hooks/useBotSwitchKeys'
 import { dialogOpen } from './lib/dialogOpen'
@@ -126,12 +128,14 @@ export function Notices() {
   const dismissedLoginExpiry = useStore((s) => s.dismissedLoginExpiry)
   const dismissLoginExpiry = useStore((s) => s.dismissLoginExpiry)
   const loginIdentity = useStore((s) => s.loginIdentity)
+  const slot = useNoticeSlot()
+  const phone = usePhoneChat()
   const expiryAlerts = collectClaudeExpiryAlerts({
     localExpiry: localClaudeLoginExpiresAt,
     hosts,
     nowMs: Date.now(),
   }).filter((a) => dismissedLoginExpiry[`${a.host}:${a.account}`] !== a.stage)
-  return (
+  const stack = (
     <div
       className="notices"
       role="status"
@@ -218,6 +222,7 @@ export function Notices() {
       })}
     </div>
   )
+  return slot && !phone ? createPortal(stack, slot) : stack
 }
 
 function ConnBanner({ setupShown }: { setupShown: boolean }) {
