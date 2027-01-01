@@ -4,6 +4,15 @@
 
 **AG Man は、手持ちの coding agent（Claude Code、Codex、Grok、Antigravity、Meta Muse Code）を 1 つの Web ページにまとめます。チャットアプリのように使え、パソコンでもスマートフォンでも開けます。**
 
+```mermaid
+flowchart TD
+  P["スマートフォン"] --> AG["AG Man<br/>自分のマシンで動く<br/>1 つの Web ページ"]
+  D["パソコン"] --> AG
+  AG --> A["Claude Code bot<br/>アカウント A<br/>自分のマシン"]
+  AG --> B["Claude Code bot<br/>アカウント B<br/>自分のマシン"]
+  AG --> C["Codex bot<br/>アカウント C<br/>別のマシン（SSH）"]
+```
+
 <table>
   <tr>
     <td width="76%"><img src="docs/screenshots/readme/en/desktop-light.png" alt="デスクトップ画面：左にプロジェクトと bot 一覧、中央にチャット、上部にクォータバー、右に outbox" /></td>
@@ -21,6 +30,24 @@
 - 端末ごとにログインしているアカウントは 1 つです。そのサブスクリプションの枠を使い切ると、作業はそこで止まります。
 - agent 同士はお互いを知りません。Claude が書いたものを Codex に見てもらうには、自分でコピーして貼り付けます。
 - どれも机の前での作業です。席を離れると、agent が「はい」の一言を 1 時間待ち続けることもあります。
+
+同じ agent を、AG Man なしとありで比べるとこうなります。
+
+```mermaid
+flowchart TD
+  subgraph BF["これまで：机の前で"]
+    Y1["机の前のあなた"] --> T1["端末 1<br/>Claude Code"]
+    Y1 --> T2["端末 2<br/>Claude Code"]
+    Y1 --> T3["端末 3<br/>Codex"]
+  end
+  subgraph AF["AG Man：どこからでも"]
+    Y2["スマホを持つあなた"] --> W["AG Man"]
+    W --> B1["Claude Code"]
+    W --> B2["Claude Code"]
+    W --> B3["Codex"]
+  end
+  T2 ~~~ Y2
+```
 
 AG Man は自分のマシンで動き、agent の起動を引き受け、次の 3 つでこれらを解決します。
 
@@ -47,6 +74,19 @@ AG Man のインストール時には、一度だけ端末が必要になるこ�
 - bot は別の bot に質問や作業を送れます。AG Man がそれを届け、返事を待ち、結果を依頼元の bot に返します。相手が作業中なら、依頼は順番を待ちます。双方のやり取りはチャットで読めます。
 - Claude Code、Codex、Grok、Antigravity、Muse Code のどの CLI の間でも使えます。Claude と OpenAI の API bot にも相談できますが、API bot が自分から作業を割り振ることはありません。
 - bot は、別の種類の CLI や別のアカウントで補助の agent を起動して作業の一部を任せ、完了の知らせを受け取ることもできます。
+
+次の図では、1 つの bot がほかの 2 つに頼んでいます。アカウントは 3 つとも別です。依頼を届けるのも、答えを返すのも AG Man です。
+
+```mermaid
+sequenceDiagram
+  participant M as マネージャー bot<br/>Claude Code<br/>アカウント A
+  participant E as 実行者 bot<br/>Codex<br/>アカウント C
+  participant V as アドバイザー bot<br/>Claude Code<br/>アカウント B
+  M->>E: 1. ログインページを作って
+  E-->>M: 2. 結果
+  M->>V: 3. これは安全？
+  V-->>M: 4. 助言
+```
 
 1 つの CLI セッションは、1 社のツールを 1 つのログインで動かします。AG Man は別々のセッションをつなぐので、コードを書く側と確認する側が、別の会社のモデルで、別のサブスクリプションでもかまいません。誰が誰に頼めるかはプロジェクトのモードで決まります。Windows でネイティブに動かす daemon ではまだ使えないため、WSL2 を使ってください。
 
@@ -188,7 +228,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.6.0-windows-x64.zip` をダウンロードして展開します。
 3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
 
-プレビュー、SSH リモートホスト、ワンクリック更新、共有リンク、管理対象の子 agent、bot への通話、音声会議は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
+プレビュー、SSH リモートホスト、ワンクリック更新、共有リンク、bot 同士の依頼、管理対象の子 agent、Muse Code bot、Claude と Antigravity のクォータ表示、bot への通話、音声会議は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 
 <a id="call-requirements"></a>
 

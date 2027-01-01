@@ -126,7 +126,7 @@ Phone calls and voice meetings do not work on a Windows daemon either, without t
 
 Also different on Windows:
 
-- Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot open managed child agents.
+- Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot send requests to each other through Agents Manager or open managed child agents.
 - The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
 - Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.

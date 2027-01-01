@@ -4,6 +4,15 @@ English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [�
 
 **AG Man puts all your coding agents (Claude Code, Codex, Grok, Antigravity, Meta Muse Code) in one web page that works like a chat app, on your computer and on your phone.**
 
+```mermaid
+flowchart TD
+  P["Your phone"] --> AG["AG Man<br/>one web page, runs on your machine"]
+  D["Your computer"] --> AG
+  AG --> A["Claude Code bot<br/>account A<br/>your machine"]
+  AG --> B["Claude Code bot<br/>account B<br/>your machine"]
+  AG --> C["Codex bot<br/>account C<br/>another machine (SSH)"]
+```
+
 <table>
   <tr>
     <td width="76%"><img src="docs/screenshots/readme/en/desktop-light.png" alt="Desktop: projects and bots in the sidebar, chat in the middle, quota strip on top, outbox on the right" /></td>
@@ -21,6 +30,24 @@ One coding agent in one terminal is easy. Then you add a second one, and a third
 - Each terminal is signed in to one account. When that subscription runs out, the work stops there.
 - The agents don't know about each other. To have Codex review what Claude wrote, you copy and paste.
 - All of it happens at your desk. Walk away, and an agent can wait an hour for a "yes".
+
+The same agents, without and with AG Man:
+
+```mermaid
+flowchart TD
+  subgraph BF["Before: at your desk"]
+    Y1["You, at the desk"] --> T1["Terminal 1<br/>Claude Code"]
+    Y1 --> T2["Terminal 2<br/>Claude Code"]
+    Y1 --> T3["Terminal 3<br/>Codex"]
+  end
+  subgraph AF["With AG Man: anywhere"]
+    Y2["You, on your phone"] --> W["AG Man"]
+    W --> B1["Claude Code"]
+    W --> B2["Claude Code"]
+    W --> B3["Codex"]
+  end
+  T2 ~~~ Y2
+```
 
 AG Man runs on your own machine, starts the agents for you, and deals with these problems in three ways.
 
@@ -47,6 +74,19 @@ You may still need a terminal once, to install AG Man.
 - One bot can send another a question or a task. AG Man delivers it, waits for the answer, and brings the result back to the bot that asked. If the other bot is busy, the request waits in line. You can read both sides in the chats.
 - This works between all the CLI kinds: Claude Code, Codex, Grok, Antigravity, and Muse Code. Claude and OpenAI API bots can be asked for advice too, but they don't hand out work themselves.
 - A bot can also start a helper of another kind or on another account, give it part of the job, and hear back when it is done.
+
+Here one bot asks two others, each on its own account. AG Man carries every request and brings each answer back:
+
+```mermaid
+sequenceDiagram
+  participant M as Manager bot<br/>Claude Code<br/>account A
+  participant E as Worker bot<br/>Codex<br/>account C
+  participant V as Advisor bot<br/>Claude Code<br/>account B
+  M->>E: 1. Build the login page
+  E-->>M: 2. Result
+  M->>V: 3. Is this safe?
+  V-->>M: 4. Advice
+```
 
 A single CLI session runs one vendor's tool under one login. AG Man connects separate sessions, so the one that writes the code and the one that checks it can come from different companies and use different subscriptions. Who may ask whom depends on the project's mode, and bots on a native Windows daemon can't do this yet (use WSL2).
 
@@ -188,7 +228,7 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 2. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
-Previews, SSH remote hosts, one-click updates, share links, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+Previews, SSH remote hosts, one-click updates, share links, bots asking each other, managed child agents, Muse Code bots, reading Claude and Antigravity quota, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 <a id="call-requirements"></a>
 

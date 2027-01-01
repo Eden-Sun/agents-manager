@@ -4,6 +4,15 @@
 
 **AG Man 把你所有的 coding agent（Claude Code、Codex、Grok、Antigravity、Meta Muse Code）放進同一個網頁，用起來像通訊軟體，電腦和手機都能開。**
 
+```mermaid
+flowchart TD
+  P["你的手機"] --> AG["AG Man<br/>一個網頁，跑在你的機器上"]
+  D["你的電腦"] --> AG
+  AG --> A["Claude Code bot<br/>帳號 A<br/>你的機器"]
+  AG --> B["Claude Code bot<br/>帳號 B<br/>你的機器"]
+  AG --> C["Codex bot<br/>帳號 C<br/>另一台機器（SSH）"]
+```
+
 <table>
   <tr>
     <td width="76%"><img src="docs/screenshots/readme/zh-TW/desktop-light.png" alt="桌機畫面：左側專案與 bot 列表、中間對話區、頂部額度列、右側 outbox" /></td>
@@ -21,6 +30,24 @@
 - 每個終端登入一個帳號。那份訂閱的額度用完，工作就停在那裡。
 - agent 彼此不認識。想讓 Codex 檢查 Claude 寫的東西，只能自己複製貼上。
 - 這些事都得坐在電腦前做。你一走開，agent 可能為了等一句「可以」空等一小時。
+
+同樣的 agent，沒有和有 AG Man 的差別：
+
+```mermaid
+flowchart TD
+  subgraph BF["以前：坐在電腦前"]
+    Y1["你，在電腦前"] --> T1["終端 1<br/>Claude Code"]
+    Y1 --> T2["終端 2<br/>Claude Code"]
+    Y1 --> T3["終端 3<br/>Codex"]
+  end
+  subgraph AF["用 AG Man：人在哪都行"]
+    Y2["你，拿著手機"] --> W["AG Man"]
+    W --> B1["Claude Code"]
+    W --> B2["Claude Code"]
+    W --> B3["Codex"]
+  end
+  T2 ~~~ Y2
+```
 
 AG Man 跑在你自己的機器上，替你啟動這些 agent，用三件事解決上面的問題。
 
@@ -47,6 +74,19 @@ AG Man 跑在你自己的機器上，替你啟動這些 agent，用三件事解�
 - 一個 bot 可以向另一個 bot 提問或交辦工作。AG Man 負責送達、等對方回答，再把結果送回給發問的 bot。對方在忙，請求就先排隊。雙方說了什麼，你在對話裡都看得到。
 - 所有 CLI 類型之間都可以：Claude Code、Codex、Grok、Antigravity、Muse Code。Claude 和 OpenAI 的 API bot 也能回答請教，但不會自己派工作出去。
 - bot 也可以自己開一個幫手，用別種 CLI 或別的帳號，分一部分工作給它，做完會收到通知。
+
+下圖是一個 bot 找另外兩個幫忙，三個各用不同帳號。請求由 AG Man 送達，答案也由它送回：
+
+```mermaid
+sequenceDiagram
+  participant M as 管理者 bot<br/>Claude Code<br/>帳號 A
+  participant E as 執行者 bot<br/>Codex<br/>帳號 C
+  participant V as 顧問 bot<br/>Claude Code<br/>帳號 B
+  M->>E: 1. 做登入頁
+  E-->>M: 2. 結果
+  M->>V: 3. 這樣安全嗎？
+  V-->>M: 4. 建議
+```
 
 單一個 CLI 工作階段，是用一家廠商的工具、一個登入在跑。AG Man 把各自獨立的工作階段接起來，所以寫程式的和檢查的可以來自不同公司、用不同的訂閱。誰可以找誰，由專案的模式決定；直接跑在 Windows 上的 daemon 還不支援這項功能，請用 WSL2。
 
@@ -188,7 +228,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 建置網頁並內嵌至 Go d
 2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下載 `agents-managerd-v0.6.0-windows-x64.zip` 並解壓縮。
 3. 雙擊 `agents-managerd.exe`（SmartScreen 擋下時按「其他資訊 → 仍要執行」），瀏覽器會開啟 **http://127.0.0.1:7788**；關閉主控台視窗就會停止 daemon。啟動時會列出缺少的 herdr／CLI 與安裝指令，缺少時仍會啟動。資料放在 `%APPDATA%\agents-manager`，只有你的 Windows 帳號能讀取。
 
-Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享連結、受管的子 agent、打電話給 bot、語音會議。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
+Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享連結、bot 互相交辦、受管的子 agent、Muse Code bot、讀取 Claude 與 Antigravity 額度、打電話給 bot、語音會議。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
 
 <a id="call-requirements"></a>
 
