@@ -116,13 +116,16 @@ func TestATurboMemberIsStillValidatedAndResolvedByItsConfiguredTier(t *testing.T
 	e := resolveEnv(t)
 	all := expertcluster.ScopeAll()
 	e.f.scope = &all
-	turbo := member("a", true, true)
+	turbo := member("b", true, true)
 	turbo.RunModel = ptr("claude-fable-5-2")
 	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{turbo}}}
-	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "a", "auto:cheap"); err != nil {
+	if code, body := e.resolve("bot:auto:cheap", asPlain); code != 200 || !strings.Contains(body, `"to_bot_id":"b"`) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "b", "auto:cheap"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "a", "auto:strong"); err == nil {
+	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "b", "auto:strong"); err == nil {
 		t.Fatal("a haiku bot is not a strong member")
 	}
 }
@@ -136,5 +139,15 @@ func TestARefusedClusterSendIsReportedSoTheRepickSkipsThatBot(t *testing.T) {
 	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"do it","expect_result":true,"cluster":"auto:cheap"}`, asMgr)
 	if w.Code != http.StatusAccepted || !slices.Contains(e.f.calls, "skip:b") {
 		t.Fatalf("%d %s %v", w.Code, w.Body, e.f.calls)
+	}
+}
+
+func TestPickCandidatesMarkABotRunningAnotherTier(t *testing.T) {
+	turbo := member("a", true, true)
+	turbo.RunModel = ptr("claude-fable-5-2")
+	got := PickCandidates([]expertcluster.Member{turbo, member("b", true, true)}, nil)
+	off := map[string]bool{got[0].ID: got[0].OffTier, got[1].ID: got[1].OffTier}
+	if !off["a"] || off["b"] {
+		t.Fatalf("%+v", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -118,18 +119,41 @@ func TestATurboBotStaysInItsConfiguredTier(t *testing.T) {
 	f.repick(t, "auto:cheap", f.e1)
 }
 
-func TestAStoppedTurboMemberKeepsTheWaitingRequest(t *testing.T) {
+type turboStarter struct {
+	f    rescopeFx
+	done chan string
+}
+
+func (s turboStarter) StartBot(ctx context.Context, id string) error {
+	err := s.f.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "INSERT INTO runs (id, bot_id, state, agent_status, herdr_session, started_at, runtime_role_policy, runtime_model) VALUES (?,?,'running','idle','test',?,?,'claude-fable-5-2')",
+			db.NewULID(), id, db.Now(), s.f.pid+":local:expert:executor")
+		return err
+	})
+	s.done <- id
+	return err
+}
+
+func TestAWaitingRequestIsClaimedByTheTurboBotStartedForIt(t *testing.T) {
 	t.Parallel()
 	f, _ := newFirstFx(t)
+	starter := turboStarter{f: f, done: make(chan string, 1)}
+	f.deps.Starter = starter
 	f.exec("DELETE FROM runs WHERE bot_id IN (?,?,?)", f.e1, f.e2, f.e3)
 	f.insertRequest("turbo-r", f.mgr, f.spec, "turbo-key", "auto:cheap")
 	if got := f.claim("turbo-r", f.spec, "auto:cheap"); got != nil {
 		t.Fatal(deref(got))
 	}
-	var state string
-	f.row("SELECT state FROM relay_requests WHERE id='turbo-r'", nil, &state)
-	if state != "pending" {
-		t.Fatal(state)
+	select {
+	case id := <-starter.done:
+		if id != f.e1 {
+			t.Fatal(id)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was started")
+	}
+	if got := f.claim("turbo-r", f.spec, "auto:cheap"); deref(got) != f.e1 {
+		t.Fatal(deref(got))
 	}
 }
 
@@ -190,3 +214,20 @@ type movedClock struct {
 }
 
 func (c *movedClock) Now() time.Time { return c.at }
+
+func TestARefusalEndsAfterTenMinutes(t *testing.T) {
+	t.Parallel()
+	f, _ := newFirstFx(t, second)
+	clock := &movedClock{at: time.Now().UTC()}
+	f.deps.Clock = clock
+	refused := clock.at
+	f.deps.SkipRefused("ten-r", f.e2)
+	for after, want := range map[time.Duration]string{10*time.Minute - time.Second: f.e1, 10*time.Minute + time.Second: f.e2} {
+		clock.at = refused.Add(after)
+		f.exec("DELETE FROM relay_requests")
+		f.insertRequest("ten-r", f.mgr, f.spec, "ten-key", "auto:cheap")
+		if got := f.claim("ten-r", f.spec, "auto:cheap"); deref(got) != want {
+			t.Fatalf("after %s: got %s want %s", after, deref(got), want)
+		}
+	}
+}

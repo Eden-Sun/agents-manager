@@ -71,3 +71,19 @@ func TestTheRecorderKeepsTheTrack(t *testing.T) {
 		t.Fatalf("%+v %v", rows, err)
 	}
 }
+
+func TestTheRecorderKeepsOffTier(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "picks.jsonl")
+	r := &Recorder{
+		Rules: func(context.Context) ([]config.ExecutorRuleCfg, error) {
+			return []config.ExecutorRuleCfg{rule("f", config.ExecutorRuleFields{Use: config.RuleUseFirst})}, nil
+		},
+		Quotas: fakeQuotas{}, Now: func() time.Time { return now }, Log: &Log{Path: path},
+	}
+	r.Record(context.Background(), Request{ProjectID: "p", Target: "t", Actual: "b", Candidates: []Candidate{
+		{ID: "a", Kind: "claude", Key: "f", State: StateIdle, Tie: 1, OffTier: true}, {ID: "b", Kind: "claude", Key: "n", State: StateIdle}}})
+	rows, err := (&Log{Path: path}).Rows()
+	if err != nil || len(rows) != 1 || rows[0].Choice != "b" {
+		t.Fatalf("%+v %v", rows, err)
+	}
+}

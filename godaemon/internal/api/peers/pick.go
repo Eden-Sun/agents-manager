@@ -3,6 +3,7 @@ package peers
 import (
 	"context"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 )
 
@@ -22,8 +23,13 @@ func (d *Deps) recordPick(ctx context.Context, v view, forTrack string, found []
 		case "unknown":
 			state = pickrules.StateStopped
 		}
-		in := pickrules.Candidate{ID: c.bot.ID, Name: c.bot.Name, Kind: c.bot.Kind, Model: c.bot.Model, Key: c.quotaKey, State: state, Tie: i,
-			OnTrack: c.bot.Track != nil && *c.bot.Track == forTrack}
+		model := c.runModel
+		if model == nil {
+			model = c.bot.Model
+		}
+		in := pickrules.Candidate{ID: c.bot.ID, Name: c.bot.Name, Kind: c.bot.Kind, Model: model, Key: c.quotaKey, State: state, Tie: i,
+			OnTrack: c.bot.Track != nil && *c.bot.Track == forTrack,
+			OffTier: expertcluster.TierOf(c.bot.Kind, model) != expertcluster.TierOf(c.bot.Kind, c.bot.Model)}
 		if !c.eligible {
 			in.Excluded = pickrules.ExcludedNotEligible
 			if len(c.denials) == 1 && c.denials[0] == quotaDenial {

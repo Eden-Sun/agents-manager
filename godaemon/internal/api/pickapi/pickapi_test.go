@@ -274,3 +274,21 @@ func TestPreviewKeepsTheLiveVerdictOfAJudgedCandidate(t *testing.T) {
 		t.Fatal(row)
 	}
 }
+
+func TestPreviewRanksABotOfAnotherTierAsNotFirst(t *testing.T) {
+	r := newRig(t)
+	r.put(`{"key":"claude:cc1","pool":"main","fields":{"use":"first"}}`)
+	deps := *r.d
+	deps.ProjectExecutors = func(context.Context, string) ([]pickrules.Candidate, error) {
+		return []pickrules.Candidate{{ID: "a", Kind: "claude", Key: "claude:cc1", State: pickrules.StateIdle, Tie: 1, OffTier: true},
+			{ID: "b", Kind: "claude", Key: "claude", State: pickrules.StateIdle}}, nil
+	}
+	Reset()
+	if err := Configure(deps); err != nil {
+		t.Fatal(err)
+	}
+	_, out := r.call(preview, http.MethodGet, "/api/executor-rules/preview?project_id=p1", "", "")
+	if row := out["small"].([]any)[0].(map[string]any); row["bot_id"] != "b" {
+		t.Fatal(out)
+	}
+}
