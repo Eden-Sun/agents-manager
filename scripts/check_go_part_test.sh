@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+unset CHECK_GO_UNCACHED
 ROOT="$(pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-go-part.XXXXXX")"
 trap '/bin/rm -rf "$tmp"' EXIT
@@ -168,7 +169,7 @@ if [ -x "$realgo" ]; then
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "godaemon/cmd/golden-replay/main.go"
-    want="go test -race -count=1 -timeout 20m ${godaemon_mod}/cmd/golden-replay"
+    want="go test -race -timeout 20m -parallel=8 -count=1 ${godaemon_mod}/cmd/golden-replay"
     if [ "$rc" != 0 ] || [ "$(go_test_line)" != "$want" ]; then
         printf 'FAIL: 葉套件改動應只測該套件，want=%s got=%s rc=%s\n' "$want" "$(go_test_line)" "$rc" >&2
         cat "$tmp/out.log" >&2
@@ -182,7 +183,7 @@ if [ -x "$realgo" ]; then
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "godaemon/internal/golden/golden.go"
-    line="$(grep '^go test -race' "$tmp/calls.log" | grep -v -- '-run ' | tail -1)"
+    line="$(grep '^go test -race' "$tmp/calls.log" | grep -v -- '-run ' | tr '\n' ' ')"
     if [ "$rc" != 0 ] || ! grep -q "${godaemon_mod}/internal/golden" <<<"$line" || ! grep -q "${godaemon_mod}/cmd/golden-replay" <<<"$line" || grep -q "${godaemon_mod}/internal/access" <<<"$line"; then
         printf 'FAIL: 改到被 import 的套件，應測它加上所有反向依賴，且不含無關套件，got=%s rc=%s\n' "$line" "$rc" >&2
         cat "$tmp/out.log" >&2
@@ -192,7 +193,7 @@ if [ -x "$realgo" ]; then
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "godaemon/internal/golden/testdata/x.json"
-    want="go test -race -count=1 -timeout 20m ${godaemon_mod}/internal/golden"
+    want="go test -race -timeout 20m -parallel=8 -count=1 ${godaemon_mod}/internal/golden"
     if [ "$rc" != 0 ] || [ "$(go_test_line)" != "$want" ]; then
         printf 'FAIL: testdata 只測它自己的套件，want=%s got=%s rc=%s\n' "$want" "$(go_test_line)" "$rc" >&2
         cat "$tmp/out.log" >&2

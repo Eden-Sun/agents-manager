@@ -33,6 +33,7 @@ on_exit() {
         fi
         /bin/rm -rf "${CANARY_DIR}"
     fi
+    if declare -F go_cache_finish >/dev/null 2>&1; then go_cache_finish "$rc"; fi
     if [ "$rc" != 0 ]; then
         avail_kb="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
         if [ -n "${avail_kb:-}" ] && [ "$avail_kb" -lt "$DISK_LOW_KB" ] 2>/dev/null; then
@@ -302,6 +303,7 @@ check_go() {
             ;;
     esac
     gorun() { (cd godaemon && "$@"); }
+    if declare -F go_cache_prepare >/dev/null 2>&1; then go_cache_prepare; fi
     go_static_parallel || return 1
     local pkgs="./..."
     if [ -n "$files" ]; then
@@ -319,7 +321,7 @@ check_go() {
     while IFS= read -r t; do
         if [ -n "$t" ]; then targets+=("$t"); fi
     done <<<"$pkgs"
-    step "go: go test -race -count=1 ${targets[*]}"
+    step "go: go test -race ${targets[*]}"
     if ! declare -F run_go_race_tests >/dev/null 2>&1; then
         echo "go: 缺 scripts/race-shards.sh（race 分片函式），拒絕以未分片的方式跑 go test" >&2
         return 2
@@ -364,6 +366,7 @@ check_go_quick() {
         fi
     ) || return "$?"
     gorun() { (cd godaemon && "$@"); }
+    if declare -F go_cache_prepare >/dev/null 2>&1; then go_cache_prepare; fi
     go_static_parallel || return 1
     if [ -z "$plan" ] && [ -n "$files" ]; then
         plan="$(printf '%s\n' "$files" | bash "$ROOT/scripts/check-go-quick.sh")"
@@ -397,19 +400,20 @@ check_go_quick() {
 go_quick_race() {
     local n="$1"
     shift
-    step "go (quick): go test -race -count=1 -p=${n} -parallel=${n}（$# 個套件）"
-    go_test_retrying gorun env GOMAXPROCS="$n" GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -count=1 -timeout 20m -p="$n" -parallel="$n" "$@"
+    step "go (quick): go test -race -p=${n} -parallel=${GO_TEST_PARALLEL}（$# 個套件）"
+    go_test_retrying go_test_split gorun env GOMAXPROCS="$n" GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -timeout "$GO_TEST_TIMEOUT" -p="$n" -parallel="$GO_TEST_PARALLEL" -- "$@"
 }
 
 go_quick_cmd() {
     local n="$1"
     if [ -n "$2" ]; then
-        step "${GO_CMD_LABEL:-go (quick)}: go test -count=1 -p=${n} -parallel=${n} ./cmd/agents-managerd-go/（無 -race，符合的測試）"
-        go_test_retrying gorun env GOMAXPROCS="$n" go test -count=1 -timeout 20m -p="$n" -parallel="$n" -run "^(${2})$" ./cmd/agents-managerd-go/
+        step "${GO_CMD_LABEL:-go (quick)}: go test -p=${n} -parallel=${GO_TEST_PARALLEL} ./cmd/agents-managerd-go/（無 -race，符合的測試）"
     elif [ "$3" = 1 ]; then
-        step "go (quick): go test -count=1 -p=${n} -parallel=${n} ./cmd/agents-managerd-go/（無 -race）"
-        go_test_retrying gorun env GOMAXPROCS="$n" go test -count=1 -timeout 20m -p="$n" -parallel="$n" ./cmd/agents-managerd-go/
+        step "go (quick): go test -p=${n} -parallel=${GO_TEST_PARALLEL} ./cmd/agents-managerd-go/（無 -race）"
+    else
+        return 0
     fi
+    go_test_retrying go_cmd_split gorun env GOMAXPROCS="$n" go test -timeout "$GO_TEST_TIMEOUT" -p="$n" -parallel="$GO_TEST_PARALLEL" -- "$2"
 }
 
 go_plan_cmd() {
@@ -421,16 +425,32 @@ go_plan_cmd() {
     else
         tr '|' '\n' <<<"$2" | LC_ALL=C sort -u >"$dir/names"
     fi
+    local un=""
+    if [ "${CHECK_GO_UNCACHED:-0}" != 1 ]; then
+        if ! un="$(go_uncached_cmd_tests)"; then export CHECK_GO_UNCACHED=1; un=""; fi
+    fi
     names="$(grep -c . "$dir/names" || true)"
     [ "$names" -gt 0 ] || { echo "go-plan: cmd/agents-managerd-go 沒有列出任何測試，拒絕放行" >&2; return 1; }
-    step "go (plan): go test -count=1 ./cmd/agents-managerd-go/（無 -race，${names} 項分 ${RACE_CMD_SHARDS} 片）"
+    step "go (plan): go test ./cmd/agents-managerd-go/（無 -race，${names} 項分 ${RACE_CMD_SHARDS} 片）"
     : >"$dir/union"
+    if [ -n "$un" ]; then
+        printf '%s\n' "$un" >"$dir/uncached"
+        un="$(LC_ALL=C comm -12 "$dir/names" "$dir/uncached")"
+        LC_ALL=C comm -23 "$dir/names" "$dir/uncached" >"$dir/rest"
+        mv "$dir/rest" "$dir/names"
+        names="$(grep -c . "$dir/names" || true)"
+    fi
+    if [ -n "$un" ]; then
+        logs+=("$dir/uncached.log")
+        (gorun go test -count=1 -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$un"))$" ./cmd/agents-managerd-go/) >"$dir/uncached.log" 2>&1 &
+        pids+=("$!")
+    fi
     for ((i = 0; i < RACE_CMD_SHARDS; i++)); do
         sel="$(race_shard_names "$dir/names" "$i" "$RACE_CMD_SHARDS")"
         [ -n "$sel" ] || continue
         printf '%s\n' "$sel" >>"$dir/union"
         logs+=("$dir/shard$i.log")
-        (gorun go test -count=1 -timeout 20m -run "^($(paste -sd '|' - <<<"$sel"))$" ./cmd/agents-managerd-go/) >"$dir/shard$i.log" 2>&1 &
+        (gorun go_cached go test $(go_count_flag) -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$sel"))$" ./cmd/agents-managerd-go/) >"$dir/shard$i.log" 2>&1 &
         pids+=("$!")
     done
     for i in "${!pids[@]}"; do
@@ -442,7 +462,7 @@ go_plan_cmd() {
         return 1
     fi
     [ "${#failed[@]}" -eq 0 ] || preserve_failed_shard_logs "${failed[@]}"
-    [ "${#failed[@]}" -eq 0 ] || go_retry_failed "${failed[@]}" || rc=1
+    [ "${#failed[@]}" -eq 0 ] || go_retry_failed "${failed[@]}" || { rc=1; go_note_red "${failed[@]}"; }
     return "$rc"
 }
 

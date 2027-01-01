@@ -1,0 +1,11 @@
+cmd/agents-managerd-go openapi_trial_test.go
+internal/agy
+internal/claudelive
+internal/cmd/releasetriagecheck
+internal/codexasync
+internal/herdrshim
+internal/hosts/baseline
+internal/releasetriage
+internal/repoguard
+internal/supervisor/patrolsetup
+internal/supervisor/personadoc

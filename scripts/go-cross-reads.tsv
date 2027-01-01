@@ -33,4 +33,3 @@ internal/schemaguard/fresh.sql|internal/api/lostbots|test
 internal/schemaguard/fresh.sql|internal/api/projects|test
 internal/schemaguard/fresh.sql|internal/runtimepolicy|test
 internal/tomltext/testdata/toml_edit_fixture.json|internal/config|test
-internal/schemaguard/fresh.sql|internal/testdb|code
