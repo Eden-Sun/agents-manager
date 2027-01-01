@@ -283,6 +283,7 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 	for i := range members {
 		v := d.judge(ctx, judged[i], rules, safety)
 		members[i].QuotaKey, members[i].BlockDrop, members[i].RunModel = v.key, v.drop, v.model
+		members[i].First = v.first && !members[i].OffTier()
 		members[i].QuotaBlocked = v.drop != ""
 	}
 	return members, nil
@@ -441,7 +442,14 @@ func (d *Deps) ClaimTarget(ctx context.Context, requestID, projectBot, cluster s
 		t := track.String
 		wantTrack = &t
 	}
-	pick := PickBestMember(members, wantTrack)
+	choose := PickBestMember
+	if isAuto {
+		choose = PickAutoMember
+	}
+	pick := choose(d.notRefused(requestID, members), wantTrack)
+	if pick == nil {
+		pick = choose(members, wantTrack)
+	}
 	if pick == nil {
 		d.StartMemberIfNeeded(ctx, members)
 		return nil, nil

@@ -28,6 +28,7 @@ type candidate struct {
 	direct          *bool
 	forkHint        bool
 	quotaKey        string
+	runModel        *string
 	status          string
 }
 
@@ -170,7 +171,7 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, s
 
 	base := quota.QuotaBaseForHost(d.Identities, v.project.Host, bot.Kind, rq.IdentityForRun(bot, run))
 	key := quota.QuotaKey(v.project.Host, base)
-	c.quotaKey, c.status = key, status
+	c.quotaKey, c.status, c.runModel = key, status, rq.ModelOfRun(bot, run)
 	if q, ok := d.Quotas.Get(key); !ok {
 		c.reasons = append(c.reasons, "額度未知")
 	} else if !d.Quotas.NoFiveHour(key) {

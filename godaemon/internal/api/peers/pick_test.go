@@ -65,3 +65,31 @@ func TestAQuotaOnlyDenialIsNotReportedAsIneligible(t *testing.T) {
 		}
 	}
 }
+
+func TestTheRecordedPickMarksTheTracksOwnBot(t *testing.T) {
+	spy := &pickSpy{}
+	track := "x"
+	own, other := &candidate{}, &candidate{}
+	own.bot.ID, other.bot.ID, own.bot.Track = "own", "other", &track
+	v := view{}
+	v.caller = &db.Bot{}
+	(&Deps{Picks: spy}).recordPick(context.Background(), v, "x", []*candidate{own, other})
+	pickrules.Wait()
+	if got := spy.seen[0].Candidates; !got[0].OnTrack || got[1].OnTrack {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTheRecordedPickCarriesTheRunningModel(t *testing.T) {
+	spy := &pickSpy{}
+	configured, running := "claude-haiku-5-5", "claude-fable-5-2"
+	turbo := &candidate{runModel: &running}
+	turbo.bot.ID, turbo.bot.Kind, turbo.bot.Model = "turbo", "claude", &configured
+	v := view{}
+	v.caller = &db.Bot{}
+	(&Deps{Picks: spy}).recordPick(context.Background(), v, "x", []*candidate{turbo})
+	pickrules.Wait()
+	if got := spy.seen[0].Candidates[0]; !got.OffTier || got.Model == nil || *got.Model != running {
+		t.Fatalf("%+v", got)
+	}
+}

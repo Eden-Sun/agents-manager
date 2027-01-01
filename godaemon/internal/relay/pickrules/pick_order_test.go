@@ -35,7 +35,7 @@ func TestTheDefaultOrderRanksLikeTheFixedOrderDidBefore(t *testing.T) {
 func TestAListedNearResetDoesNotLiftTheClassAndCountsAtItsOwnPlace(t *testing.T) {
 	rules := []config.ExecutorRuleCfg{rule("claude", nearResetRule), rule("first", config.ExecutorRuleFields{Use: config.RuleUseFirst})}
 	inputs := []Input{
-		{ID: "idle-normal", Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5", State: StateIdle, Reading: known(50, 10)},
+		{ID: "idle-normal", Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5", State: StateBusy, Tie: -1, Reading: known(50, 10)},
 		{ID: "busy-first", Key: "first", Pool: config.PoolMain, Model: "claude-sonnet-5", State: StateBusy, Reading: known(50, 10)},
 	}
 	if got := describe(Rank(inputs, rules, "", nil)); got != "idle-normal busy-first" {

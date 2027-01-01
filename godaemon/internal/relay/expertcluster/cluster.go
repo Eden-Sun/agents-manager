@@ -1,6 +1,7 @@
 package expertcluster
 
 import (
+	"cmp"
 	"math"
 	"sort"
 	"strconv"
@@ -31,11 +32,14 @@ type Member struct {
 	Queue        int
 	Since        *string
 	QuotaBlocked bool
+	First        bool
 	BlockDrop    string
 	RunModel     *string
 	ContextPct   *float64
 	MenuPos      *int
 }
+
+func (m Member) OffTier() bool { return TierOf(m.Kind, m.PickModel()) != TierOf(m.Kind, m.Model) }
 
 func (m Member) PickModel() *string {
 	if m.RunModel != nil {
@@ -195,14 +199,22 @@ func cmpFloat(a, b float64) int {
 	return 0
 }
 
-func pickBestCmp(a, b Member, wantTrack *string) int {
-	rank := func(m Member) int {
-		if wantTrack != nil && m.Track != nil && *m.Track == *wantTrack {
-			return 0
-		}
-		return 1
+func (m Member) OnTrack(wantTrack *string) bool {
+	return wantTrack != nil && m.Track != nil && *m.Track == *wantTrack
+}
+
+func cmpTrue(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
 	}
-	if c := cmpInt(rank(a), rank(b)); c != 0 {
+	return 1
+}
+
+func pickBestCmp(a, b Member, wantTrack *string) int {
+	if c := cmpTrue(a.OnTrack(wantTrack), b.OnTrack(wantTrack)); c != 0 {
 		return c
 	}
 	if c := cmpMenu(a, b); c != 0 {
@@ -233,9 +245,16 @@ func minBy(members []Member, keep func(Member) bool, cmp func(a, b Member) int) 
 	return best
 }
 
+func pickable(m Member) bool { return m.ManagerUse && m.Running && m.Idle && !m.QuotaBlocked }
+
 func PickBestMember(members []Member, wantTrack *string) *Member {
-	return minBy(members, func(m Member) bool { return m.ManagerUse && m.Running && m.Idle && !m.QuotaBlocked },
-		func(a, b Member) int { return pickBestCmp(a, b, wantTrack) })
+	return minBy(members, pickable, func(a, b Member) int { return pickBestCmp(a, b, wantTrack) })
+}
+
+func PickAutoMember(members []Member, wantTrack *string) *Member {
+	return minBy(members, pickable, func(a, b Member) int {
+		return cmp.Or(cmpTrue(a.OnTrack(wantTrack), b.OnTrack(wantTrack)), cmpTrue(a.First, b.First), pickBestCmp(a, b, wantTrack))
+	})
 }
 
 func PickToStartMember(members []Member) *Member {

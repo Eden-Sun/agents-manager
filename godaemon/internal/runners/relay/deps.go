@@ -89,6 +89,7 @@ type Announcer interface {
 
 type ClusterClaimer interface {
 	ClaimTarget(ctx context.Context, requestID, to, cluster string) (*string, error)
+	SkipRefused(requestID, botID string)
 }
 
 type APIBots interface {

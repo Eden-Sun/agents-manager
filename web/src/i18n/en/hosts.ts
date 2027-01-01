@@ -858,7 +858,7 @@ export default {
   '看看目前會怎麼排': 'Preview the current order',
   '小任務': 'Small task',
   '難任務': 'Hard task',
-  '試跑中：實際派給誰不受影響，只記下規則會挑誰。規則不判斷任務難易。': 'Trial run: real assignment is unchanged; only the choice of the rules is recorded. The rules do not judge task difficulty.',
+  '已生效：「優先用」（bot:auto）、不使用的模型（bot:auto、bot:cluster）。其他欄位試跑。': 'Live: "Use first" (bot:auto), excluded models (auto, cluster). Rest: trial.',
   '規則': 'Rules',
   '試跑紀錄': 'Trial log',
   '5 小時額度用完': '5-hour quota used up',
