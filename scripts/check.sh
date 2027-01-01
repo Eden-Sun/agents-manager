@@ -301,7 +301,7 @@ go_add_guards() {
 
 go_reuse_needed() {
     [ -z "${1:-}" ] && return 0
-    printf '%s\n' "$1" | grep -qE 'scripts/(race-shards\.sh|go-test-reuse_test\.sh|go-test-mtimes\.py|go-uncached\.txt|check\.sh)$'
+    grep -qE 'scripts/(race-shards\.sh|go-test-reuse_test\.sh|go-test-mtimes\.py|go-uncached\.txt|check\.sh)$' <<<"$1"
 }
 
 go_reuse_sandbox() {
