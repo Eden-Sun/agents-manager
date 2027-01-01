@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import os
 import pathlib
 import runpy
@@ -29,7 +30,7 @@ func main() {
 \t\treturn
 \t}
 \tfmt.Printf("STANDIN home=<%s> args=<%s>\\n", os.Getenv("CLAUDE_CONFIG_DIR"), strings.Join(args, "|"))
-\tstopFile := %q
+\tstopFile := __STOP_FILE__
 \tdeadline := time.Now().Add(90 * time.Second)
 \tfor time.Now().Before(deadline) {
 \t\tif _, err := os.Stat(stopFile); err == nil {
@@ -47,8 +48,8 @@ if (args.length === 1 && args[0] === "--version") {
   process.exit(0);
 }
 console.log("STANDIN home=<" + (process.env.CODEX_HOME || "") + "> args=<" + args.join("|") + ">");
-const holdFile = %s;
-const stopFile = %s;
+const holdFile = __HOLD_FILE__;
+const stopFile = __STOP_FILE__;
 if (args[0] === "login" && fs.existsSync(holdFile)) {
   const deadline = Date.now() + 90000;
   const tick = () => {
@@ -95,9 +96,12 @@ def main():
     stop_codex = root / "stop-codex"
 
     claude_src = root / "standin_claude.go"
-    claude_src.write_text(STANDIN_CLAUDE_GO % str(stop_claude), encoding="utf-8")
+    claude_src.write_text(STANDIN_CLAUDE_GO.replace("__STOP_FILE__", json.dumps(str(stop_claude))), encoding="utf-8")
     codex_js = root / "codex.js"
-    codex_js.write_text(STANDIN_CODEX_JS % (repr(str(hold_codex)), repr(str(stop_codex))), encoding="utf-8")
+    codex_js.write_text(
+        STANDIN_CODEX_JS.replace("__HOLD_FILE__", json.dumps(str(hold_codex))).replace("__STOP_FILE__", json.dumps(str(stop_codex))),
+        encoding="utf-8",
+    )
     agy_py = root / "standin_agy.py"
     agy_py.write_text(STANDIN_AGY_PY, encoding="utf-8")
 
