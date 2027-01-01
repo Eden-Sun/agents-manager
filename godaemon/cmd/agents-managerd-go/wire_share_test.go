@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
+	sharecore "github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/portal"
 )
 
@@ -66,7 +68,12 @@ func TestShareSiteResolvesALocalShareBotFromTheShadowDB(t *testing.T) {
 	if got, err := c.share.env.ShareStatus(wireCtx, "b1"); !errors.Is(err, admin.ErrNotWired) || got != "" {
 		t.Fatalf("with no herdr link wired the lamp is not_wired, never disconnected: %q %v", got, err)
 	}
-	if full, err := c.share.env.StorageFull(wireCtx, "b1"); err != nil || full {
+	full, err := c.share.env.StorageFull(wireCtx, "b1")
+	if runtime.GOOS == "windows" {
+		if !errors.Is(err, sharecore.ErrUnavailable) || full {
+			t.Fatalf("share sandbox measurement does not exist on Windows and must fail closed: %v %v", full, err)
+		}
+	} else if err != nil || full {
 		t.Fatalf("%v %v", full, err)
 	}
 }
