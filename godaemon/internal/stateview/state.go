@@ -312,6 +312,13 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
+	rounds, err := b.keepWarmRounds(ctx, p.Mode, bot, runV, last)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range rounds {
+		out[k] = v
+	}
 	var hit *quota.LimitHit
 	if h, ok := in.limitHits[bot.ID]; ok {
 		hit = &h

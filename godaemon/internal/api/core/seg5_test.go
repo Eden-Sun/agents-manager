@@ -350,3 +350,17 @@ func TestAModelPatchWhileTurboHoldsTheModelOnlySaves(t *testing.T) {
 		t.Fatalf("%v %v", e.patch.applied, err)
 	}
 }
+
+func TestAChildBotTakesKeepWarmRounds(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("boss", "boss")
+	e.childBot("kid", "boss")
+	if _, err := e.patchAs(user, "kid", `{"runtime_override":{"keep_warm_rounds":5}}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.col("kid", "runtime_override_json"); got == nil || *got != `{"keep_warm_rounds":5}` {
+		t.Fatal(got)
+	}
+	_, err := e.patchAs(user, "kid", `{"runtime_override":{"keep_warm_rounds":13}}`)
+	wantLc(t, err, ports.LcBadValue, "invalid_runtime_policy")
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 )
 
 const Kind = "bot_status"
@@ -70,6 +71,7 @@ type rows struct {
 	run  *db.Run
 	host string
 	last *cacheclock.LastTurn
+	mode string
 }
 
 func (p *Projector) load(ctx context.Context, botID string) (rows, error) {
@@ -92,6 +94,16 @@ func (p *Projector) load(ctx context.Context, botID string) (rows, error) {
 		if r.host, err = db.BotHost(ctx, q, botID); err != nil {
 			failed = fmt.Errorf("%w: %w", ErrBotHostUnreadable, err)
 			return nil
+		}
+		if runtimepolicy.MayKeepWarmRounds("", bot) {
+			project, err := db.ProjectByID(ctx, q, bot.ProjectID)
+			if err != nil {
+				failed = fmt.Errorf("%w: %w", ErrBotUnreadable, err)
+				return nil
+			}
+			if project != nil {
+				r.mode = project.Mode
+			}
 		}
 		if last, err := cacheclock.LastTurnForBot(ctx, q, botID); err == nil {
 			r.last = last
@@ -117,6 +129,15 @@ func (p *Projector) Payload(ctx context.Context, botID ports.BotID) (map[string]
 		"host":          r.host,
 		"herdr_session": optional(bot.HerdrSession),
 		"connected":     p.connected(ctx, bot, r.host),
+	}
+	if err := p.d.Store.Read(func(q db.CoreConn) error {
+		rounds, err := KeepWarmRoundsFields(ctx, q, r.mode, bot, out["run"], r.last, p.d.Clock.Now())
+		for k, v := range rounds {
+			out[k] = v
+		}
+		return err
+	}); err != nil {
+		return nil, false, fmt.Errorf("%w: %w", ErrBotUnreadable, err)
 	}
 	if p.d.Turbo != nil {
 		out["effective_model"], out["turbo"] = p.d.Turbo(ctx, bot, r.run)

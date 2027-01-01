@@ -88,6 +88,22 @@ func LastTurnForBot(ctx context.Context, q Querier, botID string) (*LastTurn, er
 	return &last, nil
 }
 
+func KeepWarmRoundsSince(ctx context.Context, q Querier, botID, anchor string) (int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT COUNT(*) FROM turns t JOIN conversations c ON c.id = t.conversation_id
+WHERE c.bot_id = ? AND t.status IN ('completed','completed_fallback') AND t.created_at > ? AND `+db.KeepWarmCridSQL("t.client_request_id"), botID, anchor)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var n int64
+	if rows.Next() {
+		if err := rows.Scan(db.StrictDests(&n)...); err != nil {
+			return 0, err
+		}
+	}
+	return n, rows.Err()
+}
+
 func scanLastTurn(rows *sql.Rows) (string, LastTurn, error) {
 	var bot, status string
 	var completed, keptWarm, compacted, systemCompacted, repliedAt sql.NullString

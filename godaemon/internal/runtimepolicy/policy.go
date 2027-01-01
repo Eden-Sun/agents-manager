@@ -21,6 +21,7 @@ type RuntimeSettings struct {
 	KeepWarmAfterMin   *int64  `json:"keep_warm_after_min,omitempty"`
 	HotCompactAfterMin *int64  `json:"hot_compact_after_min,omitempty"`
 	HotCompactMinPct   *int64  `json:"hot_compact_min_pct,omitempty"`
+	KeepWarmRounds     *int64  `json:"keep_warm_rounds,omitempty"`
 	WebSearch          *bool   `json:"web_search,omitempty"`
 	WebFetch           *bool   `json:"web_fetch,omitempty"`
 }
@@ -31,6 +32,7 @@ type Effective struct {
 	KeepWarmAfterMin   *int64
 	HotCompactAfterMin *int64
 	HotCompactMinPct   *int64
+	KeepWarmRounds     *int64
 	WebSearch          *bool
 	WebFetch           *bool
 }
@@ -96,6 +98,7 @@ func Merge(botOverride, role *RuntimeSettings) Effective {
 		KeepWarmAfterMin:   pick(func(s *RuntimeSettings) *int64 { return s.KeepWarmAfterMin }, botOverride, role),
 		HotCompactAfterMin: pick(func(s *RuntimeSettings) *int64 { return s.HotCompactAfterMin }, botOverride, role),
 		HotCompactMinPct:   pick(func(s *RuntimeSettings) *int64 { return s.HotCompactMinPct }, botOverride, role),
+		KeepWarmRounds:     pick(func(s *RuntimeSettings) *int64 { return s.KeepWarmRounds }, botOverride, role),
 		WebSearch:          pick(func(s *RuntimeSettings) *bool { return s.WebSearch }, botOverride, role),
 		WebFetch:           pick(func(s *RuntimeSettings) *bool { return s.WebFetch }, botOverride, role),
 	}
@@ -161,4 +164,26 @@ func EffectiveRuntime(ctx context.Context, q db.CoreConn, bot *db.Bot) (Effectiv
 		isShare = false
 	}
 	return ForBot(bot.Kind, isShare, parseOptional(bot.RuntimeOverrideJSON), roleSettings(project, bot.Role)), nil
+}
+
+func supportsKeepWarmRounds(kind string) bool {
+	return kinds.Harness(kind) == "claude" || kind == "codex"
+}
+
+func MayKeepWarmRounds(projectMode string, bot *db.Bot) bool {
+	return projectMode != "expert" && supportsKeepWarmRounds(bot.Kind) && (bot.RuntimeOverrideJSON != nil || bot.Role != nil)
+}
+
+func ManualKeepWarmRounds(ctx context.Context, q db.CoreConn, projectMode string, bot *db.Bot) (int64, error) {
+	if !MayKeepWarmRounds(projectMode, bot) {
+		return 0, nil
+	}
+	effective, err := EffectiveRuntime(ctx, q, bot)
+	if err != nil {
+		return 0, err
+	}
+	if n := effective.KeepWarmRounds; n != nil && *n >= keepWarmRoundsMin && *n <= keepWarmRoundsMax {
+		return *n, nil
+	}
+	return 0, nil
 }

@@ -96,6 +96,9 @@ func runtimeSettingsMap(s runtimepolicy.RuntimeSettings) map[string]any {
 	if s.HotCompactMinPct != nil {
 		out["hot_compact_min_pct"] = *s.HotCompactMinPct
 	}
+	if s.KeepWarmRounds != nil {
+		out["keep_warm_rounds"] = *s.KeepWarmRounds
+	}
 	if s.WebSearch != nil {
 		out["web_search"] = *s.WebSearch
 	}

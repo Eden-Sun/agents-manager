@@ -151,6 +151,9 @@ func (s *Service) Plan(ctx context.Context, bot db.Bot, run db.Run, now time.Tim
 	if handled, plan, err := s.planWorkMode(ctx, bot, run, inFlight, queued, now, tuning); err != nil || handled {
 		return plan, err
 	}
+	if handled, plan, err := s.planManualRounds(ctx, bot, run, inFlight, queued, now, tuning); err != nil || handled {
+		return plan, err
+	}
 	target := bot.IsPrimary != 0
 	if tuning.Enabled != nil {
 		target = *tuning.Enabled
@@ -330,21 +333,28 @@ func (s *Service) SkipRoute(ctx context.Context, botID string, skip bool) (bool,
 	if bot == nil || bot.DeletedAt != nil {
 		return false, &ports.LcError{Kind: ports.LcNotFound, Message: "bot"}
 	}
-	warmedAdvisor, err := s.workModeAdvisor(ctx, *bot)
+	warmed, err := s.workModeAdvisor(ctx, *bot)
 	if err != nil {
 		return false, upstream(err)
 	}
-	if warmedAdvisor {
+	if !warmed {
+		rounds, err := s.manualRounds(ctx, *bot)
+		if err != nil {
+			return false, upstream(err)
+		}
+		warmed = rounds > 0
+	}
+	if warmed {
 		run, err := db.ActiveRun(ctx, s.db.DB(), bot.ID)
 		if err != nil {
 			return false, upstream(err)
 		}
-		warmedAdvisor = run != nil && run.State == "running"
+		warmed = run != nil && run.State == "running"
 	}
-	if !warmedAdvisor && (bot.IsPrimary == 0 || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex")) {
+	if !warmed && (bot.IsPrimary == 0 || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex")) {
 		return false, &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{
 			"error":   "not_primary",
-			"message": "keep-warm only applies to a primary claude or codex bot, or a running claude or codex advisor of a project in work mode",
+			"message": "keep-warm only applies to a primary claude or codex bot, a running claude or codex advisor of a project in work mode, or a running claude or codex bot with keep_warm_rounds in a non-expert project",
 		}}
 	}
 	changed, err := s.SetSkip(ctx, botID, skip)

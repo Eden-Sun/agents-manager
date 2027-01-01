@@ -19,6 +19,9 @@ const (
 	keepWarmMax      int64  = 59
 	hotCompactMin    int64  = 5
 	hotCompactMax    int64  = 119
+
+	keepWarmRoundsMin int64 = 1
+	keepWarmRoundsMax int64 = 12
 )
 
 func ContextWindow(kind string) uint32 {
@@ -61,6 +64,9 @@ func parseValue(v any) (RuntimeSettings, *ports.LcError) {
 	if p := s.HotCompactMinPct; p != nil && (*p < 0 || *p > 100) {
 		return s, badPolicy("hot_compact_min_pct", "must be 0..=100")
 	}
+	if n := s.KeepWarmRounds; n != nil && (*n < keepWarmRoundsMin || *n > keepWarmRoundsMax) {
+		return s, badPolicy("keep_warm_rounds", fmt.Sprintf("must be %d..=%d", keepWarmRoundsMin, keepWarmRoundsMax))
+	}
 	return s, nil
 }
 
@@ -97,6 +103,9 @@ func ValidateBot(kind, model string, v any) (RuntimeSettings, *ports.LcError) {
 		if kinds.Harness(kind) == "claude" && *t > ClaudeBaseWindow && trimmedEmpty(model) {
 			return s, badPolicy("context_tokens", "a claude context above 200000 needs a model")
 		}
+	}
+	if s.KeepWarmRounds != nil && !supportsKeepWarmRounds(kind) {
+		return s, badPolicy("keep_warm_rounds", "only claude and codex bots can be kept warm by rounds")
 	}
 	if m := s.KeepWarmAfterMin; m != nil {
 		if ttl, ok := cacheclock.TTLSecs(kind); ok && *m*60 >= ttl {

@@ -1841,6 +1841,18 @@
           "live_apply_deferred": {
             "type": "boolean"
           },
+          "keep_warm_rounds_max": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "keep_warm_rounds_left": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "cwd": {
             "type": [
               "string",
@@ -2026,6 +2038,8 @@
           "kind",
           "lamp",
           "limit_hit",
+          "keep_warm_rounds_left",
+          "keep_warm_rounds_max",
           "live_apply_deferred",
           "managed_by",
           "manager_use",
@@ -2235,6 +2249,18 @@
           "live_apply_deferred": {
             "type": "boolean"
           },
+          "keep_warm_rounds_max": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "keep_warm_rounds_left": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "cwd": {
             "type": [
               "string",
@@ -2354,6 +2380,8 @@
           "kind",
           "lamp",
           "limit_hit",
+          "keep_warm_rounds_left",
+          "keep_warm_rounds_max",
           "live_apply_deferred",
           "managed_by",
           "manager_use",

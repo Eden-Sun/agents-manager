@@ -203,7 +203,7 @@ func TestABotWithoutARunIsByteExact(t *testing.T) {
 	f := newFixture(t)
 	f.bot("b1")
 	f.connect("local", "b1", "am")
-	want := `{"bot_id":"b1","connected":true,"herdr_session":null,"host":"local","limit_hit":null,"run":null}`
+	want := `{"bot_id":"b1","connected":true,"herdr_session":null,"host":"local","keep_warm_rounds_left":null,"keep_warm_rounds_max":null,"limit_hit":null,"run":null}`
 	if got := f.emitOne("b1"); got != want {
 		t.Fatalf("payload drifted\n got %s\nwant %s", got, want)
 	}
@@ -362,7 +362,7 @@ func TestARemoteBotReportsItsHost(t *testing.T) {
 	f.exec("INSERT INTO projects (id,path,label,host,created_at) VALUES ('rp','/r/p','r','remote1','2026-10-04T00:00:00.000Z')")
 	f.exec("INSERT INTO bots (id,project_id,name,kind,args_json,autostart,inject_hooks,hook_token,created_at) VALUES ('rb','rp','rb','codex','[]',0,1,'tok','2026-10-04T00:00:00.000Z')")
 	f.connect("remote1", "rb", "am-remote")
-	want := `{"bot_id":"rb","connected":true,"herdr_session":null,"host":"remote1","limit_hit":null,"run":null}`
+	want := `{"bot_id":"rb","connected":true,"herdr_session":null,"host":"remote1","keep_warm_rounds_left":null,"keep_warm_rounds_max":null,"limit_hit":null,"run":null}`
 	if got := f.emitOne("rb"); got != want {
 		t.Fatalf("payload drifted\n got %s\nwant %s", got, want)
 	}
@@ -424,5 +424,15 @@ func TestSQLStatementsAreTheExpectedOnes(t *testing.T) {
 	}
 	if !strings.HasSuffix(f.store.stmts[3], " WHERE c.bot_id = ?") {
 		t.Errorf("last_turn_for_bot drifted from cache_clock.rs: %s", f.store.stmts[3])
+	}
+}
+
+func TestBotStatusCarriesTheRemainingKeepWarmRounds(t *testing.T) {
+	f := newFixture(t)
+	f.bot("b1")
+	f.exec(`UPDATE bots SET runtime_override_json='{"keep_warm_rounds":2}' WHERE id='b1'`)
+	f.connect("local", "b1", "am")
+	if got := f.emitOne("b1"); !strings.Contains(got, `"keep_warm_rounds_left":2,"keep_warm_rounds_max":2`) {
+		t.Fatal(got)
 	}
 }

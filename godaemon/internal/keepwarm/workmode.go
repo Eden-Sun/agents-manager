@@ -184,15 +184,9 @@ func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFl
 	if !ok || !Eligible(bot.Kind, true, run.State, run.AgentStatus, inFlight, queued) {
 		return true, nil, nil
 	}
-	compactedAt, err := s.latest(ctx, `SELECT MAX(m.created_at) FROM messages m JOIN conversations c ON c.id = m.conversation_id
-WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"), bot.ID)
+	compactedAt, err := s.lastWarmCompact(ctx, bot.ID)
 	if err != nil {
 		return false, nil, err
-	}
-	if receipt, err := s.LastWarmCompactAt(ctx, bot.ID); err != nil {
-		return false, nil, err
-	} else if receipt != nil && (compactedAt == nil || receipt.After(*compactedAt)) {
-		compactedAt = receipt
 	}
 	if cacheclock.CompactedSince(anchor, last) || cacheclock.AutoCompactedWithoutLaterCall(last) ||
 		(bot.Kind == "codex" && last != nil && last.CompactCommand) ||
@@ -255,10 +249,8 @@ AND (t.client_request_id IS NULL OR NOT `+db.KeepWarmCridSQL("t.client_request_i
 	if compactReady {
 		return true, &Plan{Step: StepWarmCompact, Anchor: *anchor, AgeSecs: ageSecs, Text: WorkModeKeepWarmText}, nil
 	}
-	var round int64
-	if err := s.db.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM turns t JOIN conversations c ON c.id = t.conversation_id
-WHERE c.bot_id = ? AND t.status IN ('completed','completed_fallback') AND t.created_at > ? AND `+db.KeepWarmCridSQL("t.client_request_id"),
-		bot.ID, *anchor).Scan(db.StrictDests(&round)...); err != nil {
+	round, err := cacheclock.KeepWarmRoundsSince(ctx, s.db.DB(), bot.ID, *anchor)
+	if err != nil {
 		return false, nil, err
 	}
 	return true, &Plan{Step: StepKeepWarm, Anchor: *anchor, AgeSecs: ageSecs, Round: round, Text: WorkModeKeepWarmText}, nil

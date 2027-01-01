@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 )
 
 const shareLinkSQL = "SELECT 1 FROM bot_shares WHERE bot_id = ?"
@@ -21,6 +23,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	var parent *parentRunState
 	projRuns := map[string]db.Run{}
 	var recorded string
+	var last *cacheclock.LastTurn
 	hasRev := false
 	shareBot := false
 	shareEnabled := false
@@ -76,6 +79,11 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 				_ = rows.Close()
 			}
 		}
+		if runtimepolicy.MayKeepWarmRounds(p.Mode, bot) {
+			if last, err = cacheclock.LastTurnForBot(ctx, q, bot.ID); err != nil {
+				return err
+			}
+		}
 		if p.Mode == "expert" {
 			if projBots, err = db.LiveBotsOfProject(ctx, q, p.ID); err != nil {
 				return err
@@ -119,6 +127,19 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		rolePolicy: RolePolicy(*p), recordedRev: recorded, hasRev: hasRev, shareBot: shareBot,
 		shareEnabled: shareEnabled, hostStale: hostStale, cluster: cluster, parent: parent,
 	})
+	var runV any
+	if runtimepolicy.MayKeepWarmRounds(p.Mode, bot) {
+		if runV, err = src.RunValue(ctx, *bot, run, last); err != nil {
+			return nil, false
+		}
+	}
+	rounds, err := b.keepWarmRounds(ctx, p.Mode, *bot, runV, last)
+	if err != nil {
+		return nil, false
+	}
+	for k, v := range rounds {
+		patch[k] = v
+	}
 	out := map[string]any{
 		"bot_id":           bot.ID,
 		"project_id":       p.ID,
