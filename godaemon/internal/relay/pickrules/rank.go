@@ -56,6 +56,7 @@ type Input struct {
 	Queue    *int
 	ReadAge  *int64
 	OnTrack  bool
+	OffTier  bool
 }
 
 type Eval struct {
@@ -228,7 +229,7 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string, saved []s
 		switch {
 		case f.Use == config.RuleUseSparing:
 			e.Class = ClassSparing
-		case f.Use == config.RuleUseFirst:
+		case f.Use == config.RuleUseFirst && !in.OffTier:
 			e.Class, e.firstPool = ClassFirst, true
 		}
 		e.preferred = sameModel(in.Model, f.PreferModel)

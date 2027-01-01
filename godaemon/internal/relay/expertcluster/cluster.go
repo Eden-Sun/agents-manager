@@ -39,12 +39,7 @@ type Member struct {
 	MenuPos      *int
 }
 
-func (m Member) TierModel() *string {
-	if m.Running {
-		return m.PickModel()
-	}
-	return m.Model
-}
+func (m Member) OffTier() bool { return TierOf(m.Kind, m.PickModel()) != TierOf(m.Kind, m.Model) }
 
 func (m Member) PickModel() *string {
 	if m.RunModel != nil {

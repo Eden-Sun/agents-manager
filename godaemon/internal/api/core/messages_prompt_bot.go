@@ -364,7 +364,7 @@ func clusterTarget(ctx context.Context, rt *Runtime, sender, id, name string) (*
 			return nil, upstreamErr(err)
 		}
 		for _, m := range members {
-			if m.ID == id && expertcluster.TierOf(m.Kind, m.TierModel()) == auto.Tier {
+			if m.ID == id && expertcluster.TierOf(m.Kind, m.Model) == auto.Tier {
 				found = true
 				break
 			}

@@ -111,15 +111,42 @@ func TestAStoppedFirstBotIsNotStartedWhileAnotherIsIdle(t *testing.T) {
 	f.repick(t, "auto:cheap", f.e1)
 }
 
-func TestTheTierOfARunningBotIsItsRunningModel(t *testing.T) {
+func TestATurboBotStaysInItsConfiguredTier(t *testing.T) {
+	t.Parallel()
+	f, _ := newFirstFx(t)
+	f.exec("UPDATE runs SET runtime_model='claude-fable-5-2' WHERE bot_id IN (?,?,?)", f.e1, f.e2, f.e3)
+	f.repick(t, "auto:cheap", f.e1)
+}
+
+func TestAStoppedTurboMemberKeepsTheWaitingRequest(t *testing.T) {
+	t.Parallel()
+	f, _ := newFirstFx(t)
+	f.exec("DELETE FROM runs WHERE bot_id IN (?,?,?)", f.e1, f.e2, f.e3)
+	f.insertRequest("turbo-r", f.mgr, f.spec, "turbo-key", "auto:cheap")
+	if got := f.claim("turbo-r", f.spec, "auto:cheap"); got != nil {
+		t.Fatal(deref(got))
+	}
+	var state string
+	f.row("SELECT state FROM relay_requests WHERE id='turbo-r'", nil, &state)
+	if state != "pending" {
+		t.Fatal(state)
+	}
+}
+
+func TestAFirstPoolFromAnotherTierDoesNotCount(t *testing.T) {
 	t.Parallel()
 	f, fields := newFirstFx(t)
 	f.deps.Rules = func(context.Context) []config.ExecutorRuleCfg {
 		return []config.ExecutorRuleCfg{{Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5-6", Fields: *fields}}
 	}
+	f.exec("UPDATE bots SET model='claude-opus-5-6' WHERE id IN (?,?)", f.e1, f.e2)
+	f.exec("UPDATE runs SET runtime_model='claude-sonnet-5-6' WHERE bot_id=?", f.e2)
+	f.repick(t, "auto:strong", f.e1)
+	fields.Use = ""
+	f.repick(t, "auto:strong", f.e1)
+	f.exec("UPDATE runs SET runtime_model=NULL WHERE bot_id=?", f.e2)
 	f.exec("UPDATE runs SET runtime_model='claude-sonnet-5-6' WHERE bot_id=?", f.e1)
-	f.repick(t, "auto:cheap", f.e2)
-	f.repick(t, "auto:standard", f.e1)
+	f.repick(t, "auto:strong", f.e1)
 }
 
 func TestAWaitingClusterRequestIgnoresFirst(t *testing.T) {

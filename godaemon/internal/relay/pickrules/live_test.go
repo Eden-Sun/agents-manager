@@ -47,6 +47,15 @@ func TestThePreviewShowsTheLiveOrderOfFirst(t *testing.T) {
 	}
 }
 
+func TestAFirstPoolFromAnotherTierRanksAsNotFirst(t *testing.T) {
+	rules := []config.ExecutorRuleCfg{rule("f", config.ExecutorRuleFields{Use: config.RuleUseFirst})}
+	got := Rank([]Input{{ID: "a", Key: "f", Pool: config.PoolMain, State: StateIdle, Tie: 1, OffTier: true},
+		{ID: "b", Key: "n", Pool: config.PoolMain, State: StateIdle}}, rules, "", nil)
+	if ids(got) != "ba" || got[1].Class != ClassNormal {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestTheRecorderKeepsTheTrack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "picks.jsonl")
 	r := &Recorder{

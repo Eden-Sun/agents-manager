@@ -85,13 +85,13 @@ func TestAStuckShadowRecordDoesNotDelayTheDispatch(t *testing.T) {
 	}
 }
 
-func TestAutoResolveTakesTheFirstPoolByItsRunningModelAndTrack(t *testing.T) {
+func TestAutoResolveTakesTheFirstPoolByTrack(t *testing.T) {
 	e := resolveEnv(t)
 	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) SELECT column1, 'p', column1, 'claude', 'h-'||column1, 't', 'user' FROM (VALUES ('s0'), ('sa'), ('sb'), ('sx'))")
 	all := expertcluster.ScopeAll()
 	e.f.scope = &all
 	promoted, first, track := member("sa", true, true), member("sb", true, true), member("sx", true, true)
-	promoted.RunModel, promoted.First = ptr("claude-opus-5-6"), true
+	promoted.Model, promoted.First = ptr("claude-opus-5-6"), true
 	first.First = true
 	track.Track = ptr("db")
 	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{member("s0", true, true), promoted, first, track}}}
@@ -112,18 +112,18 @@ func TestAutoResolveTakesTheFirstPoolByItsRunningModelAndTrack(t *testing.T) {
 	}
 }
 
-func TestAClusterTargetIsValidatedAgainstTheRunningTier(t *testing.T) {
+func TestATurboMemberIsStillValidatedAndResolvedByItsConfiguredTier(t *testing.T) {
 	e := resolveEnv(t)
 	all := expertcluster.ScopeAll()
 	e.f.scope = &all
-	promoted := member("a", true, true)
-	promoted.RunModel = ptr("claude-opus-5-6")
-	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{promoted}}}
-	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "a", "auto:strong"); err != nil {
+	turbo := member("a", true, true)
+	turbo.RunModel = ptr("claude-fable-5-2")
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{turbo}}}
+	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "a", "auto:cheap"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "a", "auto:cheap"); err == nil {
-		t.Fatal("an opus run is not a cheap member")
+	if _, err := clusterTarget(context.Background(), runtime.Load(), "plain", "a", "auto:strong"); err == nil {
+		t.Fatal("a haiku bot is not a strong member")
 	}
 }
 

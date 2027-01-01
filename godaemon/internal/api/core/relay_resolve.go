@@ -437,7 +437,7 @@ func resolveAutoTarget(ctx context.Context, rt *Runtime, sender, selector string
 	}
 	var members []expertcluster.Member
 	for _, m := range all {
-		if expertcluster.TierOf(m.Kind, m.TierModel()) == target.Tier && scope.Allows(m.ID) {
+		if expertcluster.TierOf(m.Kind, m.Model) == target.Tier && scope.Allows(m.ID) {
 			members = append(members, m)
 		}
 	}

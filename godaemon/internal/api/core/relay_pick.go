@@ -44,7 +44,7 @@ func PickCandidates(members []expertcluster.Member, track *string) []pickrules.C
 	for i, m := range ordered {
 		state, _ := memberState(m)
 		queue := m.Queue
-		c := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.PickModel(), Key: m.QuotaKey, State: state, Tie: i, Queue: &queue, Judged: true, OnTrack: m.OnTrack(track)}
+		c := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.PickModel(), Key: m.QuotaKey, State: state, Tie: i, Queue: &queue, Judged: true, OnTrack: m.OnTrack(track), OffTier: m.OffTier()}
 		switch {
 		case !m.ManagerUse:
 			c.Excluded = pickrules.ExcludedDisabled

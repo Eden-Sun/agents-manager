@@ -283,7 +283,7 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 	for i := range members {
 		v := d.judge(ctx, judged[i], rules, safety)
 		members[i].QuotaKey, members[i].BlockDrop, members[i].RunModel = v.key, v.drop, v.model
-		members[i].First = v.first
+		members[i].First = v.first && !members[i].OffTier()
 		members[i].QuotaBlocked = v.drop != ""
 	}
 	return members, nil
@@ -396,7 +396,7 @@ func (d *Deps) ClaimTarget(ctx context.Context, requestID, projectBot, cluster s
 			return nil, err
 		}
 		for _, m := range all {
-			if TierOf(m.Kind, m.TierModel()) == auto.Tier {
+			if TierOf(m.Kind, m.Model) == auto.Tier {
 				members = append(members, m)
 			}
 		}
