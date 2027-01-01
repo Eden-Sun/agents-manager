@@ -91,3 +91,25 @@ func TestCodexRunReadingsWaitUntilTheHostsIdentitiesAreKnown(t *testing.T) {
 		t.Fatal(f.store.set)
 	}
 }
+
+func TestACodexPaneReadWhileDetectionFinishesIsFiledUnderTheKnownAccount(t *testing.T) {
+	f := newCodexFixture(t)
+	at := qm.FormatTime(f.now)
+	f.runs = []CodexPaneRun{{RunID: "a", PaneID: "pa", Identity: strp("co0"), ScreenAt: &at}}
+	known := false
+	f.d.Undecided = func(string, *string) bool { return !known }
+	f.d.Base = func(_, kind string, identity *string) string {
+		if known {
+			return kind
+		}
+		return kind + ":" + *identity
+	}
+	f.d.ReadPane = func(context.Context, ports.HostFence, string) (string, error) {
+		known = true
+		return codexScreen(80), nil
+	}
+	f.d.RefreshFromPanes(t.Context(), qm.LocalHost)
+	if _, ok := f.store.set["codex"]; !ok || len(f.store.set) != 1 {
+		t.Fatal(f.store.set)
+	}
+}

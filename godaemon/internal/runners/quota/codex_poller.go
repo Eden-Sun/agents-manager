@@ -171,7 +171,6 @@ func (d CodexDeps) RefreshFromPanes(ctx context.Context, host string) int {
 		if d.ReadRollout != nil {
 			d.ReadRollout(ctx, r.RunID)
 		}
-		base := d.Base(host, "codex", r.Identity)
 		text, err := d.ReadPane(ctx, fence, r.PaneID)
 		if err != nil {
 			continue
@@ -180,6 +179,7 @@ func (d CodexDeps) RefreshFromPanes(ctx context.Context, host string) int {
 		if d.undecided(host, r.Identity) {
 			continue
 		}
+		base := d.Base(host, "codex", r.Identity)
 		if _, ok := seen[base]; ok {
 			continue
 		}
