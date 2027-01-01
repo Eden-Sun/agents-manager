@@ -241,7 +241,7 @@ checked() {
         gorun() { (cd "$MOD" && "$@"); }
         go_cache_prepare >/dev/null 2>&1
         eval "${2:-}"
-        out="$(gorun go_cached go test -timeout "$GO_TEST_TIMEOUT" "$1" 2>&1)" || { echo failed; return; }
+        out="$(gorun go_cached go test -timeout "$GO_TEST_TIMEOUT" "$1" 2>&1)" || { go_cache_finish 1; echo failed; return; }
         go_cache_finish 0 >/dev/null 2>&1 || { echo failed; return; }
         case "$out" in *"(cached)"*) echo cached ;; *) echo ran ;; esac
     )
