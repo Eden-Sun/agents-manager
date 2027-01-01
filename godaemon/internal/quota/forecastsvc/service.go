@@ -175,14 +175,17 @@ wait:
 		i := missing[n]
 		in := inputs[i]
 		history := st.streams[in.key]
-		noHistory := ""
-		switch {
-		case !st.failedAt.IsZero() && len(history) == 0:
-			noHistory = reasonHistory
-		case st.fetched.IsZero():
-			noHistory = reasonLoading
+		noHistory, ifEmpty := "", ""
+		if !st.failedAt.IsZero() {
+			ifEmpty = reasonHistory
 		}
-		results[i] = cached{at: now, views: s.evaluate(history, in, now, noHistory)}
+		if st.fetched.IsZero() {
+			noHistory = reasonLoading
+			if ifEmpty != "" {
+				noHistory = ifEmpty
+			}
+		}
+		results[i] = cached{at: now, views: s.evaluate(history, in, now, noHistory, ifEmpty)}
 	})
 	for i, in := range inputs {
 		attach(kinds[in.key].(map[string]any), in.q, results[i], now)
@@ -284,7 +287,7 @@ func (s *Service) run(ctx context.Context, inputs []input, now time.Time) bool {
 	results := make([]cached, len(due))
 	parallel(len(due), func(i int) {
 		in := due[i]
-		results[i] = cached{print: in.print, at: now, views: s.evaluate(next.streams[in.key], in, now, "")}
+		results[i] = cached{print: in.print, at: now, views: s.evaluate(next.streams[in.key], in, now, "", "")}
 	})
 	done := *next
 	done.results = maps.Clone(next.results)
@@ -329,6 +332,13 @@ func merged(prev *state, rows []quota.HistorySample, horizon time.Time) *state {
 				}
 			}
 		}
+		for key, held := range next.streams {
+			if trimmed := appended(held, nil, horizon); len(trimmed) > 0 {
+				next.streams[key] = trimmed
+			} else {
+				delete(next.streams, key)
+			}
+		}
 		next.pruned = horizon
 	}
 	for key, fresh := range added {
@@ -345,11 +355,17 @@ func merged(prev *state, rows []quota.HistorySample, horizon time.Time) *state {
 
 func appended(kept, fresh map[string]*forecast.LogicalStream, horizon time.Time) map[string]*forecast.LogicalStream {
 	out := maps.Clone(fresh)
+	if out == nil {
+		out = map[string]*forecast.LogicalStream{}
+	}
 	for logical, st := range kept {
 		from, _ := slices.BinarySearchFunc(st.Samples, horizon, func(x forecast.Sample, t time.Time) int { return x.At.Compare(t) })
 		samples := st.Samples[from:]
 		if add := fresh[logical]; add != nil {
 			samples = append(samples, add.Samples...)
+		}
+		if len(samples) == 0 {
+			continue
 		}
 		out[logical] = &forecast.LogicalStream{Pool: st.Pool, Class: st.Class, Samples: samples}
 	}
@@ -432,7 +448,7 @@ func fingerprint(key string, q quota.Quota, stale bool, now time.Time) string {
 	return b.String()
 }
 
-func (s *Service) evaluate(streams map[string]*forecast.LogicalStream, in input, now time.Time, noHistory string) map[string]View {
+func (s *Service) evaluate(streams map[string]*forecast.LogicalStream, in input, now time.Time, noHistory, ifEmpty string) map[string]View {
 	out := map[string]View{}
 	q := in.q
 	for _, w := range windows {
@@ -441,12 +457,12 @@ func (s *Service) evaluate(streams map[string]*forecast.LogicalStream, in input,
 		if w.get(&q) == nil && !hit {
 			continue
 		}
-		out[w.name] = s.window(w, streams, in, now, hit, noHistory)
+		out[w.name] = s.window(w, streams, in, now, hit, noHistory, ifEmpty)
 	}
 	return out
 }
 
-func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStream, in input, now time.Time, hit bool, noHistory string) (v View) {
+func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStream, in input, now time.Time, hit bool, noHistory, ifEmpty string) (v View) {
 	broken := View{Verdict: forecast.VerdictUnknown, Reason: reasonBroken}
 	if hit {
 		broken = View{Verdict: forecast.VerdictShort, Reason: reasonLimit, LimitHit: true}
@@ -467,6 +483,9 @@ func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStrea
 		from, _ := slices.BinarySearchFunc(st.Samples, oldest, func(x forecast.Sample, t time.Time) int { return x.At.Compare(t) })
 		samples = slices.Clone(st.Samples[from:])
 	}
+	if noHistory == "" && len(samples) == 0 {
+		noHistory = ifEmpty
+	}
 	var live []forecast.Sample
 	old := false
 	if x := w.get(&in.q); x != nil {
@@ -480,10 +499,8 @@ func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStrea
 	samples = append(samples, live...)
 	from := sinceAnotherLogin(samples, class)
 	samples = samples[from:]
-	var history time.Duration
-	if from < stored {
-		history = now.Sub(samples[0].At)
-	}
+	judged := from < stored && now.Sub(samples[0].At) >= minHistory &&
+		(stored-from >= 2 || len(live) > 0 && sameReset(samples[0], live[0]))
 	evaluate := s.Evaluate
 	if evaluate == nil {
 		evaluate = forecast.Evaluate
@@ -503,7 +520,7 @@ func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStrea
 	case noHistory != "":
 		v.unknown(noHistory)
 	case r.Unstarted:
-	case (history < minHistory || r.HistoryHours < minHistory.Hours()) && v.Verdict != forecast.VerdictUnknown:
+	case !judged && v.Verdict != forecast.VerdictUnknown:
 		v.unknown(reasonShort)
 	}
 	return v
@@ -512,6 +529,10 @@ func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStrea
 func (v *View) unknown(reason string) {
 	v.Verdict, v.Reason = forecast.VerdictUnknown, reason
 	v.NeedPct, v.Cover, v.RunoutHours = nil, nil, nil
+}
+
+func sameReset(a, b forecast.Sample) bool {
+	return !a.ResetsAt.IsZero() && !b.ResetsAt.IsZero() && a.ResetsAt.Sub(b.ResetsAt).Abs() <= forecast.ResetStepJitter
 }
 
 func sinceAnotherLogin(samples []forecast.Sample, class forecast.PoolClass) int {

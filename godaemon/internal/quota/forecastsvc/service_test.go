@@ -558,6 +558,84 @@ func TestCoveredHistoryCountsNotOnlyItsAge(t *testing.T) {
 	want(t, window(run(t, one("claude", q)), "claude", winFive), "short", "remaining_under_2")
 }
 
+func TestMinimumHistoryCountsTimeWithoutAChange(t *testing.T) {
+	five := func(stored ...quota.HistorySample) *View {
+		return window(run(t, one("claude", reading(win(20, at(2*h)), nil), stored)), "claude", winFive)
+	}
+	sample := func(d, reset time.Duration) quota.HistorySample { return row("claude", "five_hour", d, 20, reset) }
+	want(t, five(sample(-3*h, 2*h), sample(-2*h, 2*h)), "ample", "")
+	want(t, five(sample(-30*h, -29*h)), "unknown", reasonShort)
+	want(t, five(sample(-30*h, -29*h), sample(-29*h-30*time.Minute, -29*h)), "ample", "")
+	want(t, five(sample(-2*h, 2*h)), "ample", "")
+	want(t, five(sample(-30*time.Minute, 2*h), sample(-20*time.Minute, 2*h)), "unknown", reasonShort)
+	weekly := one("claude", reading(nil, win(20, at(3*day))), []quota.HistorySample{
+		row("claude", "seven_day", -82*h, 20, 3*day), row("claude", "seven_day", -41*h, 20, 3*day)})
+	want(t, window(run(t, weekly), "claude", winSeven), "ample", "")
+	codex := one("codex", reading(win(10, at(h)), nil), []quota.HistorySample{
+		row("codex", "main", -4*h, 10, h), row("codex", "main", -2*h, 10, h)})
+	want(t, window(run(t, codex), "codex", winFive), "ample", "")
+}
+
+func TestHistoryOutsideTheLookbackIsNoHistory(t *testing.T) {
+	f := one("claude", reading(win(0, ""), nil), hist("claude", "five_hour", 10, 2*h))
+	s := f.service()
+	snapshot(t, s, f.readings)
+	f.err = errors.New("locked")
+	f.now = base.Add(22 * day)
+	q := reading(win(0, ""), nil)
+	q.UpdatedAt = f.now.Format(stamp)
+	f.readings = map[string]quota.Quota{"claude": q}
+	want(t, window(snapshot(t, s, f.readings), "claude", winFive), "unknown", reasonHistory)
+	f.err = nil
+	f.now = f.now.Add(2 * time.Minute)
+	f.rows = append(f.rows, row("codex", "five_hour", 22*day, 1, 22*day+2*h))
+	snapshot(t, s, f.readings)
+	if _, held := s.state().streams["claude"]; held {
+		t.Fatalf("streams without samples were kept: %v", s.state().streams["claude"])
+	}
+}
+
+func TestAppendedLateAndChangedRowsMatchARebuild(t *testing.T) {
+	five := func(d time.Duration, used float64) quota.HistorySample {
+		return row("claude", "five_hour", d, used, 2*h)
+	}
+	used := func(st *state) []float64 {
+		var out []float64
+		for _, x := range st.streams["claude"][forecast.LogicalFiveHour].Samples {
+			out = append(out, x.Used)
+		}
+		return out
+	}
+	horizon := base.Add(-historyLong)
+	st := merged(&state{}, []quota.HistorySample{five(-3*h, 1), five(-2*h, 2)}, horizon)
+	for _, step := range []struct {
+		add  quota.HistorySample
+		want []float64
+	}{
+		{five(-h, 3), []float64{1, 2, 3}},
+		{five(-150*time.Minute, 4), []float64{1, 4, 2, 3}},
+		{five(-2*h, 5), []float64{1, 4, 5, 3}},
+		{five(-h, 7), []float64{1, 4, 5, 7}},
+	} {
+		st = merged(st, []quota.HistorySample{step.add}, horizon)
+		if got := used(st); !slices.Equal(got, step.want) {
+			t.Fatalf("after %s: %v, want %v", step.add.At, got, step.want)
+		}
+	}
+	st.pruned = base
+	st = merged(st, []quota.HistorySample{five(0, 6)}, base.Add(-150*time.Minute))
+	if got := used(st); !slices.Equal(got, []float64{4, 5, 7, 6}) {
+		t.Fatalf("horizon trim on append: %v", got)
+	}
+	week := row("claude", "seven_day", 30*h, 1, 3*day)
+	st = merged(st, []quota.HistorySample{week}, base.Add(20*h))
+	st.pruned = time.Time{}
+	st = merged(st, nil, base.Add(20*h))
+	if _, held := st.streams["claude"][forecast.LogicalFiveHour]; held || len(st.streams["claude"]) != 1 {
+		t.Fatalf("an emptied stream was kept: %v", st.streams["claude"])
+	}
+}
+
 func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 	dir, conn := testdb.Fresh(t, "")
 	rw, err := db.OpenRW(dir)
