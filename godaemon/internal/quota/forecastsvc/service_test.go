@@ -636,6 +636,43 @@ func TestAppendedLateAndChangedRowsMatchARebuild(t *testing.T) {
 	}
 }
 
+func TestHistoryInMemoryExpiresSixHoursAfterTheLastGoodRead(t *testing.T) {
+	f := one("claude", reading(nil, win(1, at(3*day))), hist("claude", "seven_day", 1, 3*day))
+	s := f.service()
+	snapshot(t, s, f.readings)
+	f.err = errors.New("locked")
+	judged := func(after time.Duration) *View {
+		f.now = base.Add(after)
+		q := reading(nil, win(1, at(3*day)))
+		q.UpdatedAt = f.now.Format(stamp)
+		f.readings = map[string]quota.Quota{"claude": q}
+		return window(snapshot(t, s, f.readings), "claude", winSeven)
+	}
+	want(t, judged(6*h), "ample", "")
+	want(t, judged(6*h+time.Minute), "unknown", reasonHistory)
+}
+
+func TestAPanickingMergeRecordsNoRows(t *testing.T) {
+	horizon := base.Add(-historyLong)
+	st := merged(&state{}, []quota.HistorySample{row("claude", "five_hour", -2*h, 1, 2*h)}, horizon)
+	kept := st.streams["claude"]
+	st.streams = map[string]map[string]*forecast.LogicalStream{"claude": {forecast.LogicalSevenDay: nil}}
+	late := row("claude", "five_hour", -h, 2, 2*h)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the merge did not panic")
+			}
+		}()
+		merged(st, []quota.HistorySample{late}, horizon)
+	}()
+	st.streams = map[string]map[string]*forecast.LogicalStream{"claude": kept}
+	st = merged(st, []quota.HistorySample{late}, horizon)
+	if got := len(st.streams["claude"][forecast.LogicalFiveHour].Samples); got != 2 {
+		t.Fatalf("samples after the panic = %d, want 2", got)
+	}
+}
+
 func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 	dir, conn := testdb.Fresh(t, "")
 	rw, err := db.OpenRW(dir)

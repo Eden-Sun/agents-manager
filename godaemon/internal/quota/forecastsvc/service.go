@@ -28,6 +28,7 @@ const (
 	minHistory     = time.Hour
 	queryTimeout   = 30 * time.Second
 	pruneEvery     = time.Hour
+	memoryMaxAge   = 6 * time.Hour
 	sampleLayout   = "2006-01-02T15:04:05.000Z"
 
 	reasonHistory = "history_unavailable"
@@ -179,6 +180,9 @@ wait:
 		if !st.failedAt.IsZero() {
 			ifEmpty = reasonHistory
 		}
+		if ifEmpty != "" && now.Sub(st.fetched) > memoryMaxAge {
+			history, noHistory = nil, ifEmpty
+		}
 		if st.fetched.IsZero() {
 			noHistory = reasonLoading
 			if ifEmpty != "" {
@@ -308,6 +312,7 @@ func merged(prev *state, rows []quota.HistorySample, horizon time.Time) *state {
 		next.streams = map[string]map[string]*forecast.LogicalStream{}
 		next.newest = map[string]string{}
 	}
+	pending := map[string]map[rowID]quota.HistorySample{}
 	added := map[string][]quota.HistorySample{}
 	rebuild := map[string]bool{}
 	for _, r := range rows {
@@ -316,22 +321,16 @@ func merged(prev *state, rows []quota.HistorySample, horizon time.Time) *state {
 		if had && old == r {
 			continue
 		}
-		if next.rows[r.Key] == nil {
-			next.rows[r.Key] = map[rowID]quota.HistorySample{}
+		if pending[r.Key] == nil {
+			pending[r.Key] = map[rowID]quota.HistorySample{}
 		}
-		next.rows[r.Key][id] = r
+		pending[r.Key][id] = r
 		rebuild[r.Key] = rebuild[r.Key] || had || r.At < next.newest[r.Key]
 		added[r.Key] = append(added[r.Key], r)
 	}
-	if horizon.Sub(next.pruned) >= pruneEvery {
-		oldest := horizon.UTC().Format(sampleLayout)
-		for _, held := range next.rows {
-			for id := range held {
-				if id.at < oldest {
-					delete(held, id)
-				}
-			}
-		}
+	prune := horizon.Sub(next.pruned) >= pruneEvery
+	oldest := horizon.UTC().Format(sampleLayout)
+	if prune {
 		for key, held := range next.streams {
 			if trimmed := appended(held, nil, horizon); len(trimmed) > 0 {
 				next.streams[key] = trimmed
@@ -344,11 +343,30 @@ func merged(prev *state, rows []quota.HistorySample, horizon time.Time) *state {
 	for key, fresh := range added {
 		kept := next.streams[key]
 		if rebuild[key] {
-			kept, fresh = nil, slices.Collect(maps.Values(next.rows[key]))
+			all := maps.Clone(next.rows[key])
+			if all == nil {
+				all = map[rowID]quota.HistorySample{}
+			}
+			maps.Copy(all, pending[key])
+			maps.DeleteFunc(all, func(id rowID, _ quota.HistorySample) bool { return prune && id.at < oldest })
+			kept, fresh = nil, slices.Collect(maps.Values(all))
 		}
 		slices.SortFunc(fresh, func(a, b quota.HistorySample) int { return strings.Compare(a.At, b.At) })
 		next.streams[key] = appended(kept, forecast.ExtractHistorySamples(fresh), horizon)
-		next.newest[key] = max(next.newest[key], fresh[len(fresh)-1].At)
+		if len(fresh) > 0 {
+			next.newest[key] = max(next.newest[key], fresh[len(fresh)-1].At)
+		}
+	}
+	for key, held := range pending {
+		if next.rows[key] == nil {
+			next.rows[key] = map[rowID]quota.HistorySample{}
+		}
+		maps.Copy(next.rows[key], held)
+	}
+	if prune {
+		for _, held := range next.rows {
+			maps.DeleteFunc(held, func(id rowID, _ quota.HistorySample) bool { return id.at < oldest })
+		}
 	}
 	return next
 }
