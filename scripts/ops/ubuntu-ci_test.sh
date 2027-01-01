@@ -20,6 +20,7 @@ setup() {
 #!/bin/bash
 part="${1%%-*}"
 echo "$*" >> "$FIX/modes"
+echo "$part ${CHECK_GO_UNCACHED:-0}" >> "$FIX/uncached"
 echo "==> fake $part"
 echo "start $part" >> "$FIX/events"
 [ -e "$AGM_CI_ROOT/part-pending/$part" ] || echo "$part" >> "$FIX/no-pending"
@@ -775,6 +776,30 @@ check "124 仍分類為 interrupted" '"reason":"interrupted"' "$CI/status.json"
 check "124 最終 go rc" 'go rc=124' "$CI/logs/$SHA.log"
 equals "124 不前進 last-sha" "$(cat "$CI/last-sha")" "$PRIOR"
 teardown
+new_baseline
+go_flag() { sed -n 's/^go //p' "$FIX/uncached" | tail -1; }
+clock_age() { echo $(( $(date +%s) - $(cat "$CI/$1") < 100 )); }
+equals "第一次整樹跑是不快取的" "$(go_flag)" "1"
+equals "成功就記下不快取的時間" "$(clock_age uncached-success-at)" "1"
+push_file godaemon/a.go fresh-clock
+run >/dev/null
+equals "24 小時內的跑法可以用快取" "$(go_flag)" "0"
+echo 1 > "$CI/uncached-success-at"; echo 1 > "$CI/uncached-attempt-at"; date +%s > "$CI/full-success-at"; date +%s > "$CI/full-attempt-at"
+: > "$FIX/gh.log"
+run >/dev/null
+equals "快取的整樹跑剛更新過全樹時鐘，過期的不快取時鐘仍會補跑" "$(json_get select_reason):$(go_flag):$(clock_age uncached-success-at)" "periodic:1:1"
+echo 1 > "$CI/uncached-success-at"
+push_file godaemon/b.go stale-scoped
+run >/dev/null
+equals "過期後任何起因的跑法都不快取" "$(go_flag)" "1"
+echo 1 > "$CI/uncached-success-at"; echo 1 > "$CI/uncached-attempt-at"; echo 1 > "$FIX/rc.go"
+run >/dev/null
+equals "不快取的整樹跑紅了不前進時鐘" "$(cat "$CI/uncached-success-at")" "1"
+: > "$FIX/gh.log"
+run >/dev/null
+equals "紅了之後下一輪不會每五分鐘重跑" "$(wc -l < "$FIX/gh.log" | tr -d ' ')" "0"
+teardown
+
 new_baseline
 : > "$FIX/gh.log"
 run >/dev/null

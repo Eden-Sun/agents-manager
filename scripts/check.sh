@@ -33,6 +33,10 @@ on_exit() {
         fi
         /bin/rm -rf "${CANARY_DIR}"
     fi
+    if declare -F go_cache_finish >/dev/null 2>&1 && ! go_cache_finish "$rc" && [ "$rc" = 0 ]; then
+        trap - EXIT
+        exit 1
+    fi
     if [ "$rc" != 0 ]; then
         avail_kb="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
         if [ -n "${avail_kb:-}" ] && [ "$avail_kb" -lt "$DISK_LOW_KB" ] 2>/dev/null; then
@@ -400,7 +404,7 @@ go_quick_race() {
     local n="$1"
     shift
     step "go (quick): go test -race -p=${n} -parallel=${GO_TEST_PARALLEL}（$# 個套件）"
-    go_test_retrying go_test_split gorun env GOMAXPROCS="$n" GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -timeout 20m -p="$n" -parallel="$GO_TEST_PARALLEL" -- "$@"
+    go_test_retrying go_test_split gorun env GOMAXPROCS="$n" GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -timeout "$GO_TEST_TIMEOUT" -p="$n" -parallel="$GO_TEST_PARALLEL" -- "$@"
 }
 
 go_quick_cmd() {
@@ -412,7 +416,7 @@ go_quick_cmd() {
     else
         return 0
     fi
-    go_test_retrying go_cmd_split gorun env GOMAXPROCS="$n" go test -timeout 20m -p="$n" -parallel="$GO_TEST_PARALLEL" -- "$2"
+    go_test_retrying go_cmd_split gorun env GOMAXPROCS="$n" go test -timeout "$GO_TEST_TIMEOUT" -p="$n" -parallel="$GO_TEST_PARALLEL" -- "$2"
 }
 
 go_plan_cmd() {
@@ -441,7 +445,7 @@ go_plan_cmd() {
     fi
     if [ -n "$un" ]; then
         logs+=("$dir/uncached.log")
-        (gorun go test -count=1 -timeout 20m -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$un"))$" ./cmd/agents-managerd-go/) >"$dir/uncached.log" 2>&1 &
+        (gorun go test -count=1 -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$un"))$" ./cmd/agents-managerd-go/) >"$dir/uncached.log" 2>&1 &
         pids+=("$!")
     fi
     for ((i = 0; i < RACE_CMD_SHARDS; i++)); do
@@ -449,7 +453,7 @@ go_plan_cmd() {
         [ -n "$sel" ] || continue
         printf '%s\n' "$sel" >>"$dir/union"
         logs+=("$dir/shard$i.log")
-        (gorun go test $(go_count_flag) -timeout 20m -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$sel"))$" ./cmd/agents-managerd-go/) >"$dir/shard$i.log" 2>&1 &
+        (gorun go test $(go_count_flag) -timeout "$GO_TEST_TIMEOUT" -parallel="$GO_TEST_PARALLEL" -run "^($(paste -sd '|' - <<<"$sel"))$" ./cmd/agents-managerd-go/) >"$dir/shard$i.log" 2>&1 &
         pids+=("$!")
     done
     for i in "${!pids[@]}"; do

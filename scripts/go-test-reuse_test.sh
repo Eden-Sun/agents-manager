@@ -70,7 +70,7 @@ worktree() {
     /bin/rm -rf "${REPO:?}"
     cp -R "$SRC" "$REPO"
 }
-normalize() { env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$HERE/go-test-mtimes.py" "$MOD"; }
+normalize() { env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$HERE/go-test-mtimes.py" "$MOD" "$TMP/manifest"; }
 age() {
     python3 -B -c 'import os,sys
 for top, dirs, files in os.walk(sys.argv[1], topdown=False):
@@ -147,6 +147,79 @@ check "cmd 全部：兩支都跑到" "$(cmd_seen "")" "TestOutside TestPlain "
 check "cmd 全部：只有清單外的那份快取" "$(cmd_run "")" 1
 check "cmd 指名：兩支都跑到" "$(cmd_seen "TestPlain|TestOutside")" "TestOutside TestPlain "
 check "cmd 指名清單內的：不快取" "$(cmd_run TestOutside)" 0
+
+mkdir -p "$SRC/scripts"
+cp "$HERE/go-test-mtimes.py" "$SRC/scripts/"
+GO_SCRIPTS_DIR="$REPO/scripts"
+GO_SALT_FILE="$TMP/salt"
+GO_UNCACHED_FILE="$TMP/scripts/go-uncached.txt"
+echo script >"$GO_UNCACHED_FILE"
+data="$MOD/data/testdata/in.txt"
+during() {
+    worktree
+    (
+        unset CHECK_GO_UNCACHED
+        GO_TEST_TIMEOUT=20m GO_MANIFEST=""
+        go_cache_prepare >/dev/null 2>&1
+        eval "$1"
+        go_cache_finish 0 >/dev/null 2>&1 && echo pass || echo fail
+    )
+}
+check "跑的途中沒有改檔：過" "$(during true)" pass
+check "跑的途中正常編輯：過" "$(during 'echo bbbb >"$data"')" pass
+/bin/rm -f "$GO_SALT_FILE"
+check "跑的途中換內容、放回舊 mtime：紅" "$(during same_size_old_mtime)" fail
+check "紅了就讓舊快取作廢" "$(cat "$GO_SALT_FILE")" 1
+check "跑的途中用另一個舊 mtime 的內容蓋掉：紅" "$(during 'echo cccc >"$data"; python3 -B -c "import os,sys; os.utime(sys.argv[1], (1000000000, 1000000000))" "$data"')" fail
+check "清單（manifest）不見了：紅" "$(during '/bin/rm -f "$GO_MANIFEST"')" fail
+check "清單（manifest）壞了：紅" "$(during 'echo x >"$GO_MANIFEST"')" fail
+
+prepared() {
+    (
+        unset CHECK_GO_UNCACHED
+        GO_TEST_TIMEOUT=20m GO_MANIFEST=""
+        go_cache_prepare >/dev/null 2>&1
+        echo "${CHECK_GO_UNCACHED:-0}"
+        go_cache_finish 0 >/dev/null 2>&1
+    )
+}
+worktree
+check "好的清單：用快取" "$(prepared)" 0
+for bad in "" "nowhere" "script extra_test.go" "data data.go" "script script_test.go more"; do
+    echo "$bad" >"$GO_UNCACHED_FILE"
+    check "清單是「${bad}」：不用快取" "$(prepared)" 1
+done
+/bin/rm -f "$GO_UNCACHED_FILE"
+check "清單不見了：不用快取" "$(prepared)" 1
+echo script >"$GO_UNCACHED_FILE"
+check "repoguard 就算清單沒列也不快取" "$(go_uncached_package x/godaemon/internal/repoguard && echo yes || echo no)" yes
+check "沒列的其他套件照常快取" "$(go_uncached_package x/godaemon/internal/data && echo yes || echo no)" no
+echo x >"$GO_SALT_FILE"
+check "salt 壞了：不用快取" "$(prepared)" 1
+echo 0 >"$GO_SALT_FILE"
+ln -s ../../scripts/run.sh "$MOD/data/link"
+check "module 裡有 symlink：不用快取" "$(prepared)" 1
+/bin/rm "$MOD/data/link"
+check "拿掉 symlink：用快取" "$(prepared)" 0
+
+salted() {
+    (
+        unset CHECK_GO_UNCACHED
+        GO_TEST_TIMEOUT=20m GO_MANIFEST=""
+        go_cache_prepare >/dev/null 2>&1
+        out="$(cd "$MOD" && go test -timeout "$GO_TEST_TIMEOUT" ./data 2>&1)" || { echo failed; return; }
+        go_cache_finish 0 >/dev/null 2>&1
+        case "$out" in *"(cached)"*) echo cached ;; *) echo ran ;; esac
+    )
+}
+red() { (export CHECK_GO_UNCACHED="$1"; GO_CACHE_PREPARED=1 GO_MANIFEST=""; go_cache_finish 1); }
+worktree
+salted >/dev/null
+check "salt 之前：快取" "$(salted)" cached
+red 0
+check "用快取的那輪紅了不作廢" "$(salted)" cached
+red 1
+check "不快取的那輪紅了：舊的 pass 不再命中" "$(salted)" ran
 
 GO_SCRIPTS_DIR="$TMP/nowhere"
 check "normalize 失敗就改成不快取" "$(go_cache_prepare 2>/dev/null; echo "${CHECK_GO_UNCACHED:-0}")" 1
