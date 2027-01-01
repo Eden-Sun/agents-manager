@@ -679,6 +679,9 @@ function windowsUnsupported(body: ApiErrorBody): string | null {
   const hit = Object.values(body).find((v): v is string => typeof v === 'string' && v.includes('unsupported_on_windows'))
   if (hit === undefined) return null
   const feature = typeof body.feature === 'string' ? body.feature : /unsupported_on_windows: ([^\n]+)/.exec(hit)?.[1]
+  if (feature === 'separate agy account') {
+    return t('Windows 尚不支援獨立 agy 帳號的登入與登出（避免覆蓋預設帳號，請直接用預設 agy 帳號）')
+  }
   return feature ? t('Windows 尚不支援（{feature}）', { feature }) : t('Windows 尚不支援')
 }
 

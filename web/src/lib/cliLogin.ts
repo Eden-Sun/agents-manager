@@ -53,6 +53,6 @@ export async function startCliLogin(botId: string): Promise<boolean> {
   if (bot.identity) return s.loginIdentity(host, bot.identity)
   if (!(await s.confirmCodexLoginReplace(host, bot.kind, null))) return false
   await runPreloginUpdate(host, bot.kind, s.upstreamUpdates[bot.kind], api.preloginUpdate, s.notify, (h) => void s.refreshTools(h))
-  const { opened } = await openFreshShellAndType(host, cliLoginCommand(bot.kind, {}))
+  const { opened } = await openFreshShellAndType(host, cliLoginCommand(bot.kind, host, useStore.getState().platform))
   return opened
 }

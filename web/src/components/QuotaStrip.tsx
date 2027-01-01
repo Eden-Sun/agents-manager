@@ -40,7 +40,7 @@ import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft
 import { fmtLeft, fmtLeftLong, msUntil } from '../lib/quotaReset'
 import { timeMark } from '../lib/quotaTimeMark'
 import { fiveHourSoonMinutes, scaledFillPct, scaledWindowName, windowScale, type QuotaScaleUnit } from '../lib/quotaScale'
-import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
+import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
 import { noFiveHourCap, projectNoFiveHour } from '../lib/quotaNoFiveHour'
@@ -1109,7 +1109,7 @@ function PopLogin({ entry, host }: { entry: QuotaEntry; host: string }) {
 
 function DeviceShellLogin({ kind, host, identity }: { kind: 'codex' | 'muse'; host: string; identity: string | null }) {
   const t = useT()
-  const command = useStore((s) => cliLoginCommand(kind, identityEnv(s, host, kind, identity)))
+  const command = useStore((s) => cliLoginCommand(kind, host, s.platform))
   if (shouldUseIdentityLogin(identity)) {
     return <IdentityCliLogin kind={kind} host={host} hostLabel={hostLabel(host, t)} identity={identity} />
   }
@@ -1497,7 +1497,7 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
           </p>
           {reason === 'missing' ? (
             <span className="quota-pop-actions">
-              {entry.kind !== 'agy' ? <InstallKindButton host={host} kind={entry.kind} /> : null}
+              {entry.kind !== 'agy' && !windowsLocal ? <InstallKindButton host={host} kind={entry.kind} /> : null}
               <SkipKindButton host={host} kind={entry.kind} />
             </span>
           ) : null}

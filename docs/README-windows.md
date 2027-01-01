@@ -117,6 +117,7 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - Share links for bots.
 - Trusted transcript promotion.
 - Running POSIX shell commands on the local host.
+- Signing in or out of a separate Antigravity (`agy`) account on this computer (a separate `agy` account isolates credentials via `HOME`, whereas Go binaries on Windows read `USERPROFILE`, so signing in or out could overwrite the default `agy` account; use the default `agy` account instead). Do not run bots on a separate `agy` account on Windows, as they would probably use the default account.
 
 Phone calls and voice meetings do not work on a Windows daemon either, without that error code:
 
@@ -134,6 +135,8 @@ Also different on Windows:
 - Grok bots on Windows have no kill guard: they start without hooks and replies are read from the terminal.
 - Muse Code (`muse`) bots cannot start on this computer: their launcher needs a POSIX shell.
 - The quota strip cannot read the quota of Claude and Antigravity accounts on this computer.
+- The signed-in state of a separate account (identity) is not checked on this computer: after a sign-in ends cleanly the page resets any prior "signed out" mark back to unknown so the account's bots can start. Check in a PowerShell window with the account's variable set (for example `$env:CODEX_HOME`) and the CLI's status command (`codex login status`, `claude auth status`).
+- Default-account sign-in from the web UI types the bare CLI name into the pane; if you installed a CLI after `herdr` started, restart `herdr` (or sign in from a fresh PowerShell window) so the pane picks up the updated `PATH`. Separate-account sign-in runs the path detected by the daemon.
 - Windows Service, an installer, automatic start and code signing do not exist.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
