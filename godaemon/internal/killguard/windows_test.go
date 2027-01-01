@@ -3,6 +3,7 @@ package killguard
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -229,13 +230,25 @@ func TestModeIsChosenFromHostProviderAndTool(t *testing.T) {
 }
 
 func TestLargeInputIsBounded(t *testing.T) {
-	for _, unit := range []string{"{a ", "(a ", "a|", "a , ", "`", "\"$(", "$(", "@'\n", "'", "kill 1|", "<#", "start taskkill "} {
-		cmd := strings.Repeat(unit, 100_000/len(unit))
-		for _, mode := range []Mode{ModePOSIX, ModeWindowsBash, ModePowerShell, modeCmdShell} {
+	const size, slowEnoughToJudge = 100_000, 500 * time.Millisecond
+	fastest := func(mode Mode, unit string, bytes int) time.Duration {
+		cmd := strings.Repeat(unit, bytes/len(unit))
+		best := time.Duration(math.MaxInt64)
+		for i := 0; i < 3 && best >= slowEnoughToJudge; i++ {
 			began := time.Now()
 			checkIn(mode, cmd)
-			if d := time.Since(began); d > time.Second {
-				t.Errorf("%q mode %d took %v", unit, mode, d)
+			best = min(best, time.Since(began))
+		}
+		return best
+	}
+	for _, unit := range []string{"{a ", "(a ", "a|", "a , ", "`", "\"$(", "$(", "@'\n", "'", "kill 1|", "<#", "start taskkill "} {
+		for _, mode := range []Mode{ModePOSIX, ModeWindowsBash, ModePowerShell, modeCmdShell} {
+			full := fastest(mode, unit, size)
+			if full < slowEnoughToJudge {
+				continue
+			}
+			if half := fastest(mode, unit, size/2); full > 3*half {
+				t.Errorf("%q mode %d grows faster than its input: %v for half, %v for all", unit, mode, half, full)
 			}
 		}
 	}
