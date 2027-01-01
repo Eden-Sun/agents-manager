@@ -22,7 +22,7 @@ type liveTalk struct {
 	read  time.Time
 }
 
-func (t *liveTalk) next(screen string, at time.Time, tell func(Caption) bool) {
+func (t *liveTalk) next(screen string, at time.Time, hide func(*heardLine, talkRow) bool, tell func(Caption) bool) {
 	from := t.read
 	if from.IsZero() {
 		from = at
@@ -53,6 +53,9 @@ func (t *liveTalk) next(screen string, at time.Time, tell func(Caption) bool) {
 			continue
 		}
 		if !known {
+			if hide(row.line, row) {
+				continue
+			}
 			said = Caption{Type: "said", Seq: t.seq + 1, Who: row.Who, After: holdStamp(from), At: holdStamp(at)}
 		}
 		said.Text = row.Text
@@ -65,7 +68,7 @@ func (t *liveTalk) next(screen string, at time.Time, tell func(Caption) bool) {
 }
 
 func (t *liveTalk) skip(screen string, at time.Time) {
-	t.next(screen, at, func(Caption) bool { return false })
+	t.next(screen, at, func(*heardLine, talkRow) bool { return false }, func(Caption) bool { return false })
 	t.told = map[*heardLine]Caption{}
 	for _, line := range t.heard.known {
 		t.told[line] = Caption{}
@@ -86,11 +89,13 @@ func (c *Call) caption(screen string, at time.Time) {
 	if c.held || c.link == nil || c.over || c.hungUp.Load() {
 		return
 	}
-	c.talk.next(screen, at, func(said Caption) bool {
+	hide := func(line *heardLine, row talkRow) bool { return c.rule.hides(line, row.Who, row.Text, at) }
+	c.talk.next(screen, at, hide, func(said Caption) bool {
 		if c.link == nil || len(c.link.Events) >= cap(c.link.Events)/2 {
 			return false
 		}
 		said.CallID = c.ID
+		c.rule.captioned(&said, at)
 		c.sendLocked(said)
 		return true
 	})
