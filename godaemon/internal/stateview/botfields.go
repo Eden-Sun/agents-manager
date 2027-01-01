@@ -20,6 +20,56 @@ type botFacts struct {
 	shareEnabled bool
 	hostStale    bool
 	cluster      any
+	parent       *parentRunState
+}
+
+type parentRunState struct {
+	host string
+	run  *db.Run
+}
+
+func parentRunsOf(bots []db.Bot, projects []db.Project, runs map[string]db.Run) map[string]parentRunState {
+	hosts := make(map[string]string, len(projects))
+	for _, p := range projects {
+		hosts[p.ID] = p.Host
+	}
+	out := make(map[string]parentRunState, len(bots))
+	for _, bot := range bots {
+		host, ok := hosts[bot.ProjectID]
+		if !ok {
+			continue
+		}
+		st := parentRunState{host: host}
+		if r, ok := runs[bot.ID]; ok {
+			st.run = &r
+		}
+		out[bot.ID] = st
+	}
+	return out
+}
+
+func parentOf(parents map[string]parentRunState, bot db.Bot) *parentRunState {
+	if bot.ParentBotID == nil {
+		return nil
+	}
+	st, ok := parents[*bot.ParentBotID]
+	if !ok {
+		return nil
+	}
+	return &st
+}
+
+func daemonURLPending(host string, bot db.Bot, run *db.Run, parent *parentRunState) bool {
+	if host == localHost || run == nil {
+		return false
+	}
+	if run.Adopted == 0 {
+		return run.DaemonURLInjected == 0
+	}
+	if bot.ManagedBy != "child" || parent == nil {
+		return false
+	}
+	return parent.host != localHost && parent.run != nil && parent.run.Adopted == 0 && parent.run.DaemonURLInjected == 0
 }
 
 func (b Builder) sharedBotFields(ctx context.Context, p db.Project, bot db.Bot, run *db.Run, f botFacts) map[string]any {
@@ -39,7 +89,7 @@ func (b Builder) sharedBotFields(ctx context.Context, p db.Project, bot db.Bot, 
 		runtimePolicy = run.RuntimeRolePolicy
 	}
 	runDrift := run != nil && RolePolicyDrifted(runtimePolicy, p.ID, p.Host, p.Mode, bot.Role)
-	urlPending := p.Host != localHost && run != nil && run.DaemonURLInjected == 0
+	urlPending := daemonURLPending(p.Host, bot, run, f.parent)
 	name := bot.Name
 	if bot.ManagedBy == "child" {
 		name = reconcile.ShortChildName(p.Label, bot.Name)

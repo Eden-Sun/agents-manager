@@ -210,6 +210,7 @@ func (b Builder) StateJSON(ctx context.Context) (map[string]any, error) {
 	for k, v := range runs {
 		allRuns[k] = v
 	}
+	parents := parentRunsOf(rs.bots, rs.projects, allRuns)
 	projects := make([]any, 0, len(rs.projects))
 	for _, p := range rs.projects {
 		rolePolicy := RolePolicy(p)
@@ -225,7 +226,7 @@ func (b Builder) StateJSON(ctx context.Context) (map[string]any, error) {
 			v, err := b.botJSON(ctx, botInputs{
 				p: p, bot: bot, cfg: cfg, rolePolicy: rolePolicy, runs: runs, rs: rs,
 				shareProfiles: shareProfiles, sharing: sharing, limitHits: limitHits, staleHosts: staleHosts,
-				previews: previews, asleep: asleep, clusters: clusters,
+				previews: previews, asleep: asleep, clusters: clusters, parents: parents,
 			})
 			if err != nil {
 				return nil, err
@@ -280,6 +281,7 @@ type botInputs struct {
 	previews      map[string]any
 	asleep        map[string]SleepMarker
 	clusters      map[string]string
+	parents       map[string]parentRunState
 }
 
 func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, error) {
@@ -299,6 +301,7 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	out := b.sharedBotFields(ctx, p, bot, run, botFacts{
 		rolePolicy: in.rolePolicy, recordedRev: recorded, hasRev: hasRev, shareBot: isShare,
 		shareEnabled: in.sharing[bot.ID], hostStale: in.staleHosts[p.Host], cluster: cluster,
+		parent: parentOf(in.parents, bot),
 	})
 	botConnected := src.BotConnected(ctx, bot, p.Host)
 	var last *cacheclock.LastTurn

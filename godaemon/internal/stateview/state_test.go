@@ -204,3 +204,122 @@ func keys(m map[string]any) []string {
 	sort.Strings(out)
 	return out
 }
+
+func childOf(e *env, parent, name string) string {
+	e.t.Helper()
+	child := e.bot("p", name)
+	e.exec("UPDATE bots SET managed_by='child', parent_bot_id=? WHERE id=?", parent, child)
+	return child
+}
+
+func pendingOf(t *testing.T, e *env, bot string) (fromState, fromPatch any) {
+	t.Helper()
+	fromState = botByID(t, e.state(), bot)["daemon_url_pending"]
+	payload, ok := Builder{Store: e.store, Sources: e.src}.BotChangedPayload(e.ctx, bot)
+	if !ok {
+		t.Fatalf("BotChangedPayload(%s) returned false", bot)
+	}
+	fromPatch = payload["patch"].(map[string]any)["daemon_url_pending"]
+	if fromState != fromPatch {
+		t.Fatalf("bot %s: full state says %v, bot_changed patch says %v", bot, fromState, fromPatch)
+	}
+	return fromState, fromPatch
+}
+
+func TestAdoptedChildFollowsRemoteParentInjection(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	parentRun := e.run(parent)
+	childRun := e.run(child)
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", childRun)
+
+	if got, _ := pendingOf(t, e, child); got != true {
+		t.Fatalf("adopted child, parent run not injected: daemon_url_pending = %v, want true", got)
+	}
+	e.exec("UPDATE runs SET daemon_url_injected=1 WHERE id=?", parentRun)
+	if got, _ := pendingOf(t, e, child); got != false {
+		t.Fatalf("adopted child, parent run injected: daemon_url_pending = %v, want false", got)
+	}
+}
+
+func TestAdoptedChildChangesWhenParentRunChanges(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(child))
+	first := e.run(parent)
+	e.exec("UPDATE runs SET daemon_url_injected=1 WHERE id=?", first)
+	if got, _ := pendingOf(t, e, child); got != false {
+		t.Fatalf("injected first parent run: daemon_url_pending = %v, want false", got)
+	}
+	e.exec("UPDATE runs SET state='stopped' WHERE id=?", first)
+	e.exec("INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, agent_name, herdr_session, started_at) VALUES ('run-second', ?, 'running', 'idle', 'ws-1', 'pane-second', 'agent', 'test', '2026-09-15T00:00:00.000Z')", parent)
+	if got, _ := pendingOf(t, e, child); got != true {
+		t.Fatalf("restarted parent with a fresh run: daemon_url_pending = %v, want true", got)
+	}
+}
+
+func TestAdoptedChildWithoutParentActiveRunIsNotPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(child))
+	if got, _ := pendingOf(t, e, child); got != false {
+		t.Fatalf("parent has no active run: daemon_url_pending = %v, want false", got)
+	}
+	e.exec("UPDATE bots SET deleted_at='2026-09-16T00:00:00.000Z' WHERE id=?", parent)
+	if got, _ := pendingOf(t, e, child); got != false {
+		t.Fatalf("parent deleted: daemon_url_pending = %v, want false", got)
+	}
+}
+
+func TestAdoptedChildOfAdoptedParentIsNotPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(parent))
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(child))
+	if got, _ := pendingOf(t, e, child); got != false {
+		t.Fatalf("adopted parent: daemon_url_pending = %v, want false", got)
+	}
+}
+
+func TestAdoptedTopLevelRemoteBotIsNotPending(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	bot := e.bot("p", "adopted")
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(bot))
+	if got, _ := pendingOf(t, e, bot); got != false {
+		t.Fatalf("adopted top-level remote bot: daemon_url_pending = %v, want false", got)
+	}
+}
+
+func TestStartedRemoteBotKeepsInjectionRule(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET host='remote' WHERE id='p'")
+	bot := e.bot("p", "started")
+	run := e.run(bot)
+	if got, _ := pendingOf(t, e, bot); got != true {
+		t.Fatalf("started remote bot, not injected: daemon_url_pending = %v, want true", got)
+	}
+	e.exec("UPDATE runs SET daemon_url_injected=1 WHERE id=?", run)
+	if got, _ := pendingOf(t, e, bot); got != false {
+		t.Fatalf("started remote bot, injected: daemon_url_pending = %v, want false", got)
+	}
+}
+
+func TestLocalAdoptedChildIsNotPending(t *testing.T) {
+	e := newEnv(t)
+	parent := e.bot("p", "parent")
+	child := childOf(e, parent, "child")
+	e.exec("UPDATE runs SET adopted=1 WHERE id=?", e.run(child))
+	e.run(parent)
+	if got, _ := pendingOf(t, e, child); got != false {
+		t.Fatalf("local adopted child: daemon_url_pending = %v, want false", got)
+	}
+}
