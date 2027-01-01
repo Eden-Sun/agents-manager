@@ -27,6 +27,7 @@ const (
 	retryAfter     = time.Minute
 	minHistory     = time.Hour
 	queryTimeout   = 30 * time.Second
+	pruneEvery     = time.Hour
 	sampleLayout   = "2006-01-02T15:04:05.000Z"
 
 	reasonHistory = "history_unavailable"
@@ -89,17 +90,18 @@ type PoolSummary struct {
 type rowID struct{ pool, at string }
 
 type cached struct {
-	print  string
-	at     time.Time
-	views  map[string]View
-	broken bool
+	print string
+	at    time.Time
+	views map[string]View
 }
 
 type state struct {
 	rows     map[string]map[rowID]quota.HistorySample
 	streams  map[string]map[string]*forecast.LogicalStream
+	newest   map[string]string
 	results  map[string]cached
 	fetched  time.Time
+	pruned   time.Time
 	failedAt time.Time
 }
 
@@ -146,8 +148,13 @@ func (s *Service) Annotate(ctx context.Context, snap map[string]any) {
 	st := s.state()
 wait:
 	for !st.blocked(now) && len(st.due(inputs, now)) > 0 {
+		done, ok := s.start(ctx, inputs, now)
+		if !ok {
+			st = s.state()
+			break
+		}
 		select {
-		case <-s.start(ctx, inputs, now):
+		case <-done:
 			st = s.state()
 		case <-timer.C:
 			st = s.state()
@@ -155,16 +162,44 @@ wait:
 		}
 	}
 
-	for _, in := range inputs {
+	results := make([]cached, len(inputs))
+	var missing []int
+	for i, in := range inputs {
 		res, ok := st.results[in.key]
-		switch {
-		case !st.failedAt.IsZero():
-			res = cached{at: now, views: s.evaluate(nil, in, now, reasonHistory)}
-		case !ok || !res.current(in.print, now):
-			res = cached{at: now, views: s.evaluate(nil, in, now, reasonLoading)}
+		if !ok || !res.current(in.print, now) {
+			missing = append(missing, i)
 		}
-		attach(kinds[in.key].(map[string]any), in.q, res, now)
+		results[i] = res
 	}
+	parallel(len(missing), func(n int) {
+		i := missing[n]
+		in := inputs[i]
+		history := st.streams[in.key]
+		noHistory := ""
+		switch {
+		case !st.failedAt.IsZero() && len(history) == 0:
+			noHistory = reasonHistory
+		case st.fetched.IsZero():
+			noHistory = reasonLoading
+		}
+		results[i] = cached{at: now, views: s.evaluate(history, in, now, noHistory)}
+	})
+	for i, in := range inputs {
+		attach(kinds[in.key].(map[string]any), in.q, results[i], now)
+	}
+}
+
+func parallel(n int, f func(int)) {
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer gosafe.Recover("forecastsvc.parallel")
+			f(i)
+		}()
+	}
+	wg.Wait()
 }
 
 func (s *Service) state() *state {
@@ -175,12 +210,12 @@ func (s *Service) state() *state {
 }
 
 func (st *state) blocked(now time.Time) bool {
-	return !st.failedAt.IsZero() && now.Sub(st.failedAt) >= 0 && now.Sub(st.failedAt) < retryAfter
+	return !st.failedAt.IsZero() && now.Sub(st.failedAt).Abs() < retryAfter
 }
 
 func (c cached) current(print string, now time.Time) bool {
 	age := now.Sub(c.at)
-	return age >= 0 && age < CacheTTL && (c.broken || c.print == print)
+	return age >= 0 && age < CacheTTL && c.print == print
 }
 
 func (st *state) due(inputs []input, now time.Time) []input {
@@ -193,11 +228,14 @@ func (st *state) due(inputs []input, now time.Time) []input {
 	return out
 }
 
-func (s *Service) start(ctx context.Context, inputs []input, now time.Time) <-chan struct{} {
+func (s *Service) start(ctx context.Context, inputs []input, now time.Time) (<-chan struct{}, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.job != nil {
-		return s.job
+		return s.job, true
+	}
+	if s.state().blocked(s.Now().UTC()) {
+		return nil, false
 	}
 	done := make(chan struct{})
 	s.job = done
@@ -206,7 +244,7 @@ func (s *Service) start(ctx context.Context, inputs []input, now time.Time) <-ch
 		ok := false
 		defer func() {
 			if !ok {
-				s.fail(now)
+				s.fail(s.Now().UTC())
 			}
 			s.mu.Lock()
 			s.job = nil
@@ -217,7 +255,7 @@ func (s *Service) start(ctx context.Context, inputs []input, now time.Time) <-ch
 		defer cancel()
 		ok = s.run(ctx, inputs, now)
 	}()
-	return done
+	return done, true
 }
 
 func (s *Service) fail(now time.Time) {
@@ -244,21 +282,10 @@ func (s *Service) run(ctx context.Context, inputs []input, now time.Time) bool {
 
 	due := next.due(inputs, now)
 	results := make([]cached, len(due))
-	var wg sync.WaitGroup
-	for i, in := range due {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer gosafe.Recover("forecastsvc.Service.run")
-			views := s.evaluate(next.streams[in.key], in, now, "")
-			broken := false
-			for _, v := range views {
-				broken = broken || v.Reason == reasonBroken
-			}
-			results[i] = cached{print: in.print, at: now, views: views, broken: broken}
-		}()
-	}
-	wg.Wait()
+	parallel(len(due), func(i int) {
+		in := due[i]
+		results[i] = cached{print: in.print, at: now, views: s.evaluate(next.streams[in.key], in, now, "")}
+	})
 	done := *next
 	done.results = maps.Clone(next.results)
 	if done.results == nil {
@@ -272,40 +299,61 @@ func (s *Service) run(ctx context.Context, inputs []input, now time.Time) bool {
 }
 
 func merged(prev *state, rows []quota.HistorySample, horizon time.Time) *state {
-	next := &state{rows: maps.Clone(prev.rows), streams: maps.Clone(prev.streams), results: prev.results}
+	next := &state{rows: prev.rows, streams: maps.Clone(prev.streams), newest: maps.Clone(prev.newest), results: prev.results, pruned: prev.pruned}
 	if next.rows == nil {
 		next.rows = map[string]map[rowID]quota.HistorySample{}
 		next.streams = map[string]map[string]*forecast.LogicalStream{}
+		next.newest = map[string]string{}
 	}
-	changed := map[string]bool{}
+	added := map[string][]quota.HistorySample{}
+	rebuild := map[string]bool{}
 	for _, r := range rows {
 		id := rowID{r.Pool, r.At}
-		if old, ok := next.rows[r.Key][id]; ok && old == r {
+		old, had := next.rows[r.Key][id]
+		if had && old == r {
 			continue
 		}
-		if !changed[r.Key] {
-			changed[r.Key] = true
-			next.rows[r.Key] = maps.Clone(next.rows[r.Key])
-			if next.rows[r.Key] == nil {
-				next.rows[r.Key] = map[rowID]quota.HistorySample{}
-			}
+		if next.rows[r.Key] == nil {
+			next.rows[r.Key] = map[rowID]quota.HistorySample{}
 		}
 		next.rows[r.Key][id] = r
+		rebuild[r.Key] = rebuild[r.Key] || had || r.At < next.newest[r.Key]
+		added[r.Key] = append(added[r.Key], r)
 	}
-	oldest := horizon.UTC().Format(sampleLayout)
-	for key := range changed {
-		kept := make([]quota.HistorySample, 0, len(next.rows[key]))
-		for id, r := range next.rows[key] {
-			if id.at < oldest {
-				delete(next.rows[key], id)
-				continue
+	if horizon.Sub(next.pruned) >= pruneEvery {
+		oldest := horizon.UTC().Format(sampleLayout)
+		for _, held := range next.rows {
+			for id := range held {
+				if id.at < oldest {
+					delete(held, id)
+				}
 			}
-			kept = append(kept, r)
 		}
-		slices.SortFunc(kept, func(a, b quota.HistorySample) int { return strings.Compare(a.At, b.At) })
-		next.streams[key] = forecast.ExtractHistorySamples(kept)
+		next.pruned = horizon
+	}
+	for key, fresh := range added {
+		kept := next.streams[key]
+		if rebuild[key] {
+			kept, fresh = nil, slices.Collect(maps.Values(next.rows[key]))
+		}
+		slices.SortFunc(fresh, func(a, b quota.HistorySample) int { return strings.Compare(a.At, b.At) })
+		next.streams[key] = appended(kept, forecast.ExtractHistorySamples(fresh), horizon)
+		next.newest[key] = max(next.newest[key], fresh[len(fresh)-1].At)
 	}
 	return next
+}
+
+func appended(kept, fresh map[string]*forecast.LogicalStream, horizon time.Time) map[string]*forecast.LogicalStream {
+	out := maps.Clone(fresh)
+	for logical, st := range kept {
+		from, _ := slices.BinarySearchFunc(st.Samples, horizon, func(x forecast.Sample, t time.Time) int { return x.At.Compare(t) })
+		samples := st.Samples[from:]
+		if add := fresh[logical]; add != nil {
+			samples = append(samples, add.Samples...)
+		}
+		out[logical] = &forecast.LogicalStream{Pool: st.Pool, Class: st.Class, Samples: samples}
+	}
+	return out
 }
 
 func attach(cell map[string]any, q quota.Quota, res cached, now time.Time) {
@@ -315,9 +363,6 @@ func attach(cell map[string]any, q quota.Quota, res cached, now time.Time) {
 	for _, w := range windows {
 		v, ok := res.views[w.name]
 		if !ok {
-			continue
-		}
-		if w.get(&q) == nil && !v.LimitHit {
 			continue
 		}
 		if v.ReadingAge != nil {
@@ -375,10 +420,10 @@ func fingerprint(key string, q quota.Quota, stale bool, now time.Time) string {
 		}
 		return *p
 	}
-	fmt.Fprintf(&b, "%s|%s|%t|%t", key, q.UpdatedAt, stale, quota.ReadingIsStale(&q, stale, now))
+	fmt.Fprintf(&b, "%s|%s|%t", key, q.UpdatedAt, stale)
 	for _, w := range windows {
 		if x := w.get(&q); x != nil {
-			fmt.Fprintf(&b, "|%s:%g:%s:%s", w.name, x.UsedPct, str(x.ResetsAt), str(x.ObservedAt))
+			fmt.Fprintf(&b, "|%s:%g:%s:%s:%t", w.name, x.UsedPct, str(x.ResetsAt), str(x.ObservedAt), oldReading(q, x, now))
 		}
 	}
 	if h := q.LimitHit; h != nil {
@@ -423,7 +468,9 @@ func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStrea
 		samples = slices.Clone(st.Samples[from:])
 	}
 	var live []forecast.Sample
+	old := false
 	if x := w.get(&in.q); x != nil {
+		old = oldReading(in.q, x, now)
 		if sample, ok := liveSample(in.key, in.q, x, now); ok {
 			live = append(live, sample)
 			samples = slices.DeleteFunc(samples, func(x forecast.Sample) bool { return !x.At.Before(sample.At) })
@@ -443,17 +490,20 @@ func (s *Service) window(w windowSpec, streams map[string]*forecast.LogicalStrea
 	}
 	r := evaluate(samples, now, forecast.DefaultConfig(class), hit)
 	v = view(r)
+	if r.Reason == "missing_reset" && r.RemainingPct < forecast.CriticalLeftPct {
+		v.Verdict, v.Reason = forecast.VerdictShort, "remaining_under_2"
+	}
 	switch {
 	case v.LimitHit:
 	case in.stale:
 		v.unknown(reasonStale)
-	case v.Verdict == forecast.VerdictAmple && quota.ReadingIsStale(&in.q, false, now):
+	case v.Verdict == forecast.VerdictAmple && old:
 		v.unknown(reasonStale)
 	case v.Verdict == forecast.VerdictShort && v.LeftPct != nil && *v.LeftPct < forecast.CriticalLeftPct:
 	case noHistory != "":
 		v.unknown(noHistory)
-	case r.Unstarted && len(live) > 0:
-	case history < minHistory && v.Verdict != forecast.VerdictUnknown:
+	case r.Unstarted:
+	case (history < minHistory || r.HistoryHours < minHistory.Hours()) && v.Verdict != forecast.VerdictUnknown:
 		v.unknown(reasonShort)
 	}
 	return v
@@ -471,23 +521,31 @@ func sinceAnotherLogin(samples []forecast.Sample, class forecast.PoolClass) int 
 		if !prev.ResetsAt.IsZero() && !cur.At.Before(prev.ResetsAt.Add(-forecast.ResetStepJitter)) {
 			continue
 		}
-		dropped := prev.Used-cur.Used > forecast.DropWobblePct
-		idle := prev.Used == 0 && (prev.ResetsAt.IsZero() || prev.ResetsAt.Sub(prev.At) >= class.DefaultLen()-quotaratio.Slack)
+		idle := prev.Used == 0 && (cur.Used == 0 || prev.ResetsAt.Sub(prev.At) >= class.DefaultLen()-quotaratio.Slack)
 		moved := !idle && !prev.ResetsAt.IsZero() && !cur.ResetsAt.IsZero() &&
 			!quotaratio.SameWindow(prev.ResetsAt, cur.ResetsAt) && cur.ResetsAt.Sub(prev.ResetsAt).Abs() > forecast.ResetStepJitter
-		if dropped || moved {
+		if moved {
 			from = i
 		}
 	}
 	return from
 }
 
-func liveSample(key string, q quota.Quota, w *quota.Window, now time.Time) (forecast.Sample, bool) {
+func observedAt(q quota.Quota, w *quota.Window) (time.Time, bool) {
 	raw := q.UpdatedAt
 	if w.ObservedAt != nil {
 		raw = *w.ObservedAt
 	}
-	at, ok := quota.ParseUTC(raw)
+	return quota.ParseUTC(raw)
+}
+
+func oldReading(q quota.Quota, w *quota.Window, now time.Time) bool {
+	at, ok := observedAt(q, w)
+	return !ok || now.Sub(at) > quota.StaleAfter
+}
+
+func liveSample(key string, q quota.Quota, w *quota.Window, now time.Time) (forecast.Sample, bool) {
+	at, ok := observedAt(q, w)
 	if !ok {
 		return forecast.Sample{}, false
 	}

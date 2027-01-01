@@ -2485,11 +2485,11 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
 不知道的欄位省略，不會有 `NaN`／`Infinity`；`unknown` 不帶 `need_pct`、`cover`、`runout_hours`。每個 key 另有 `forecast`：`{"main"|"fable"|"argon"|"claude_gpt": {verdict, window, limit_hit?, provisional?}}`。`verdict` 取該池最差的窗（撞限 > `short` > `watch` > `unknown` > `ample`）；同一級時 `window` 依序取撞限、剩不到 2%（當成 cover 0）、`cover` 最低的窗。撞限但沒有任何讀數窗時是 `main` 池、`window: "unknown"`。
 
 - **每個 key 各算各的**（主機＋身份＋kind），歷史、撞限、判定都不合併：`account` 是身份名，不是帳號 id。
-- **換帳號切歷史**：樣本裡已用 % 掉超過 3 或重置時間移動、而前一個重置時間還沒到（沒有重置能解釋），只算切點之後的樣本。閒置滑動窗（已用 0、重置＝觀測＋整窗）移動不算。
-- **資料太少＝`unknown`**（`too_little_history`）：該窗切點後最早的儲存樣本距今不到 1 小時（`argon_weekly` 沒有歷史樣本，一律如此）。例外：撞限、剩不到 2% 仍是 `short`；未起算的 5h 窗有新鮮讀數時仍是 `ample`。
-- **舊讀數**：標了 stale 的讀數一律 `unknown`（撞限除外）；超過 30 分鐘的讀數不回 `ample`。
+- **換帳號切歷史**：樣本裡重置時間移動、而前一個重置時間還沒到（沒有重置能解釋），只算切點之後的樣本。重置時間不變只有已用 % 下降不算（交給異常規則）；閒置窗（前後都是 0%，或 0% 的整窗滑動）移動不算。
+- **資料太少＝`unknown`**（`too_little_history`）：該窗切點後最早的儲存樣本距今不到 1 小時，或實際涵蓋的 `history_hours` 不到 1 小時（`argon_weekly` 沒有歷史樣本，一律如此）。例外：撞限、剩不到 2% 仍是 `short`；未起算的 5h 窗有新鮮讀數時仍是 `ample`。
+- **舊讀數**：標了 stale 的讀數一律 `unknown`（撞限除外）；每個窗看自己的觀測時間，超過 30 分鐘不回 `ample`。剩不到 2% 沒有重置時間也是 `short`。
 - 樣本來自 `quota_samples` 加目前讀數（目前讀數優先），往回看 5h 窗 34 小時、週窗 21 天。結果最多快取 60 秒，有新讀數就重算。
-- 讀樣本與計算在背景做，路由最多等 15 毫秒（含鎖）：來不及是 `unknown`（`history_loading`）；讀失敗或 panic 是 `unknown`（`history_unavailable`），最快一分鐘後重試；單窗計算 panic 是 `forecast_failed`。路由一律照常 200。`quota_updated` 事件不帶 `forecast`。
+- 讀樣本與計算在背景做，路由最多等 15 毫秒（含鎖），之後用記憶體裡的歷史加目前讀數當場算（另加幾毫秒）。第一次載入完成前是 `unknown`（`history_loading`）；讀失敗或 panic 且記憶體沒有該 key 的歷史是 `unknown`（`history_unavailable`），一分鐘內不再讀（重疊的請求也一樣）；單窗計算 panic 只讓那個窗是 `forecast_failed`。路由一律照常 200。`quota_updated` 事件不帶 `forecast`。
 
 ### 12.4 額度 `GET /api/quota?refresh=1&host=<name>`
 

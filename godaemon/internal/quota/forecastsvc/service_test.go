@@ -107,7 +107,11 @@ const (
 )
 
 func hist(key, pool string, used float64, reset time.Duration) []quota.HistorySample {
-	return []quota.HistorySample{row(key, pool, -2*h, used, reset), row(key, pool, -h-time.Minute, used, reset)}
+	var out []quota.HistorySample
+	for d := -2 * h; d < 0; d += 30 * time.Minute {
+		out = append(out, row(key, pool, d, used, reset))
+	}
+	return out
 }
 
 func rows(parts ...[]quota.HistorySample) []quota.HistorySample { return slices.Concat(parts...) }
@@ -133,7 +137,7 @@ func TestTooLittleHistoryIsUnknown(t *testing.T) {
 	if v := window(snap, "claude", winFive); v.NeedPct != nil || v.Cover != nil {
 		t.Fatalf("an unknown verdict kept its projection: %+v", v)
 	}
-	f.rows = []quota.HistorySample{row("claude", "five_hour", -time.Hour, 20, 2*h)}
+	f.rows = []quota.HistorySample{row("claude", "five_hour", -time.Hour, 20, 2*h), row("claude", "five_hour", -30*time.Minute, 20, 2*h)}
 	want(t, window(run(t, f), "claude", winFive), "ample", "")
 }
 
@@ -206,11 +210,30 @@ func TestAnotherLoginCutsTheStoredHistory(t *testing.T) {
 	sample := func(d time.Duration, used float64, reset time.Duration) quota.HistorySample {
 		return row("claude", "five_hour", d, used, reset)
 	}
-	want(t, five(10, 2*h, sample(-3*h, 80, 2*h), sample(-10*time.Minute, 10, 2*h)), "unknown", reasonShort)
-	want(t, five(10, 4*h, sample(-3*h, 10, h), sample(-10*time.Minute, 10, 4*h)), "unknown", reasonShort)
-	want(t, five(10, 4*h, sample(-3*h, 20, -h), sample(-10*time.Minute, 10, 4*h)), "ample", "")
-	want(t, five(2, 4*h, sample(-2*h, 0, 3*h), sample(-30*time.Minute, 0, 4*h+30*time.Minute)), "ample", "")
-	want(t, five(78, 2*h, sample(-3*h, 80, 2*h), sample(-time.Minute, 78, 2*h)), "short", "")
+	run30 := func(from time.Duration, used float64, reset time.Duration) []quota.HistorySample {
+		var out []quota.HistorySample
+		for d := from; d < -30*time.Minute; d += 30 * time.Minute {
+			out = append(out, sample(d, used, reset))
+		}
+		return out
+	}
+	then := func(from []quota.HistorySample, more ...quota.HistorySample) []quota.HistorySample {
+		return append(from, more...)
+	}
+	m := time.Minute
+	want(t, five(10, 2*h, then(run30(-150*m, 20, 2*h), sample(-10*m, 10, 2*h))...), "unknown", "anomaly")
+	want(t, five(10, 4*h, then(run30(-150*m, 10, h), sample(-10*m, 10, 4*h))...), "unknown", reasonShort)
+	want(t, five(10, 4*h, then(run30(-150*m, 10, -20*m), sample(-10*m, 10, 4*h))...), "ample", "")
+	want(t, five(0, 4*h+30*m, then(run30(-150*m, 0, 3*h), sample(-30*m, 0, 4*h))...), "ample", "")
+	idle := one("claude", reading(nil, win(0.5, at(3*day))), []quota.HistorySample{
+		row("claude", "seven_day", -90*m, 0, 2*day), row("claude", "seven_day", -60*m, 0, 3*day), row("claude", "seven_day", -30*m, 0, 3*day)})
+	want(t, window(run(t, idle), "claude", winSeven), "ample", "")
+	want(t, five(10, 2*h+8*m, then(run30(-150*m, 10, 2*h), sample(-10*m, 10, 2*h))...), "ample", "")
+	quirk := reading(win(0, at(0)), nil)
+	f := one("claude", quirk, hist("claude", "five_hour", 10, 2*h))
+	if v := window(run(t, f), "claude", winFive); v.Reason == reasonShort || *v.HistoryHours < 1 {
+		t.Fatalf("a reset equal to the observation cut the history: %+v", v)
+	}
 }
 
 func TestPoolOrderAndLimitingWindow(t *testing.T) {
@@ -220,6 +243,8 @@ func TestPoolOrderAndLimitingWindow(t *testing.T) {
 		t.Fatalf("watch next to unknown = %+v", p)
 	}
 	q7 := reading(win(99, ""), win(50, at(3*day)))
+	seen := at(-3 * h)
+	q7.FiveHour.ObservedAt = &seen
 	f = one("claude", q7, hist("claude", "seven_day", 50, 3*day))
 	if p := pool(run(t, f), "claude", "main"); p.Verdict != "watch" || p.Window != winSeven {
 		t.Fatalf("watch next to an unknown with almost nothing left = %+v", p)
@@ -286,18 +311,18 @@ func TestAHitWithoutAnyWindowIsStillShown(t *testing.T) {
 }
 
 func TestLookbackOfEachWindowClass(t *testing.T) {
-	check := func(pool, name string, age time.Duration, reason string) {
+	check := func(pool, name string, age time.Duration, closed int) {
 		t.Helper()
 		q := reading(win(5, at(2*h)), win(5, at(2*h)))
-		f := one("claude", q, []quota.HistorySample{row("claude", pool, -age, 5, 2*h)})
-		if v := window(run(t, f), "claude", name); v.Reason != reason {
+		f := one("claude", q, []quota.HistorySample{row("claude", pool, -age, 5, -age+h)})
+		if v := window(run(t, f), "claude", name); *v.ClosedWindows != closed {
 			t.Fatalf("%s at %s = %+v", name, age, v)
 		}
 	}
-	check("five_hour", winFive, 33*h, "")
-	check("five_hour", winFive, 35*h, reasonShort)
-	check("seven_day", winSeven, 20*day, "")
-	check("seven_day", winSeven, 22*day, reasonShort)
+	check("five_hour", winFive, 33*h, 1)
+	check("five_hour", winFive, 35*h, 0)
+	check("seven_day", winSeven, 20*day, 1)
+	check("seven_day", winSeven, 22*day, 0)
 }
 
 func TestAFailedHistoryReadIsNeverAmpleAndIsRetriedOnceAMinute(t *testing.T) {
@@ -380,6 +405,159 @@ func TestASlowHistoryReadHoldsNeitherTheRouteNorTheNextOne(t *testing.T) {
 	}
 }
 
+func TestEachWindowHasItsOwnAge(t *testing.T) {
+	q := reading(win(0, ""), win(1, at(3*day)))
+	seen := at(-40 * time.Minute)
+	q.FiveHour.ObservedAt = &seen
+	f := one("claude", q, hist("claude", "seven_day", 1, 3*day))
+	snap := run(t, f)
+	want(t, window(snap, "claude", winFive), "unknown", reasonStale)
+	want(t, window(snap, "claude", winSeven), "ample", "")
+	seen = at(-quota.StaleAfter + 30*time.Second)
+	s := f.service()
+	want(t, window(snapshot(t, s, f.readings), "claude", winFive), "ample", "unstarted")
+	f.now = base.Add(45 * time.Second)
+	want(t, window(snapshot(t, s, f.readings), "claude", winFive), "unknown", reasonStale)
+}
+
+func TestAPanicInOneWindowLeavesTheOthersCurrent(t *testing.T) {
+	f := one("claude", reading(win(10, at(2*h)), win(1, at(3*day))), hist("claude", "seven_day", 1, 3*day))
+	s := f.service()
+	calls := 0
+	s.Evaluate = func(x []forecast.Sample, now time.Time, cfg forecast.Config, hit bool) forecast.Reading {
+		if cfg.Class == forecast.Pool5h {
+			calls++
+			panic("five")
+		}
+		return forecast.Evaluate(x, now, cfg, hit)
+	}
+	snapshot(t, s, f.readings)
+	snapshot(t, s, f.readings)
+	if calls != 1 {
+		t.Fatalf("a failed window was recomputed %d times for one reading", calls)
+	}
+	f.readings = map[string]quota.Quota{"claude": reading(win(10, at(2*h)), win(99, at(3*day)))}
+	snap := snapshot(t, s, f.readings)
+	want(t, window(snap, "claude", winSeven), "short", "remaining_under_2")
+	want(t, window(snap, "claude", winFive), "unknown", reasonBroken)
+}
+
+func TestAfterTheFirstLoadASlowReadStillAnswersFromMemory(t *testing.T) {
+	f := one("claude", reading(win(10, at(2*h)), nil), hist("claude", "five_hour", 10, 2*h))
+	s := f.service()
+	snapshot(t, s, f.readings)
+	release := make(chan struct{})
+	defer close(release)
+	s.Samples = func(context.Context, time.Time) ([]quota.HistorySample, error) {
+		<-release
+		return nil, nil
+	}
+	s.Wait = 0
+	f.readings = map[string]quota.Quota{"claude": reading(win(11, at(2*h)), nil)}
+	start := time.Now()
+	snap := snapshot(t, s, f.readings)
+	if took := time.Since(start); took > 250*time.Millisecond {
+		t.Fatalf("the route waited %s", took)
+	}
+	want(t, window(snap, "claude", winFive), "ample", "")
+}
+
+func TestAFailedReadKeepsTheHistoryInMemory(t *testing.T) {
+	f := one("claude", reading(win(10, at(2*h)), nil), hist("claude", "five_hour", 10, 2*h))
+	s := f.service()
+	snapshot(t, s, f.readings)
+	f.err = errors.New("locked")
+	f.now = base.Add(2 * time.Minute)
+	f.readings["codex"] = reading(win(10, at(2*h)), nil)
+	snap := snapshot(t, s, f.readings)
+	want(t, window(snap, "claude", winFive), "ample", "")
+	want(t, window(snap, "codex", winFive), "unknown", reasonHistory)
+	queries := f.queries
+	if _, started := s.start(context.Background(), nil, base); started || f.queries != queries {
+		t.Fatalf("a request that began before the failure read again: %d", f.queries)
+	}
+}
+
+func TestTheCacheNoticesTheStaleFlagAndANewHit(t *testing.T) {
+	f := one("claude", reading(win(10, at(2*h)), nil), hist("claude", "five_hour", 10, 2*h))
+	s := f.service()
+	want(t, window(snapshot(t, s, f.readings), "claude", winFive), "ample", "")
+	f.stale = map[string]bool{"claude": true}
+	want(t, window(snapshot(t, s, f.readings), "claude", winFive), "unknown", reasonStale)
+	f.stale = nil
+	want(t, window(snapshot(t, s, f.readings), "claude", winFive), "ample", "")
+	q := f.readings["claude"]
+	q.LimitHit = &quota.LimitHit{At: at(-time.Minute)}
+	f.readings = map[string]quota.Quota{"claude": q}
+	want(t, window(snapshot(t, s, f.readings), "claude", winFive), "short", reasonLimit)
+}
+
+func TestLaterReadsOverlapKeepAndPrune(t *testing.T) {
+	f := one("claude", reading(win(10, at(2*h)), nil), hist("claude", "five_hour", 10, 2*h))
+	s := f.service()
+	held := func() int {
+		q := f.readings["claude"]
+		q.UpdatedAt = f.now.Format(stamp)
+		f.readings = map[string]quota.Quota{"claude": q}
+		snapshot(t, s, f.readings)
+		return len(s.state().rows["claude"])
+	}
+	first := held()
+	f.rows = append(f.rows, row("claude", "five_hour", -45*time.Minute, 10, 2*h))
+	f.now = base.Add(2 * time.Minute)
+	if got := held(); got != first+1 {
+		t.Fatalf("a row written late was missed or older rows dropped: %d then %d", first, got)
+	}
+	samples := func() int { return len(s.state().streams["claude"][forecast.LogicalFiveHour].Samples) }
+	all := samples()
+	f.rows[0].FiveUsed = 9
+	f.now = base.Add(4 * time.Minute)
+	f.rows[0].At = at(-20 * time.Minute)
+	f.rows = append(f.rows, row("claude", "five_hour", -45*time.Minute, 11, 2*h))
+	held()
+	if got := samples(); got != all+1 || all < 5 {
+		t.Fatalf("a changed row lost older samples: %d then %d", all, got)
+	}
+	f.now = base.Add(22 * day)
+	f.rows = append(f.rows, row("claude", "five_hour", 22*day-time.Minute, 10, 22*day+2*h))
+	if got := held(); got != 1 {
+		t.Fatalf("rows older than the lookback were kept: %d", got)
+	}
+}
+
+func TestHitsCoverTheirOwnWindow(t *testing.T) {
+	for bucket, name := range map[string]string{
+		"five_hour": winFive, quota.AgyGeminiBucket: winFive, "seven_day": winSeven, quota.AgyGeminiWeeklyBucket: winSeven,
+		"fable": winFable, quota.AgyClaudeGPTBucket: winGPTFive, quota.AgyClaudeGPTWeeklyBucket: winGPTWeekly,
+	} {
+		for _, w := range windows {
+			if got := hitCovers(&bucket, w.name); got != (w.name == name) {
+				t.Fatalf("hit %s covers %s = %t", bucket, w.name, got)
+			}
+		}
+	}
+	q := reading(nil, nil)
+	until := at(-time.Second)
+	q.LimitHit = &quota.LimitHit{At: at(-h), Until: &until}
+	if p := pool(run(t, one("muse", q)), "muse", "main"); p.LimitHit {
+		t.Fatalf("an expired hit without windows = %+v", p)
+	}
+}
+
+func TestUnknownNextToAmpleIsUnknown(t *testing.T) {
+	snap := run(t, one("codex", reading(win(0, ""), win(1, at(3*day)))))
+	if p := pool(snap, "codex", "main"); p.Verdict != "unknown" {
+		t.Fatalf("pool = %+v", p)
+	}
+}
+
+func TestCoveredHistoryCountsNotOnlyItsAge(t *testing.T) {
+	f := one("claude", reading(win(20, at(2*h)), nil), []quota.HistorySample{row("claude", "five_hour", -30*h, 20, -29*h)})
+	want(t, window(run(t, f), "claude", winFive), "unknown", reasonShort)
+	q := reading(win(99, ""), nil)
+	want(t, window(run(t, one("claude", q)), "claude", winFive), "short", "remaining_under_2")
+}
+
 func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 	dir, conn := testdb.Fresh(t, "")
 	rw, err := db.OpenRW(dir)
@@ -388,7 +566,7 @@ func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 	}
 	defer rw.Close()
 	cache := quota.SQLCache{DB: conn}
-	keys := []string{"claude", "claude:a", "claude:b", "codex", "codex:a", "agy", "agy:a", "grok"}
+	keys := []string{"claude", "claude:a", "claude:b", "claude:c", "claude:d", "codex", "codex:a", "codex:b", "codex:c", "agy", "agy:a", "agy:b", "grok", "grok:a"}
 	tx, err := rw.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -398,10 +576,11 @@ func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 		t.Fatal(err)
 	}
 	const step = 10 * time.Minute
+	const span = 21 * 24 * time.Hour
 	rows := 0
 	for _, key := range keys {
 		for _, p := range []string{"main", "fable"} {
-			for d := -30 * 24 * time.Hour; d < 0; d += step {
+			for d := -span; d < 0; d += step {
 				when := base.Add(d)
 				five := when.Truncate(5 * time.Hour).Add(5 * time.Hour)
 				week := when.Truncate(7 * 24 * time.Hour).Add(7 * 24 * time.Hour)
@@ -447,6 +626,36 @@ func TestThirtyDaysOfSamplesStayCheap(t *testing.T) {
 	readings["claude"] = changed
 	now = base.Add(2*time.Minute + time.Second)
 	single, _ := timed()
+	recent, err := rw.Prepare(`INSERT INTO quota_samples (key, pool, plan, five_used, five_resets_at, week_used, week_resets_at, at) VALUES (?, ?, '', ?, ?, ?, ?, ?)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var worst time.Duration
+	loading := 0
+	for i := 1; i <= 20; i++ {
+		now = base.Add(2*time.Minute + time.Duration(i)*20*time.Second)
+		five, week := base.Truncate(5*time.Hour).Add(5*time.Hour), base.Truncate(7*24*time.Hour).Add(7*24*time.Hour)
+		for _, key := range keys {
+			q := readings[key]
+			q.UpdatedAt = now.Format(stamp)
+			readings[key] = q
+			for _, p := range []string{"main", "fable"} {
+				if _, err := recent.Exec(key, p, q.FiveHour.UsedPct, five.Format(stamp), q.SevenDay.UsedPct, week.Format(stamp), q.UpdatedAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		took, reason := timed()
+		worst = max(worst, took)
+		if reason == reasonLoading {
+			loading++
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if loading > 0 {
+		t.Fatalf("%d of 20 reads with new rows said the history was loading", loading)
+	}
+	t.Logf("newRowsEveryKey worst=%s", worst)
 	t.Logf("rows=%d cold=%s(%s) load=+%s cached=%s allExpired=%s(%q) oneChanged=%s", rows, cold, coldReason, load, warm, all, allReason, single)
 	for _, d := range []time.Duration{cold, warm, all, single} {
 		if d > time.Second {
