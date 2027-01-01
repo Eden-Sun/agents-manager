@@ -15,6 +15,12 @@ trap '/bin/rm -rf "${TMP:?}"' EXIT
 export GOCACHE="$TMP/gocache" GOFLAGS="" GOPROXY=off GOTOOLCHAIN=local
 unset CHECK_GO_UNCACHED
 
+SECTION="${1:-all}"
+case "$SECTION" in
+    all | sandbox | nosandbox) ;;
+    *) echo "go-test-reuse: 不明的段落參數 ${SECTION}（可用 all／sandbox／nosandbox）" >&2; exit 2 ;;
+esac
+
 FAILED=0
 check() {
     if [ "$2" = "$3" ]; then
@@ -85,6 +91,10 @@ run() {
     case "$out" in *"(cached)"*) echo cached ;; *) echo ran ;; esac
 }
 
+. "$HERE/race-shards.sh"
+gorun() { (cd "$MOD" && "$@"); }
+
+if [ "$SECTION" != sandbox ]; then
 worktree; normalize
 check "第一次要跑" "$(run)" ran
 check "第二次快取" "$(run)" cached
@@ -118,8 +128,6 @@ changed "同大小且保留舊 mtime 的修改" same_size_old_mtime
 worktree; normalize; run >/dev/null; same_size_old_mtime
 check "沒有 normalize 時，同大小舊 mtime 的修改會假綠" "$(run)" cached
 
-. "$HERE/race-shards.sh"
-gorun() { (cd "$MOD" && "$@"); }
 mkdir -p "$TMP/scripts"
 GO_SCRIPTS_DIR="$REPO/scripts"
 GO_UNCACHED_FILE="$TMP/scripts/go-uncached.txt"
@@ -149,12 +157,15 @@ check "cmd 全部：兩支都跑到" "$(cmd_seen "")" "TestOutside TestPlain "
 check "cmd 全部：只有清單外的那份快取" "$(cmd_run "")" 1
 check "cmd 指名：兩支都跑到" "$(cmd_seen "TestPlain|TestOutside")" "TestOutside TestPlain "
 check "cmd 指名清單內的：不快取" "$(cmd_run TestOutside)" 0
+fi
 
+if [ "$SECTION" != nosandbox ]; then
 mkdir -p "$SRC/scripts"
 cp "$HERE/go-test-mtimes.py" "$SRC/scripts/"
 GO_SCRIPTS_DIR="$REPO/scripts"
 GO_SALT_FILE="$TMP/salt"
 GO_UNCACHED_FILE="$TMP/scripts/go-uncached.txt"
+mkdir -p "$(dirname "$GO_UNCACHED_FILE")"
 echo script >"$GO_UNCACHED_FILE"
 real_state="${AGM_GO_LOCAL_STATE:-$HOME/.cache/agents-manager/go-local}"
 export AGM_GO_LOCAL_STATE="$TMP/state"
@@ -356,6 +367,7 @@ check "遮蔽下：六支都紅（重試也不能轉綠）" "$(probed 0)" "metho
 
 worktree
 check "cp 只複製到一半就失敗：不用快取" "$(cp() { command cp "$@"; return 1; }; prepared)" 1
+fi
 
 H="$TMP/hash"
 datahash() { env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$HERE/go-test-mtimes.py" "$H"; }
