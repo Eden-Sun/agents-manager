@@ -4,7 +4,7 @@
 
 ## Go 測試結果重用
 
-- `check.sh` 把 `godaemon/` 複製到 `/tmp` 的臨時 git repo，可快取的那組（含單獨重試）在那裡跑；go 包裝的沙箱只掛這個 repo，所以讀 module 外的檔不論寫法都紅。worktree 本身不改。副本建好之後才存檔的修改，這一輪不會測到。
+- `check.sh` 把 `godaemon/` 複製到 `/tmp` 的臨時 git repo，可快取的那組（含單獨重試）在那裡跑；go 包裝的沙箱只掛這個 repo，所以讀 module 外的檔不論寫法都紅。worktree 本身不改。副本建好之後才存檔的修改，這一輪不會測到。prepare 時清掉自己一天以上的 `am-go-mirror.*`（被 SIGKILL 的檢查留下的）。
 - `scripts/go-test-mtimes.py` 只改副本：mtime 設成內容雜湊推出的值（內容相同＝mtime 相同），並把全部非 Go 檔（含 `testdata/`）的雜湊放進 `-timeout`（`1200s<鹽>ms<雜湊>ns`），子行程讀的資料改了也會重跑。
 - `scripts/go-uncached.txt` 列的套件或 cmd 測試檔在 worktree 裡 `-count=1`；`cmd/agents-managerd-go` 不收整套件一行；`internal/repoguard` 寫死不快取。子行程讀編譯用的 `.go` 原始碼仍看不到：**ubuntu-ci 每 24 小時的不快取整樹跑是最後防線**。
 - 整輪 `-count=1`：沒有本機沙箱（macOS、無 bwrap）、清單空白／壞掉／指到不存在的東西、`godaemon/` 下有 symlink、腳本失敗。

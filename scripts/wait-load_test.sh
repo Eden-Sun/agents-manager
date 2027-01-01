@@ -1,5 +1,6 @@
 #!/bin/bash
 set -u
+export CHECK_STATS_NESTED=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${HERE}/wait-load.sh"
 PASS=0

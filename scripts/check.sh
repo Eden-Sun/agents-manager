@@ -5,7 +5,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-step() { printf '\n==> %s\n' "$*"; }
+STEP_NAME=""
+STEP_AT=0
+STEP_CLOCK=""
+step_end() {
+    [ -n "$STEP_NAME" ] || return 0
+    printf '<== %s 秒（%s 開始）：%s\n' "$((SECONDS - STEP_AT))" "$STEP_CLOCK" "$STEP_NAME" || true
+    STEP_NAME=""
+}
+step() {
+    step_end
+    STEP_NAME="$*"
+    STEP_AT=$SECONDS
+    STEP_CLOCK="$(date +%H:%M:%S)"
+    printf '\n==> %s\n' "$*"
+}
+
+if [ -f "$ROOT/scripts/check-stats.sh" ]; then
+    . "$ROOT/scripts/check-stats.sh"
+    STATS_MODE="${1:-default}"
+else
+    stats_timed() { shift; "$@"; }
+fi
 
 if [ -f "$ROOT/scripts/race-shards.sh" ]; then
     . "$ROOT/scripts/race-shards.sh"
@@ -23,6 +44,8 @@ CANARY_DIR=""
 DISK_LOW_KB=2097152
 on_exit() {
     local rc=$? avail_kb
+    trap '' PIPE
+    set +e
     if declare -F check_queue_release >/dev/null 2>&1; then
         check_queue_release
     fi
@@ -34,19 +57,22 @@ on_exit() {
         /bin/rm -rf "${CANARY_DIR}"
     fi
     if declare -F go_cache_finish >/dev/null 2>&1; then go_cache_finish "$rc"; fi
+    step_end
     if [ "$rc" != 0 ]; then
         avail_kb="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
         if [ -n "${avail_kb:-}" ] && [ "$avail_kb" -lt "$DISK_LOW_KB" ] 2>/dev/null; then
             printf '\n!! 失敗時磁碟只剩 %s MB（No space left on device）：這次紅很可能是磁碟滿了，不是程式碼；清出空間（例如不用的 worktree 的 target/）後重跑。\n' "$((avail_kb / 1024))" >&2
         fi
     fi
+    if declare -F stats_finish >/dev/null 2>&1; then stats_finish "$rc"; fi
+    exit "$rc"
 }
 trap on_exit EXIT
 
 load_gate() {
     [ -n "${CHECK_MAX_LOAD:-}" ] || return 0
     step "負載閘：1 分鐘負載 ≤ ${CHECK_MAX_LOAD} 才跑（最多等 ${CHECK_LOAD_TIMEOUT:-1800} 秒）"
-    bash scripts/wait-load.sh --max "${CHECK_MAX_LOAD}" --timeout "${CHECK_LOAD_TIMEOUT:-1800}"
+    stats_timed STATS_LOAD bash scripts/wait-load.sh --max "${CHECK_MAX_LOAD}" --timeout "${CHECK_LOAD_TIMEOUT:-1800}"
     unset CHECK_MAX_LOAD
 }
 if [ "${1:-default}" != changed ] && [ "${1:-default}" != quick ]; then
@@ -210,8 +236,11 @@ go_cross() {
 go_logged() {
     local out="$1" rc=0
     shift
+    local t0=$SECONDS at
+    at="$(date +%H:%M:%S)"
     ("$@") >"$out.log" 2>&1 || rc=$?
     echo "$rc" >"$out.rc"
+    { echo "$at $((SECONDS - t0))" >"$out.time"; } 2>/dev/null || true
 }
 
 GO_MISSING_TOOLS=" "
@@ -249,8 +278,12 @@ go_static_parallel() {
     } &
     wait
     for i in "${!go_static_names[@]}"; do
-        step "go: ${go_static_names[$i]}"
+        step_end
+        local at="?" took="?"
+        read -r at took <"$dir/$i.time" || true
+        printf '\n==> go: %s\n' "${go_static_names[$i]}"
         cat "$dir/$i.log" || true
+        printf '<== %s 秒（%s 開始）：go: %s\n' "$took" "$at" "${go_static_names[$i]}" || true
         [ "$(cat "$dir/$i.rc" 2>/dev/null)" = 0 ] || failed+=("${go_static_names[$i]}")
     done
     /bin/rm -rf "$dir"
@@ -338,6 +371,7 @@ check_go() {
     while IFS= read -r t; do
         if [ -n "$t" ]; then targets+=("$t"); fi
     done <<<"$pkgs"
+    if [ "$pkgs" = "./..." ]; then STATS_PACKAGES=all; else STATS_PACKAGES=${#targets[@]}; fi
     step "go: go test -race ${targets[*]}"
     if ! declare -F run_go_race_tests >/dev/null 2>&1; then
         echo "go: 缺 scripts/race-shards.sh（race 分片函式），拒絕以未分片的方式跑 go test" >&2
@@ -395,6 +429,8 @@ check_go_quick() {
             CMD_ALL) cmd_all=1 ;;
         esac
     done <<<"$plan"
+    STATS_PACKAGES=${#race_pkgs[@]}
+    if [ -n "$cmd_run" ] || [ "$cmd_all" = 1 ]; then STATS_PACKAGES=$((STATS_PACKAGES + 1)); fi
     if go_reuse_needed "$files"; then go_reuse_sandbox || return 1; fi
     if [ "${#race_pkgs[@]}" -eq 0 ] && [ -z "$cmd_run" ] && [ "$cmd_all" = 0 ]; then
         echo "go (quick): 改動沒有影響任何 Go 套件，略過 go test"
@@ -475,6 +511,7 @@ go_plan_cmd() {
         wait "${pids[$i]}" || failed+=("${logs[$i]}")
     done
     cat "${logs[@]}"
+    if declare -F go_note_results >/dev/null 2>&1; then go_note_results "${logs[@]}"; fi
     if ! LC_ALL=C sort "$dir/union" | cmp -s - "$dir/names"; then
         echo "go-plan: ${RACE_CMD_SHARDS} 片合起來不等於計畫的測試，拒絕放行" >&2
         return 1
@@ -496,8 +533,14 @@ check_go_plan() {
     check_go_quick "" "$plan" "${CHECK_GO_PLAN_CORES:-8}"
 }
 
+quick_is_tiny() {
+    local plan="$1" parts="$2"
+    ! grep -qx -e ops -e web <<<"$parts" && ! grep -q '^CMD_' <<<"$plan" &&
+        [ "$(grep -c '^RACE ' <<<"$plan" || true)" -le 3 ]
+}
+
 check_quick() {
-    local base="${1:-origin/main}" committed dirty untracked files parts go_plan="" fb=""
+    local base="${1:-origin/main}" committed dirty untracked files parts go_plan="" fb="" tiny_plan=""
     if ! committed="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false git diff --name-only "${base}...HEAD")"; then
         echo "quick: 無法比較 ${base}...HEAD（${base} 不存在、沒 fetch 或沒有共同祖先？）：看不出改了什麼，拒絕放行" >&2
         unset CHECK_MAX_LOAD
@@ -535,13 +578,19 @@ check_quick() {
                 return
                 ;;
         esac
+        tiny_plan="$go_plan"
         go_plan="$(go_add_guards <<<"$go_plan")" || return 1
     fi
     echo "quick（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
     if declare -F check_queue_acquire_quick >/dev/null 2>&1; then
-        check_queue_acquire_quick || return $?
+        stats_timed STATS_QUEUE check_queue_acquire_quick || return $?
     fi
-    load_gate
+    if quick_is_tiny "$tiny_plan" "$parts"; then
+        echo "quick: 小型改動（改動本身沒有 cmd、最多 3 個套件、沒有 web／ops；固定守門不計），不等負載閘"
+        unset CHECK_MAX_LOAD
+    else
+        load_gate
+    fi
     if grep -qx ob <<<"$parts"; then check_ob; fi
     if grep -qx go <<<"$parts"; then check_go_quick "$files" "$go_plan"; fi
     if grep -qx ops <<<"$parts"; then check_ops "$files"; fi
@@ -578,7 +627,7 @@ check_changed() {
     fi
     echo "changed（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
     if declare -F check_queue_acquire_heavy >/dev/null 2>&1; then
-        check_queue_acquire_heavy || return $?
+        stats_timed STATS_QUEUE check_queue_acquire_heavy || return $?
     fi
     load_gate
     if grep -qx full <<<"$parts"; then

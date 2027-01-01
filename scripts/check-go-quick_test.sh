@@ -82,6 +82,8 @@ cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$ROOT/scripts/check-
    "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" \
    "$ROOT/scripts/check-go-ci-plan.sh" "$ROOT/scripts/go-cross-reads.tsv" "$repo/scripts/"
 cp "$ROOT/scripts/go-test-mtimes.py" "$repo/scripts/"
+cp "$ROOT/scripts/check-stats.sh" "$repo/scripts/"
+printf '#!/bin/sh\necho waited >>"%s/load.log"\n' "$tmp" >"$repo/scripts/wait-load.sh"
 printf '#!/bin/sh\necho "reuse $*" >> "%s/calls.log"\n' "$tmp" >"$repo/scripts/go-test-reuse_test.sh"
 chmod +x "$repo/scripts/go-test-reuse_test.sh"
 echo internal/leaf >"$repo/scripts/go-uncached.txt"
@@ -132,7 +134,10 @@ if [ "\$1" = list ]; then
     printf '$m/internal/quota\n$m/internal/direct\n$m/internal/twohop\n$m/cmd/agents-managerd-go\n'
     exit 0
 fi
-case "\$*" in *"test -list"*) printf 'TestA\nTestB\nTestC\nTestD\nTestE\n' ;; esac
+case "\$*" in
+    *"test -list"*) printf 'TestA\nTestB\nTestC\nTestD\nTestE\n' ;;
+    test\ *) printf 'ok  \\tx/one\\t(cached)\\nok  \\tx/two\\t0.1s\\n' ;;
+esac
 EOF
 chmod +x "$tmp/fake/go"
 
@@ -242,6 +247,87 @@ if [ "$rc" = 0 ] \
 else
     bad "check.sh quick fallback unexpected (rc=${rc}): $(cat "$tmp/fb.out") / $(cat "$tmp/calls.log")"
 fi
+
+stats="$tmp/home/.cache/agents-manager/check-stats.jsonl"
+logged() {
+    git -C "$repo" checkout -q -- godaemon
+    printf '\n' >>"$(ls "$repo/godaemon/internal/$1"/*.go)"
+    rm -f "$tmp/load.log" "$tmp/calls.log"
+    rc=0
+    env -u CHECK_STATS_NESTED PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" CHECK_MAX_LOAD=16 "${@:2}" bash "$repo/scripts/check.sh" quick HEAD >"$tmp/s.out" 2>&1 || rc=$?
+}
+rm -f "$stats"
+logged leaf
+[ "$rc" = 0 ] && [ ! -e "$tmp/load.log" ] && grep -q '不等負載閘' "$tmp/s.out" &&
+    ok "check.sh quick: a tiny change does not wait for load" || bad "tiny quick (rc=${rc}): $(cat "$tmp/s.out")"
+grep -qx '==> go: go vet ./...' "$tmp/s.out" && grep -qE '^<== [0-9]+ 秒（[0-9:]+ 開始）：go \(quick\)' "$tmp/s.out" && grep -qE '^<== [0-9]+ 秒（[0-9:]+ 開始）：go: go vet' "$tmp/s.out" &&
+    ok "check.sh: steps carry a start time and their seconds" || bad "step times: $(cat "$tmp/s.out")"
+line="$(tail -1 "$tmp/s.out")"
+grep -qE '^go: reused [1-9][0-9]* of [1-9][0-9]* package results$' "$tmp/s.out" &&
+    grep -qE '^check-stats: \{"time":"[^"]+","mode":"quick","branch":"[0-9a-f]{8}","queue_s":[0-9]+,"load_s":[0-9]+,"run_s":[0-9]+,"packages":"[0-9]+","reused":[1-9][0-9]*,"results":[1-9][0-9]*,"reuse_off":false,"exit":0\}$' <<<"$line" &&
+    [ "check-stats: $(cat "$stats")" = "$line" ] &&
+    ok "check.sh: reused share, then one stats line, also in the file" || bad "stats: $(cat "$tmp/s.out") / $(cat "$stats" 2>&1)"
+logged quota
+[ "$rc" = 0 ] && [ -e "$tmp/load.log" ] &&
+    ok "check.sh quick: a change that reaches cmd waits for load" || bad "cmd quick did not wait (rc=${rc}): $(cat "$tmp/s.out")"
+logged schemaguard
+[ -e "$tmp/load.log" ] && ok "check.sh quick: a fall-back waits for load" || bad "fall-back did not wait: $(cat "$tmp/s.out")"
+logged leaf CHECK_GO_UNCACHED=1
+grep -q '^go: reuse off: CHECK_GO_UNCACHED=1$' "$tmp/s.out" && tail -1 "$tmp/s.out" | grep -q '"reuse_off":true' &&
+    ok "check.sh: says when reuse was off and why" || bad "reuse off: $(cat "$tmp/s.out")"
+logged leaf AM_CHECK_STATS_FILE=/dev/null/no/stats
+[ "$rc" = 0 ] && ok "check.sh: a stats file that cannot be written changes nothing" || bad "unwritable stats (rc=${rc}): $(cat "$tmp/s.out")"
+eval "$(sed -n '/^quick_is_tiny()/,/^}/p' "$repo/scripts/check.sh")"
+tiny() { quick_is_tiny "$(printf "$1")" "$(printf "$2")" && echo tiny || echo waits; }
+[ "$(tiny 'RACE a\nRACE b\nRACE c' go) $(tiny 'RACE a\nRACE b\nRACE c\nRACE d' go) $(tiny CMD_ALL go) $(tiny 'CMD_RUN TestX' go) $(tiny 'RACE a' 'go\nops') $(tiny 'RACE a' 'go\nweb')" = "tiny waits waits waits waits waits" ] &&
+    ok "quick_is_tiny: at most 3 packages, no cmd, no ops or web" || bad "quick_is_tiny table"
+git -C "$repo" checkout -q -- godaemon
+
+exit_of() {
+    local got=0
+    env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" "$@" 2>/dev/null || got=$?
+    echo "$got"
+}
+[ "$(exit_of HOME="$tmp/home" bash -c "bash '$repo/scripts/check.sh' no-such-mode >/dev/full") $(exit_of HOME="$tmp/home" bash -c "bash '$repo/scripts/check.sh' no-such-mode >&-") $(exit_of HOME=/dev/null/home bash -c "bash '$repo/scripts/check.sh' no-such-mode >/dev/null")" = "2 2 2" ] &&
+    ok "check.sh: a full or closed stdout and an unwritable home keep the exit code" || bad "exit code changed by logging"
+rc=0
+bash -c 'set -euo pipefail
+    eval "$(sed -n "/^step_end() {/,/^}/p;/^on_exit() {/,/^}/p" "$1")"
+    CANARY_DIR="" DISK_LOW_KB=0 ROOT=/ STEP_NAME=x STEP_AT=0 STEP_CLOCK=0
+    go_cache_finish() { : >"$marker"; }
+    stats_finish() { printf "line\n"; }
+    marker="$2"
+    trap on_exit EXIT
+    exit 3' _ "$repo/scripts/check.sh" "$tmp/cleaned" >/dev/full 2>&1 || rc=$?
+[ "$rc" = 3 ] && [ -e "$tmp/cleaned" ] &&
+    ok "check.sh on_exit: cleans up and keeps the exit code when printing fails" || bad "on_exit with a full log: rc=$rc cleaned=$([ -e "$tmp/cleaned" ] && echo yes || echo no)"
+[ "$(env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash -c 'bash -c "sleep 1; exec bash \"\$0\" no-such-mode" "$1" 2>/dev/null | true; echo "${PIPESTATUS[0]}"' _ "$repo/scripts/check.sh")" = 2 ] &&
+    ok "check.sh: a reader that went away keeps the exit code" || bad "closed pipe changed the exit code"
+mkdir -p "$tmp/notime/step.time"
+rc=0
+bash -c 'set -euo pipefail
+    eval "$(sed -n "/^go_logged() {/,/^}/p" "$1")"
+    go_logged "$2" true
+    [ "$(cat "$2.rc")" = 0 ]' _ "$repo/scripts/check.sh" "$tmp/notime/step" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 0 ] && ok "check.sh go_logged: an unwritable time file keeps a passing command green" || bad "go_logged turned red: rc=$rc"
+mkdir -p "$tmp/wl"
+env -u CHECK_STATS_NESTED HOME="$tmp/wl" bash "$ROOT/scripts/wait-load_test.sh" >"$tmp/wl.out" 2>&1
+[ ! -e "$tmp/wl/.cache/agents-manager/check-stats.jsonl" ] &&
+    ok "wait-load_test.sh writes no stats line" || bad "wait-load_test.sh wrote: $(cat "$tmp/wl/.cache/agents-manager/check-stats.jsonl")"
+
+parser="$tmp/watch-parser.py"
+sed -n "/^FAILURES=\$(python3 -c '$/,/^' \"\$WORK\/failed.log\")/p" "$ROOT/scripts/ops/ci-watch-kick.sh" | sed '1d;$d' >"$parser"
+(
+    eval "$(sed -n '/^step_end() {/,/^}/p;/^step() {/,/^}/p' "$ROOT/scripts/check.sh")"
+    STEP_NAME=""
+    step "ops: scripts/a_test.sh"
+    echo "FAIL - same"
+    step "ops: scripts/b_test.sh"
+    echo "FAIL - same"
+    step_end
+) >"$tmp/watch.log"
+[ "$(env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$parser" "$tmp/watch.log")" = '["a_test.sh: same", "b_test.sh: same"]' ] &&
+    ok "check.sh step lines: the CI watcher still names the failing file" || bad "watcher parse: $(env PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$parser" "$tmp/watch.log" 2>&1)"
 
 plan_repo="$tmp/plan"
 mod=github.com/Eden-Sun/agents-manager/godaemon

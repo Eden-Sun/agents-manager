@@ -64,7 +64,7 @@ CI_TEST_ANCESTOR_RC=1 CI_TEST_PATHS_BASE=docs/other.md check "$all" docs/readme.
 printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"scoped web+daemon（沿用完整成功基準 33333333）"}]}' "$CI_BASE" > "$CI_BASE_STATUS"
 check "$all" docs/readme.md
 [ "$(baseline_ref)" = 33333333 ]
-printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"scoped ops（沿用完整成功基準 44444444）"}]}' "$CI_BASE" > "$CI_BASE_STATUS"
+printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"scoped ops（沿用完整成功基準 44444444）；go 快取停用"}]}' "$CI_BASE" > "$CI_BASE_STATUS"
 [ "$(baseline_ref)" = 44444444 ]
 for bad in 'web+daemon（沿用完整成功基準 33333333）' 'scoped foo+bar（沿用完整成功基準 33333333）' 'scoped none+web（沿用完整成功基準 33333333）' 'scoped（沿用完整成功基準 33333333）' 'scoped web+daemon（沿用完整成功基準 3333）' 'foo+bar（沿用完整成功基準 33333333）' 'web+（沿用完整成功基準 33333333）' 'web（沿用完整成功基準 3333）'; do
     printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"success","description":"%s"}]}' "$CI_BASE" "$bad" > "$CI_BASE_STATUS"
@@ -73,6 +73,14 @@ done
 printf '{"sha":"%s","statuses":[{"context":"ubuntu-ci","state":"failure","description":"scoped web+daemon（沿用完整成功基準 33333333）"}]}' "$CI_BASE" > "$CI_BASE_STATUS"
 [ -z "$(baseline_ref)" ]
 printf '{"sha":"3333333333333333333333333333333333333333","statuses":[{"context":"ubuntu-ci","state":"success","description":"ob+ops+web+daemon+go 全綠"}]}' > "$CI_BASE_STATUS"
+full="$(sed -n 's/^ *desc="\(ob+[^"]*全綠\)"$/\1/p' "$repo/scripts/ops/ubuntu-ci.sh")"
+note="$(sed -n 's/^ *reuse_note="\([^"]*\)"$/\1/p' "$repo/scripts/ops/ubuntu-ci.sh")"
+[ -n "$full" ] && [ -n "$note" ]
+for posted in "$full" "$full$note"; do
+    printf '{"sha":"3333333333333333333333333333333333333333","statuses":[{"context":"ubuntu-ci","state":"success","description":"%s"}]}' "$posted" > "$CI_BASE_STATUS"
+    [ "$(baseline_ref)" = 3333333333333333333333333333333333333333 ] || { echo "FAIL: no baseline from $posted"; exit 1; }
+    check $'ob=false\nops=false\nweb=false\ndaemon=false\nlint=false' docs/readme.md
+done
 printf '#!/bin/bash\nexit 1\n' > "$tmp/scripts/ci-changed-parts.sh"
 check "$all" docs/readme.md
 python3 - "$repo/.github/workflows/ci.yml" <<'PY'

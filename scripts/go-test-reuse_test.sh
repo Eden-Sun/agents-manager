@@ -211,7 +211,7 @@ salted() {
         GO_TEST_TIMEOUT=20m GO_MIRROR="" GO_FAIL_FLAG=""
         go_cache_prepare >/dev/null 2>&1
         gorun() { (cd "$MOD" && "$@"); }
-        out="$(gorun go_cached go test -timeout "$GO_TEST_TIMEOUT" ./data 2>&1)" || { echo failed; return; }
+        out="$(gorun go_cached go test -timeout "$GO_TEST_TIMEOUT" ./data 2>&1)" || { go_cache_finish 1; echo failed; return; }
         go_cache_finish 0 >/dev/null 2>&1
         case "$out" in *"(cached)"*) echo cached ;; *) echo ran ;; esac
     )
@@ -388,6 +388,22 @@ check "資料雜湊：含檔名" "$(rehashed 'mv "$H/a.txt" "$H/b.txt"')" change
 check "資料雜湊：含權限" "$(rehashed 'chmod 755 "$H/a.txt"')" changed
 check "資料雜湊：含 testdata 下的 .go" "$(rehashed 'echo "package r" >"$H/testdata/q.go"')" changed
 check "資料雜湊：不含要編譯的 .go" "$(rehashed 'echo "package r" >"$H/p.go"')" same
+
+swept="$TMP/am-go-mirror.scratch"
+mkdir -p "$swept/am-go-mirror.old/godaemon" "$swept/am-go-mirror.old/.git" "$swept/am-go-mirror.new/godaemon" "$swept/am-go-mirror.new/.git" \
+    "$swept/am-go-mirror.notours/godaemon" "$swept/am-go-mirrorx.old/godaemon" "$swept/am-go-mirrorx.old/.git" "$swept/godaemon" "$swept/.git" "$swept/kept/godaemon" "$swept/kept/.git"
+ln -s kept "$swept/am-go-mirror.link"
+touch -t 202001010000 "$swept/am-go-mirror.old" "$swept/am-go-mirror.notours" "$swept/am-go-mirrorx.old" "$swept/kept" "$swept"
+touch -h -t 202001010000 "$swept/am-go-mirror.link"
+(export TMPDIR="$swept" CHECK_GO_UNCACHED=1; GO_CACHE_PREPARED=0; go_cache_prepare; go_cache_finish 0)
+check "清掉自己一天前的 mirror，其他（含 TMPDIR 自己）不動" "$(cd "$swept" && LC_ALL=C ls | tr '\n' ' ')" "am-go-mirror.link am-go-mirror.new am-go-mirror.notours am-go-mirrorx.old godaemon kept "
+
+
+nl="$TMP/"$'two\nlines'
+mkdir -p "$nl/am-go-mirror.old/godaemon" "$nl/am-go-mirror.old/.git"
+touch -t 202001010000 "$nl/am-go-mirror.old"
+(export TMPDIR="$nl" CHECK_GO_UNCACHED=1; GO_CACHE_PREPARED=0; go_cache_prepare; go_cache_finish 0)
+check "路徑裡有換行也清得掉" "$([ -e "$nl/am-go-mirror.old" ] && echo left || echo gone)" gone
 
 GO_SCRIPTS_DIR="$TMP/nowhere"
 check "normalize 失敗就改成不快取" "$(go_cache_prepare 2>/dev/null; echo "${CHECK_GO_UNCACHED:-0}")" 1

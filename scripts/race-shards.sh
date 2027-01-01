@@ -15,6 +15,7 @@ GO_TEST_TIMEOUT=20m
 GO_CACHE_PREPARED=0
 GO_MIRROR=""
 GO_FAIL_FLAG=""
+GO_OFF_REASON=""
 
 GO_RETRY_MAX=5
 if [ -f "$(dirname "${BASH_SOURCE[0]}")/flake-record.sh" ]; then
@@ -104,6 +105,7 @@ go_test_retrying() {
     local log rc=0
     log="$(mktemp "${TMPDIR:-/tmp}/am-go-test.XXXXXX")"
     "$@" 2>&1 | tee "$log" && rc=0 || rc=${PIPESTATUS[0]}
+    go_note_results "$log"
     if [ "$rc" != 0 ] && go_retry_failed "$log"; then rc=0; fi
     if [ "$rc" != 0 ]; then go_note_red "$log"; fi
     /bin/rm -f "$log"
@@ -145,6 +147,10 @@ go_salt_bump() {
         echo "!! go: 寫不下 ${GO_SALT_FILE}：舊的測試快取沒有作廢，請用 CHECK_GO_UNCACHED=1 重跑" >&2
 }
 
+go_note_results() {
+    if [ -n "${GO_RESULTS_FILE:-}" ]; then grep -hE $'^(ok|FAIL)[ \t]+[^ \t]+[ \t]' "$@" >>"$GO_RESULTS_FILE" || true; fi
+}
+
 go_note_red() {
     if [ -n "$GO_FAIL_FLAG" ] && grep -qE $'^(--- FAIL:|panic: |fatal error: |WARNING: DATA RACE|FAIL\t[^\t]+\t[0-9.]+s)' "$@"; then : >"$GO_FAIL_FLAG"; fi
 }
@@ -169,20 +175,36 @@ go_cache_drop() {
     if [ -n "$GO_MIRROR" ]; then /bin/rm -rf "${GO_MIRROR:?}"; GO_MIRROR=""; fi
 }
 
+go_mirror_sweep() {
+    local dir
+    find "${TMPDIR:-/tmp}/" -mindepth 1 -maxdepth 1 -type d -name 'am-go-mirror.*' -user "$(id -u)" -mtime +0 -print0 2>/dev/null |
+        while IFS= read -r -d '' dir; do
+            if [ -d "$dir/godaemon" ] && [ -d "$dir/.git" ]; then /bin/rm -rf "${dir:?}" || true; fi
+        done || true
+}
+
 go_cache_prepare() {
-    local salt datahash
+    local salt="" datahash=""
     [ "$GO_CACHE_PREPARED" = 0 ] || return 0
     GO_CACHE_PREPARED=1
     GO_FAIL_FLAG="${TMPDIR:-/tmp}/am-go-red.$$"
     /bin/rm -f "$GO_FAIL_FLAG"
-    [ "${CHECK_GO_UNCACHED:-0}" != 1 ] || return 0
-    if go_hiding_available && go_uncached_list_valid && salt="$(go_salt_read)" && go_mirror &&
-        datahash="$(python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" "$GO_MIRROR/godaemon")"; then
+    go_mirror_sweep
+    if [ "${CHECK_GO_UNCACHED:-0}" = 1 ]; then
+        GO_OFF_REASON="CHECK_GO_UNCACHED=1"
+        return 0
+    fi
+    if ! go_hiding_available; then GO_OFF_REASON="no local sandbox"
+    elif ! go_uncached_list_valid; then GO_OFF_REASON="go-uncached.txt is missing or invalid"
+    elif ! salt="$(go_salt_read)"; then GO_OFF_REASON="the salt file is invalid"
+    elif ! go_mirror; then GO_OFF_REASON="the copy of godaemon failed"
+    elif ! datahash="$(python3 -B "$GO_SCRIPTS_DIR/go-test-mtimes.py" "$GO_MIRROR/godaemon")"; then GO_OFF_REASON="go-test-mtimes.py failed"
+    else
         GO_TEST_TIMEOUT="1200s${salt}ms${datahash}ns"
         return 0
     fi
     go_cache_drop
-    echo "!! go: 這次全部 -count=1 重跑（沒有本機沙箱可遮蔽 repo，或 go-uncached.txt／${GO_SALT_FILE}／go-test-mtimes.py 有問題）" >&2
+    echo "!! go: 這次全部 -count=1 重跑：${GO_OFF_REASON}" >&2
     export CHECK_GO_UNCACHED=1
 }
 
@@ -405,6 +427,7 @@ run_go_race_tests() {
     for i in "${!pids[@]}"; do
         race_step "go: ${labels[$i]} 輸出"
         cat "${logs[$i]}"
+        go_note_results "${logs[$i]}"
         if grep -q 'test timed out' "${logs[$i]}"; then
             echo "!! ${labels[$i]} 逾時：go test -timeout 20m（每套件／每片上限 20m）" >&2
         fi
