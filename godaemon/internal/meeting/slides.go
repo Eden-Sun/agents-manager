@@ -270,7 +270,7 @@ func (s *Service) pumpSlidesEvents(q *slideEventQueue, r *session) {
 
 func (s *Service) handleSlidesEventSafely(r *session, payload string) {
 	defer gosafe.Recover("meeting slides events")
-	s.handleSlidesEventMode(r, payload, true)
+	s.handleSlidesEvent(r, payload)
 }
 
 func (s *Service) slidesSession(forState bool) (*session, error) {
@@ -1012,19 +1012,12 @@ func (s *Service) SlidesEvent(payload string) {
 }
 
 func (s *Service) handleSlidesEvent(r *session, payload string) {
-	s.handleSlidesEventMode(r, payload, false)
-}
-
-func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) {
 	if len(payload) > 512 || r == nil || r.slides == nil {
 		return
 	}
 	s.mu.Lock()
 	ended := r.view.State == Ended || r.view.State == Failed
 	s.mu.Unlock()
-	if ended && !drain {
-		return
-	}
 	var ev slideEventPayload
 	if json.Unmarshal([]byte(payload), &ev) != nil || !slideEventCodes[ev.Code] {
 		return
