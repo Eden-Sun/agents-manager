@@ -92,15 +92,24 @@ test('標籤和時間是浮在條上緣、跟訊息時間同一套樣式的小�
   assert.deepEqual([...cap.children].map((c) => c.className), ['lastq-tag', 'lastq-time'])
   assert.equal(document.querySelector('.lastq-body > .lastq-text')!.textContent, '短問題')
   const css = readFileSync(new URL('./chatPanel.css', import.meta.url), 'utf8')
-  assert.match(css, /\.lastq-cap,\s*\.lastq-text \{\s*display: contents;/)
+  assert.match(css, /\n\.lastq-text \{\s*display: contents;/)
   assert.ok(document.querySelector('.lastq > .lastq-shine'))
   assert.match(css, /\.lastq-shine \{[^}]*overflow: hidden;[^}]*border-radius: inherit;/)
   assert.doesNotMatch(css, /background-position/)
   const phone = css.slice(css.indexOf('.lastq-host {'))
   assert.ok(cap.classList.contains('msg-time'), '沿用訊息時間的字級與顏色')
-  const capRule = phone.match(/\n  \.lastq-cap \{([^}]*)\}/)![1]
+  const capRules = [...css.matchAll(/\.lastq-cap \{([^}]*)\}/g)]
+  assert.equal(capRules.length, 1, '桌機和手機共用同一條規則')
+  const capRule = capRules[0][1]
   assert.match(capRule, /position: absolute;[^}]*bottom: 100%;[^}]*right: 4px;/)
   assert.doesNotMatch(capRule, /background|border|font-size|color|font-weight/)
-  assert.match(phone, /\.lastq-tag,\s*\.lastq-time \{\s*font: inherit;\s*color: inherit;/)
+  assert.doesNotMatch(css, /\.lastq-(tag|time)\b/, '標籤和時間不再有自己的樣式')
   assert.match(phone, /\.lastq \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;[^}]*overflow: visible;/)
+})
+
+test('桌機：浮窗不裁掉上緣外的標籤，全高展開時上緣留得下標籤', () => {
+  const css = readFileSync(new URL('./chatPanel.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css.match(/\n\.lastq \{([^}]*)\}/)![1], /overflow/)
+  assert.match(css.match(/\n\.lastq-slot \{([^}]*)\}/)![1], /padding: 18px /)
+  assert.match(css.match(/\n\.lastq-body \{([^}]*)\}/)![1], /overflow: hidden;/)
 })

@@ -524,7 +524,7 @@
   z-index: 14;
   margin: 0 auto;
   max-width: var(--chat-max);
-  padding: 8px 28px 10px;
+  padding: 18px 28px 10px;
   box-sizing: border-box;
   pointer-events: none;
   display: flex;
@@ -535,7 +535,6 @@
 .lastq {
   pointer-events: auto;
   position: relative;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -586,39 +585,19 @@
   min-width: 0;
 }
 
-.lastq-cap,
 .lastq-text {
   display: contents;
 }
 
-.lastq-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--bubble-user-text);
+.lastq-cap {
+  display: flex;
+  gap: 4px;
+  position: absolute;
+  bottom: 100%;
+  right: 4px;
+  line-height: 14px;
   white-space: nowrap;
-}
-
-.lastq-tag::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: blink 1.2s ease-in-out infinite;
-}
-
-.lastq-time {
-  font-size: 11px;
-  color: rgb(255 255 255 / 0.7);
-  font-variant-numeric: tabular-nums;
-}
-
-.lastq-hint,
-.lastq-x {
-  margin-left: auto;
+  pointer-events: none;
 }
 
 .lastq-hint {
@@ -631,6 +610,7 @@
 
 .lastq-x {
   flex: none;
+  margin-left: auto;
   width: 22px;
   height: 22px;
   display: grid;
@@ -818,27 +798,6 @@
 
   .lastq-hint {
     display: none;
-  }
-
-  .lastq-cap {
-    display: flex;
-    gap: 4px;
-    position: absolute;
-    bottom: 100%;
-    right: 4px;
-    line-height: 14px;
-    white-space: nowrap;
-    pointer-events: none;
-  }
-
-  .lastq-tag,
-  .lastq-time {
-    font: inherit;
-    color: inherit;
-  }
-
-  .lastq-tag::before {
-    content: none;
   }
 
   .lastq .lastq-x {
