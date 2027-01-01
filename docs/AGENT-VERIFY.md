@@ -16,7 +16,7 @@
 | web | `check.sh quick` 一次 | 不重跑 | 只有 web 段 | 安靜時 |
 | ops 腳本 | `check.sh quick` 一次 | 不重跑 | 只有 ops 段 | 安靜時 |
 | Go（含只改測試檔） | `check.sh quick` 一次 | 不重跑 | 只有 go 段：靜態檢查全樹；測試只跑改到的套件、直接 import 它們的、挑出的 `cmd` 測試，加固定守門套件 | 安靜時 |
-| 核心路徑：`schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum`、`testdata` 等 Go 會讀的非 `.go` 檔 | `check.sh quick`（自動退回 `changed`） | `check.sh changed` 一次 | go 段跑全部套件 | 當下的 go 段 |
+| 核心路徑：`schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum`、套件挑選對不到的檔案（見下「套件挑選」） | `check.sh quick`（自動退回 `changed`） | `check.sh changed` 一次 | go 段跑全部套件 | 當下的 go 段 |
 | CI／檢查腳本：`check.sh`、`race-shards.sh`、`check-go-*.sh`、`ci-rules.tsv`、`ci-changed-parts.sh`、`ci-go-guards.txt`、`ubuntu-ci.sh`；沒有規則的路徑 | 同上 | `check.sh changed` 一次 | 命中的段（沒有規則的路徑四段都跑），go 段跑全部套件 | 當下的 go 段 |
 
 - **lead 不重跑 worker 在同一個 commit 跑過的檢查**。只有三種情況跑一次 `check.sh changed`：合併帶進別人對同一批套件的改動、合併有衝突、改到上表最後兩列。
@@ -31,6 +31,12 @@
 - **`quick` 與 `changed` 各跑什麼**（`scripts/check.sh quick`／`scripts/check.sh changed`）：
   - `scripts/check.sh quick`：偵測改動範圍與靜態檢查（`gofmt`、`go vet`、`staticcheck`、`exhaustive`、三平台 build、web typecheck／lint／test／build）與 `changed` 相同；Go 測試只對**改動的套件與直接 import 它們的套件**跑 `-race`（`GOMAXPROCS=4 -p=4 -parallel=4`），`cmd/agents-managerd-go` 只跑相關測試且不開 `-race`（改到 `cmd` 核心檔時不開 `-race` 跑整個 `cmd`）。改到 `schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum` 或 `full` 時自動退回 `changed`。最多 3 份同時跑，不進重型排隊。
   - `scripts/check.sh changed`（issue #716）：維持既有完整受影響測試（含遞移相依與 `cmd/agents-managerd-go` 5 片 `-race`），什麼時候由 lead 跑見上表。隔了一層以上的跨模組影響由 `ubuntu-ci` 的全部測試補齊。
+- **套件挑選**（`scripts/check-go-affected.sh`，`quick` 與 `changed` 共用同一份 import 圖）：圖是 linux、linux＋`race`、darwin、windows 四次 `go list` 的聯集。
+  - 非測試的 `.go` 或 `//go:embed` 檔改到套件 P：`changed` 跑「沿非測試 import 往上的全部套件」，再加上測試 import 到這些套件的套件（後者不再往上擴）。`quick` 只取 P 與直接 import（含測試 import）P 的套件。
+  - 只改 `_test.go`、`testdata/` 或測試才 embed 的檔：只跑 P 自己。
+  - 別的套件用路徑讀的檔案列在 `scripts/go-cross-reads.tsv`（`<路徑>|<讀它的套件>|code 或 test`），改到就一起選。漏列時 `internal/repoguard` 會紅並印出要加的列。掃描只看得到字面路徑；用 `runtime.Caller` 的套件要另外列在 `crossreads_test.go`。
+  - 改到 `cmd` 的 `testdata`、embed 檔或它讀的別人檔案時，`quick` 跑整個 `cmd`。
+  - 任何一項不能確定就跑全部套件：其他非 `.go` 檔、整個套件目錄不見、`testdata` 沒有所屬套件、樹裡有 `//go:linkname`、`go list` 失敗、清單檔不存在。
 - **公平排隊與負載閘**（`scripts/check-queue.sh`＋`scripts/wait-load.sh`，issue #813）：`changed` 在負載閘前先進入 `~/.cache/agents-manager/check-queue` 的先來後到（FIFO）排隊，一次只放行一份重型檢查，依票號順序印出排隊名次與目前執行者；持有者或排隊者異常終止（含 `kill -9`）時由核心自動釋放 `flock`（macOS 沒有 `flock` 指令時退回 `python3 fcntl.flock`），逾時（預設 1800 秒，可用 `CHECK_QUEUE_TIMEOUT` 調）印明原因並回 124。`quick` 不進重型排隊，改用獨立的 3 個名額（`CHECK_QUICK_SLOTS=3`）。排到之後再過 `CHECK_MAX_LOAD=16` 負載閘（不調高負載門檻），本機跑重工作前也可接 `scripts/wait-load.sh --max 16 && …`。逾時（`CHECK_LOAD_TIMEOUT`／`--timeout`，預設 1800 秒）一律回非 0、後面的指令不跑——手寫迴圈逾時回成功、在 load≈152 照跑的事故就是這樣來的（#789）。記憶體一樣有閘（issue #1783）：`scripts/wait-load.sh --min-free-mem <百分比>` 等可用記憶體夠（macOS 另要壓力不是 critical；warn 在 mac_builder 是常態，放行）才放行。
 - **正式版建置優先**（使用者 2026-12-17）：`daemon-update-kick.sh` 建置期間寫 `~/.cache/agents-manager/deploy-building`，`scripts/wait-load.sh`（含 `CHECK_MAX_LOAD` 負載閘）與 PATH 上 `go` 包裝的 test／vet 名額都會等它消失才開新的（超過 30 分鐘的標記視為殘留）；已在跑的測試 CPU 權重 20，讓給建置。負載閘門檻用 16，不用 40。
 - **Go 段走本機沙箱**：`scripts/check.sh` 的 go 段與單獨跑的 Go 指令都經 PATH 上的 `go` 包裝在本機 bwrap 沙箱跑，包括整套 `-race`（見 BUILD-CACHE「本機名額」；只有 go 部分的 `changed` 仍照常等 `CHECK_MAX_LOAD` 負載閘）。`check.sh` 的 race 步把最大套件 `cmd/agents-managerd-go` 按 `scripts/race-weights.tsv` 的秒數分 5 片跑（與其餘套件並行、每片與每套件 `-timeout 20m`，輸出整段依序印；清單為空或任一片紅就失敗）—單套件整跑在 `-race` 下超過 Go 預設 10m 上限，與 CI 的 `daemon_main` 分片同一規則。

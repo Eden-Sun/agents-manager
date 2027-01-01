@@ -9,21 +9,15 @@ if ! command -v go >/dev/null 2>&1; then
 fi
 cd "$root/godaemon"
 
-dirs=()
+files=()
 cmd_test_files=()
 cmd_non_test_files=()
 fallback_reason=""
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if [[ "$f" != godaemon/* ]]; then
-        parts="$(printf '%s\n' "$f" | bash "$root/scripts/ci-changed-parts.sh")"
-        if grep -qx -e go -e full <<<"$parts"; then
-            fallback_reason="$f"
-            break
-        fi
-        continue
-    fi
+    files+=("$f")
+    [[ "$f" == godaemon/* ]] || continue
     rel="${f#godaemon/}"
     case "$rel" in
         go.mod | go.sum)
@@ -46,19 +40,7 @@ while IFS= read -r f; do
             fallback_reason="ports (${rel})"
             break
             ;;
-        *.go) ;;
-        *)
-            fallback_reason="$rel"
-            break
-            ;;
     esac
-    case "/$rel" in
-        */testdata/*)
-            fallback_reason="$rel"
-            break
-            ;;
-    esac
-    dirs+=("$root/godaemon/$(dirname "$rel")")
     case "$rel" in
         cmd/agents-managerd-go/*_test.go)
             cmd_test_files+=("$root/godaemon/$rel")
@@ -74,26 +56,9 @@ if [ -n "$fallback_reason" ]; then
     exit 0
 fi
 
-[ "${#dirs[@]}" -gt 0 ] || exit 0
+[ "${#files[@]}" -gt 0 ] || exit 0
 
-dirs_json="$(printf '%s\n' "${dirs[@]}" | jq -R . | jq -s -c 'unique')"
-graph="$(go list -json ./... | jq -s -c '[.[] | {ip: .ImportPath, dir: .Dir, deps: ((.Imports // []) + (.TestImports // []) + (.XTestImports // []))}]')"
-
-plan="$(jq -r --argjson d "$dirs_json" '
-  . as $all
-  | ([ $all[] | select(.dir as $x | any($d[]; . == $x)) | .ip ]) as $seed
-  | if ($seed | length) == 0 or ([ $d[] | select(. as $x | all($all[]; .dir != $x)) ] | length) > 0
-    then "FALLBACK unmapped-go-dir"
-    else
-      ([ $all[] | select(any(.deps[]; . as $p | any($seed[]; . == $p))) | .ip ]) as $importers
-      | ($seed + $importers | unique) as $direct
-      | ([ $direct[] | select(endswith("/cmd/agents-managerd-go") | not) ] | sort) as $race
-      | (any($direct[]; endswith("/cmd/agents-managerd-go"))) as $has_cmd
-      | ($seed[] | "SEED " + .),
-        ($race[] | "RACE " + .),
-        (if $has_cmd then "HAS_CMD 1" else empty end)
-    end
-' <<<"$graph")"
+plan="$(printf '%s\n' "${files[@]}" | bash "$root/scripts/check-go-affected.sh" --direct)"
 
 if grep -q '^FALLBACK ' <<<"$plan"; then
     printf '%s\n' "$plan" | head -n 1
@@ -102,15 +67,22 @@ fi
 
 seed_pkgs=()
 has_cmd=0
+cmd_via=0
 while IFS= read -r line; do
     case "$line" in
         SEED\ *) seed_pkgs+=("${line#SEED }") ;;
-        RACE\ *) printf '%s\n' "$line" ;;
-        HAS_CMD\ 1) has_cmd=1 ;;
+        PKG\ */cmd/agents-managerd-go) has_cmd=1 ;;
+        PKG\ *) printf 'RACE %s\n' "${line#PKG }" ;;
+        VIA\ */cmd/agents-managerd-go) cmd_via=1 ;;
     esac
 done <<<"$plan"
 
 if [ "$has_cmd" = 0 ]; then
+    exit 0
+fi
+
+if [ "$cmd_via" = 1 ]; then
+    printf 'CMD_ALL\n'
     exit 0
 fi
 

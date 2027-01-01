@@ -7,6 +7,7 @@ scripts/race-shards.sh|web,ops,ob,go|-|__all__
 scripts/check-go-ci-plan.sh|ops,go|-|scripts/check-go-quick_test.sh
 scripts/check-go-quick.sh|ops,go|-|scripts/check-go-quick_test.sh
 scripts/check-go-affected.sh|ops,go|-|scripts/check_go_part_test.sh
+scripts/go-cross-reads.tsv|ops,go|-|scripts/check-go-quick_test.sh
 scripts/ci-go-guards.txt|ops,go|-|scripts/check-go-quick_test.sh
 scripts/flake-record.sh|web,ops,go|-|scripts/go-test-retry_test.sh,scripts/web-test-shards_test.sh,scripts/web-check-remote_test.sh
 scripts/go-test-retry_test.sh|ops|-|scripts/go-test-retry_test.sh
