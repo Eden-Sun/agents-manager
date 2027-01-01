@@ -661,21 +661,29 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		var cancel context.CancelFunc
 		startCtx, cancel = context.WithTimeout(ctx, museLaunchWait)
 		defer cancel()
-	} else if plan.ShimDir != nil {
-		line := s.d.Effects.ShimExportLine(herdr.ShQuote(*plan.ShimDir))
-		if err := client.PaneSendText(paneID, line); err != nil {
-			slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
-		}
 	}
-	if line := claudeEnvUnsetLine(bot, plan.Env); line != "" {
-		if err := client.PaneSendText(paneID, line); err != nil {
-			if muse.IsMetaAPIBot(bot.Kind, bot.Model) {
-				g.cleanup()
-				return "", "", "", up(err)
+	prepare := func() error {
+		if museClient == nil && plan.ShimDir != nil {
+			line := s.d.Effects.ShimExportLine(herdr.ShQuote(*plan.ShimDir))
+			if err := client.PaneSendText(paneID, line); err != nil {
+				slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
 			}
-			slog.Warn("could not unset inherited anthropic env in the pane", "bot", bot.Name, "pane", paneID, "error", err)
 		}
+		if line := claudeEnvUnsetLine(bot, plan.Env); line != "" {
+			if err := client.PaneSendText(paneID, line); err != nil {
+				if muse.IsMetaAPIBot(bot.Kind, bot.Model) {
+					return err
+				}
+				slog.Warn("could not unset inherited anthropic env in the pane", "bot", bot.Name, "pane", paneID, "error", err)
+			}
+		}
+		return nil
 	}
+	if err := prepare(); err != nil {
+		g.cleanup()
+		return "", "", "", up(err)
+	}
+	waitSince, refused, swapped := time.Now(), uint32(0), 0
 	for attempt := uint32(0); attempt < 10; attempt++ {
 		if fence != nil {
 			cur, err := s.d.Hosts.IsCurrent(startCtx, *fence)
@@ -748,10 +756,33 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		}
 		switch {
 		case launch == nil:
+			logPaneWait(startCtx, client, paneID, refused, waitSince, true)
 			g.disarm()
 			return workspaceID, tabID, paneID, nil
 		case museClient == nil && paneNotReady(launch), museClient != nil && musePaneNotReady(launch):
 			slog.Debug("pane is not an available shell yet", "bot", bot.Name, "attempt", attempt, "error", launch)
+			refused++
+			if museClient == nil && swapped < maxPaneSwaps && paneShellInherited(startCtx, client, paneID) {
+				next, err := client.TabCreate(workspaceID, cwd, TabLabel(bot), plan.Env)
+				if err != nil {
+					g.cleanup()
+					return "", "", "", up(err)
+				}
+				slog.Warn("the new shell has older processes under its process id; using another pane", "bot", bot.Name, "pane", paneID, "next_pane", next.PaneID)
+				replacement := newPaneGuard(client, workspaceID, next.TabID, next.PaneID)
+				if err := replacement.protect(s.execUp(ctx, sqlRunPane, workspaceID, next.PaneID, next.TabID, runID)); err != nil {
+					g.cleanup()
+					return "", "", "", err
+				}
+				g.cleanup()
+				g, paneID, tabID = replacement, next.PaneID, next.TabID
+				swapped++
+				if err := prepare(); err != nil {
+					g.cleanup()
+					return "", "", "", up(err)
+				}
+				continue
+			}
 			if err := s.sleep(startCtx, time.Duration(300+200*attempt)*time.Millisecond); err != nil {
 				g.cleanup()
 				return "", "", "", up(err)
@@ -778,6 +809,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			return "", "", "", up(launch)
 		}
 	}
+	logPaneWait(startCtx, client, paneID, refused, waitSince, false)
 	g.cleanup()
 	return "", "", "", upstream(fmt.Sprintf("pane %s never became an available shell", paneID))
 }
