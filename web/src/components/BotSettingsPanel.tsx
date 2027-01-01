@@ -26,6 +26,7 @@ import { KindTag } from './KindTag'
 import { ApiModelFields } from './ModelPicker'
 import { RuntimeSettingsFields } from './RuntimeSettingsFields'
 import { KeepWarmRoundsField } from './KeepWarmRoundsField'
+import { workModeKeepsWarm } from '../lib/keepWarm'
 import { cleanSettings, firstRangeError, sameSettings } from '../lib/runtimePolicy'
 import type { RuntimeSettings } from '../api/types'
 import { computeBotPatch, effectiveForm, pruneSaved, settledKeys, type BotFormKey, type BotFormValues } from './botSettingsForm'
@@ -458,7 +459,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
               idPrefix={`bot-ov-${botId}`}
               value={overrideValue}
               inheritLabel={t('跟角色')}
-              codexNote={bot.kind === 'codex' && !bot.primary && (project?.mode === 'expert' || overrideValue.keep_warm_rounds == null)}
+              codexNote={bot.kind === 'codex' && !bot.primary && (project?.mode === 'expert' ? !workModeKeepsWarm({ kind: bot.kind, role: roleValue, runtime_override: overrideValue }, project) : overrideValue.keep_warm_rounds == null)}
               disabled={saving}
               onChange={(next) => setOverrideDraft(next)}
             />
