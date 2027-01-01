@@ -19,6 +19,7 @@ func (e *env) advisor(name, kind string) (db.Bot, db.Run) {
 	role := "advisor"
 	bot.Role, bot.IsPrimary = &role, 0
 	e.exec("UPDATE bots SET role = 'advisor', is_primary = 0 WHERE id = ?", name)
+	e.exec("UPDATE projects SET mode = 'expert' WHERE id = 'p'")
 	e.turn(bot, "t-"+name, "", "completed", isoAt(epoch), isoAt(epoch))
 	return bot, run
 }
@@ -622,4 +623,17 @@ func TestWorkModeCompactWindowOpensTwoMinutesBeforeTheSlot(t *testing.T) {
 	e.kept(bot, "k1", plus(58), "completed")
 	e.wantStep(bot, run, plus(115), StepWarmCompact)
 	e.wantStep(bot, run, plus(116).Add(time.Second), StepKeepWarm)
+}
+
+func TestWorkModeCountsOnlyInAnExpertProject(t *testing.T) {
+	e := newEnv(t)
+	bot, _ := e.advisor("a", "claude")
+	e.workMode(1)
+	for mode, want := range map[string]bool{"parent_child": false, "expert": true} {
+		e.exec("UPDATE projects SET mode = ? WHERE id = 'p'", mode)
+		got, err := e.s.workModeAdvisor(e.ctx, bot)
+		if err != nil || got != want {
+			t.Fatal(mode, got, err)
+		}
+	}
 }

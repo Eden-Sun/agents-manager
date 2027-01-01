@@ -144,7 +144,7 @@ func (s *Service) workModeAdvisor(ctx context.Context, bot db.Bot) (bool, error)
 		return false, nil
 	}
 	project, err := db.ProjectByID(ctx, s.db.DB(), bot.ProjectID)
-	if err != nil || project == nil || project.WorkMode == 0 {
+	if err != nil || project == nil || project.Mode != "expert" || project.WorkMode == 0 {
 		return false, err
 	}
 	effective, err := runtimepolicy.EffectiveRuntime(ctx, s.db.DB(), &bot)

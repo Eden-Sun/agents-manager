@@ -49,7 +49,7 @@ func (d Deps) candFor(ctx context.Context, run db.Run, sup map[string]bool) (*Ca
 		if err != nil {
 			return nil, err
 		}
-		expertAdvisor = p != nil && (p.Mode == "expert" || p.WorkMode != 0)
+		expertAdvisor = p != nil && p.Mode == "expert"
 	}
 	share, err := readQ(d, func(q db.CoreConn) (bool, error) { return db.IsShareBot(ctx, q, bot.ID) })
 	if err != nil {

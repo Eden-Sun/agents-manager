@@ -234,6 +234,9 @@ func (a apiConfigWriter) PatchProject(ctx context.Context, projectID string, pat
 		if patch.WorkMode != nil {
 			p.WorkMode = *patch.WorkMode
 		}
+		if patch.Mode != nil && *patch.Mode != "expert" {
+			p.WorkMode = false
+		}
 		if r := patch.Relocate; r != nil {
 			p.Path = r.New
 		}
