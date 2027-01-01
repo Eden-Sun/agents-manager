@@ -9,9 +9,13 @@ test('clampPreviewWidth: 下限 320、上限視窗 50%，放不下時下限優�
   assert.equal(clampPreviewWidth(700, 400), PREVIEW_COL_MIN)
 })
 
-test('defaultPreviewWidth: 視窗的 40%，仍受夾限', () => {
+test('defaultPreviewWidth: 視窗的 40%，但要讓側欄、最小聊天欄與開著的暫存欄放得下', () => {
   assert.equal(defaultPreviewWidth(1600), 640)
-  assert.equal(defaultPreviewWidth(1100), 440)
+  assert.equal(defaultPreviewWidth(1440), 576)
+  assert.equal(defaultPreviewWidth(1280), 443)
+  assert.equal(defaultPreviewWidth(1366), 518)
+  assert.equal(defaultPreviewWidth(1367), 511)
+  assert.equal(defaultPreviewWidth(1100), PREVIEW_COL_MIN)
 })
 
 test('parseOpenMap: 每顆 bot 各一格，壞資料當空、只認 true', () => {

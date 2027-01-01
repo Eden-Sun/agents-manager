@@ -817,7 +817,7 @@ claude（2.1.280 起）回合結束後在終端輸入框畫一句灰字建議，
   - **掛在 `main` 外**（同 ImageShelf）：換 bot 不 unmount，同一顆的 iframe 不重載；切對話／終端分頁也不動它。換到另一顆 bot 才換 iframe（`PreviewPanel` 以 bot id 為 key）。
     選到子 agent／team 成員或專案群聊時整欄不存在（預覽只屬於頂層 bot）。
   - **寬度可拖**：欄左緣 8px 的 `role="separator"` 手柄（Pointer capture，拖曳中 iframe 關 pointer-events，不然會被 iframe 吃掉事件），也可用 ←／→ 鍵每次 24px。
-    下限 320px、上限視窗 50%（再寬主面板擠得沒法用）、預設視窗 40%；放開才寫 localStorage（`am.previewCol.width`），視窗縮小時只在顯示端夾限、不改存的值。
+    下限 320px、上限視窗 50%（再寬主面板擠得沒法用）、預設視窗 40%，且不超過「視窗 − 側欄 − 聊天 360px − 開著的暫存欄 208px」（下限 320 優先，約 1136px 以下仍放不下；只限預設，使用者拖過的寬度照舊）；放開才寫 localStorage（`am.previewCol.width`），視窗縮小時只在顯示端夾限、不改存的值。
   - **可收合**：預設收合，原位置留一條 36px 的窄條與「◧」開關。預設收合是因為不是每個人每顆 bot 都要看預覽，別預設吃掉主面板的寬。
     **展開狀態後來改成每顆 bot 各記一份，見下面 v5**（這裡原本寫的全域旗標 `am.previewCol.open` 已經不是現況）。
   - **≤1024px（抽屜版面與手機）沒有這欄**，維持 ChatPanel 的「預覽」分頁：沒有空間開第四欄。桌機因此不再顯示那個分頁。

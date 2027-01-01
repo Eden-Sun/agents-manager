@@ -7,9 +7,17 @@ const EVENT = 'am:preview-col'
 
 export const PREVIEW_COL_MIN = 320
 export const PREVIEW_RAIL_W = 36
+const CHAT_MIN_W = 360
+const SHELF_OPEN_W = 208
+
+function sidebarWidth(viewport: number): number {
+  const [min, share, max] = viewport <= 1366 ? [248, 0.21, 280] : [288, 0.18, 344]
+  return Math.min(max, Math.max(min, viewport * share))
+}
 
 export function defaultPreviewWidth(viewport: number): number {
-  return clampPreviewWidth(Math.round(viewport * 0.4), viewport)
+  const fits = Math.floor(viewport - sidebarWidth(viewport) - CHAT_MIN_W - SHELF_OPEN_W)
+  return clampPreviewWidth(Math.min(Math.round(viewport * 0.4), fits), viewport)
 }
 
 export function clampPreviewWidth(w: number, viewport: number): number {
