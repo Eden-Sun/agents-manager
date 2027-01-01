@@ -59,6 +59,10 @@ func parentOf(parents map[string]parentRunState, bot db.Bot) *parentRunState {
 	return &st
 }
 
+func unrecordedAdoptedChild(bot db.Bot, run *db.Run) bool {
+	return bot.ManagedBy == "child" && run.Adopted != 0 && run.RuntimeRolePolicy == nil
+}
+
 func daemonURLPending(host string, bot db.Bot, run *db.Run, parent *parentRunState) bool {
 	if host == localHost || run == nil {
 		return false
@@ -88,7 +92,7 @@ func (b Builder) sharedBotFields(ctx context.Context, p db.Project, bot db.Bot, 
 	if run != nil {
 		runtimePolicy = run.RuntimeRolePolicy
 	}
-	runDrift := run != nil && RolePolicyDrifted(runtimePolicy, p.ID, p.Host, p.Mode, bot.Role)
+	runDrift := run != nil && !unrecordedAdoptedChild(bot, run) && RolePolicyDrifted(runtimePolicy, p.ID, p.Host, p.Mode, bot.Role)
 	urlPending := daemonURLPending(p.Host, bot, run, f.parent)
 	name := bot.Name
 	if bot.ManagedBy == "child" {
