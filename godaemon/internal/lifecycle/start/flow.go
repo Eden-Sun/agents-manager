@@ -676,6 +676,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			slog.Warn("could not unset inherited anthropic env in the pane", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
+	waitSince, refused := time.Now(), uint32(0)
 	for attempt := uint32(0); attempt < 10; attempt++ {
 		if fence != nil {
 			cur, err := s.d.Hosts.IsCurrent(startCtx, *fence)
@@ -748,10 +749,12 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		}
 		switch {
 		case launch == nil:
+			logPaneWait(startCtx, client, paneID, refused, waitSince, true)
 			g.disarm()
 			return workspaceID, tabID, paneID, nil
 		case museClient == nil && paneNotReady(launch), museClient != nil && musePaneNotReady(launch):
 			slog.Debug("pane is not an available shell yet", "bot", bot.Name, "attempt", attempt, "error", launch)
+			refused++
 			if err := s.sleep(startCtx, time.Duration(300+200*attempt)*time.Millisecond); err != nil {
 				g.cleanup()
 				return "", "", "", up(err)
@@ -778,6 +781,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			return "", "", "", up(launch)
 		}
 	}
+	logPaneWait(startCtx, client, paneID, refused, waitSince, false)
 	g.cleanup()
 	return "", "", "", upstream(fmt.Sprintf("pane %s never became an available shell", paneID))
 }
