@@ -1114,3 +1114,23 @@ func TestChildDoneKeepWarmPingsNeverNotifyTheParent(t *testing.T) {
 		t.Fatal(f.all(), f.lastNotice())
 	}
 }
+
+func TestChildDoneKeepWarmPingBeforeReconcileSendsNoIdleAgain(t *testing.T) {
+	t.Parallel()
+	f := newCD(t, "hook", "completed")
+	f.busy("parent-unreconciled")
+	f.notify(f.cturn)
+	f.exec("UPDATE turns SET status='completed',completed_at=? WHERE id='parent-unreconciled'", db.Now())
+	f.exec("UPDATE turns SET status='in_flight',delivery='ok',delivery_verified=1,run_id=? WHERE conversation_id=? AND client_request_id=?", f.parentRun, f.parentConv, f.base())
+	time.Sleep(20 * time.Millisecond)
+	f.exec("UPDATE runs SET agent_status='working' WHERE id=?", f.childRun)
+	f.notify(f.cturn)
+	ping := f.addTurn("pong")
+	f.exec("UPDATE turns SET queue_class='daemon',client_request_id='keep-warm:a' WHERE id=?", ping)
+	f.exec("UPDATE runs SET agent_status='idle',agent_status_since=? WHERE id=?", db.Now(), f.childRun)
+	f.notify(ping)
+	f.sweep()
+	if n := f.all(); n != 1 {
+		t.Fatal(n, f.lastNotice())
+	}
+}

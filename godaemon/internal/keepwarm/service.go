@@ -219,8 +219,8 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 	if receipt != nil && (lastCompact == nil || receipt.After(*lastCompact)) {
 		lastCompact = receipt
 	}
-	if IsWarmCompactEcho(anchorT, lastCompact) {
-		return nil, nil
+	if called, err := s.calledSinceCompactEcho(ctx, bot.ID, anchorT, lastCompact); err != nil || !called {
+		return nil, err
 	}
 	compacted := lastCompact != nil && lastCompact.After(anchorT)
 	minPct := tuning.MinContextPct

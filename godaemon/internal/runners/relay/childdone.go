@@ -424,7 +424,14 @@ func (d *Deps) notifyLocked(ctx context.Context, c *cdChildRow, background bool)
 			return nil
 		}
 	}
+	pinged, err := d.boolQ(ctx, cdLatestIsPing, c.ID)
+	if err != nil {
+		return err
+	}
 	ss := nullable(c.StatusSince)
+	if pinged {
+		ss = nullable(nil)
+	}
 	if err := d.exec(ctx, cdSetIdle, latest.ID, ss, ss, ss, latest.CompletedAt, latest.ID, c.ID); err != nil {
 		return err
 	}
