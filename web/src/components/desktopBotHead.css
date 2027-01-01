@@ -99,14 +99,3 @@
     max-width: 14em;
   }
 }
-
-@media (width > 640px) {
-  .bot-head .main-title[data-squeezed] .main-title-sub > .model-tag {
-    display: block;
-    flex: 0 1 auto;
-    min-width: 48px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-}

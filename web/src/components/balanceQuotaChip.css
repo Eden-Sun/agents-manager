@@ -221,8 +221,8 @@ button.quota-pop-balance:hover {
   }
 }
 
-.quota-open[data-fit] ~ .quota-api-group[data-count='3'],
-.quota-open[data-fit] ~ .quota-api-group[data-count='4'] {
+.quota-open[data-desktop] ~ .quota-api-group[data-count='3'],
+.quota-open[data-desktop] ~ .quota-api-group[data-count='4'] {
   display: grid;
   grid-template-columns: auto auto;
   align-content: center;
@@ -230,15 +230,15 @@ button.quota-pop-balance:hover {
   row-gap: 4px;
 }
 
-.quota-open[data-fit] ~ .quota-api-group[data-count='3'] .quota-balance,
-.quota-open[data-fit] ~ .quota-api-group[data-count='4'] .quota-balance,
-.quota-open[data-fit] ~ .quota-api-group[data-count='3'] .quota-balance .kind-glyph,
-.quota-open[data-fit] ~ .quota-api-group[data-count='4'] .quota-balance .kind-glyph {
+.quota-open[data-desktop] ~ .quota-api-group[data-count='3'] .quota-balance,
+.quota-open[data-desktop] ~ .quota-api-group[data-count='4'] .quota-balance,
+.quota-open[data-desktop] ~ .quota-api-group[data-count='3'] .quota-balance .kind-glyph,
+.quota-open[data-desktop] ~ .quota-api-group[data-count='4'] .quota-balance .kind-glyph {
   font-size: 11px;
 }
 
-.quota-open[data-fit] ~ .quota-api-group[data-count='3'] .quota-balance,
-.quota-open[data-fit] ~ .quota-api-group[data-count='4'] .quota-balance {
+.quota-open[data-desktop] ~ .quota-api-group[data-count='3'] .quota-balance,
+.quota-open[data-desktop] ~ .quota-api-group[data-count='4'] .quota-balance {
   height: 14px;
   line-height: 14px;
 }

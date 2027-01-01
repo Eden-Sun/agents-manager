@@ -181,7 +181,6 @@ const dict: Dict = {
   '尚未取得（啟動一個 {kind} bot 後回報）': 'Not obtained yet (will report after starting a {kind} bot)',
   '所有{title}': 'All {title}',
   '看全部（{count}）': 'View all ({count})',
-  '還有 {n} 個帳號放不下，點一下看全部': '{n} more accounts do not fit; click to see all',
   '更新於 {time} · ↻ 是距離重置還有多久': 'Updated at {time} · ↻ is time until reset',
   'AGY（{who}）7d 額度已重置，自動開窗失敗：{error}': 'AGY ({who}) 7d quota reset; automatic kick-start failed: {error}',
   '（下次重置 {time}）': '(next reset {time})',

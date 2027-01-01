@@ -34,7 +34,7 @@ test('2x2 格線只在桌機，沒有 Muse 虛線框樣式', () => {
   const gridRules = [...css.matchAll(/([^{}]+)\{[^{}]*(?:grid-template-columns|font-size:\s*11px|height:\s*14px)[^{}]*\}/g)]
   assert.ok(gridRules.length >= 3)
   for (const [, selectors] of gridRules) {
-    for (const selector of selectors.split(',')) assert.match(selector, /\.quota-open\[data-fit\] ~ \.quota-api-group\[data-count='[34]'\]/)
+    for (const selector of selectors.split(',')) assert.match(selector, /\.quota-open\[data-desktop\] ~ \.quota-api-group\[data-count='[34]'\]/)
   }
   assert.doesNotMatch(css, /\.muse-gopaid/)
   assert.doesNotMatch(css, /dashed/)

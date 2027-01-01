@@ -1358,87 +1358,16 @@
   text-decoration: line-through;
 }
 
-.main-head .quota-open[data-fit] {
-  overflow: hidden;
+.main-head .quota-open[data-desktop] {
+  scrollbar-width: none;
 }
 
-.quota-open[data-fit] > .quota-hp {
-  padding-inline: 2px;
-}
-
-.quota-open[data-fit] > .quota-hp.no-reading {
-  padding-inline: 3px;
-}
-
-.quota-open[data-fit] > .quota-hp:last-child {
-  margin-right: 0;
-}
-
-.quota-open[data-fit] > .quota-hp[data-overflow] {
+.main-head .quota-open[data-desktop]::-webkit-scrollbar {
   display: none;
 }
 
-.quota-more {
-  flex: none;
-  align-self: center;
-  box-sizing: border-box;
-  width: 36px;
-  margin: 0 2px;
-  padding: 3px 0;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.quota-more:hover {
-  color: inherit;
-}
-
-.quota-more:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 @media (width > 640px) {
-  .main-head > .quota-strip:has(> .quota-open[data-fit]) {
-    max-width: none;
-  }
-
-  .main-head .quota-open[data-fit] {
-    flex: 1 1 auto;
-  }
-
-  .main-head .quota-open[data-fit] > .quota-update {
-    margin-left: 0;
-  }
-
-  .main-head .quota-open[data-fit][data-grow] > .quota-hp:not(:is(.no-reading, .exhausted-mini:not(:has(> .q-mini-rows)))) {
-    flex: 1 0 auto;
-    justify-content: center;
-  }
-
-  .main-head .quota-open[data-fit][data-grow]:not(:has(> .quota-hp:not([data-overflow], :is(.no-reading, .exhausted-mini:not(:has(> .q-mini-rows)))))) > :is(.quota-hp:not([data-overflow]), .quota-more) {
-    flex: 1 0 auto;
-    justify-content: center;
-  }
-
-  .main-head .quota-open[data-fit][data-grow] > .quota-hp > :is(.q-cell-stack, .q-cell-body, .q-mini-rows),
-  .main-head .quota-open[data-fit][data-grow] .quota-bars-open > .q-cell-body,
-  .main-head .quota-open[data-fit][data-grow] .q-cell-body > .q-rows {
-    flex: 1 1 auto;
-  }
-
-  .main-head .quota-open[data-fit][data-grow] .q-cell-body > .q-rows {
-    grid-template-columns: max-content minmax(34px, 1fr) max-content max-content;
-  }
-
-  .main-head .quota-open[data-fit][data-grow] > .quota-hp.agy .q-cell-body > .q-rows {
-    grid-template-columns: max-content minmax(33px, 1fr) max-content max-content;
+  .main-head > .quota-strip:has(> .quota-open[data-desktop]) {
+    max-width: max-content;
   }
 }
