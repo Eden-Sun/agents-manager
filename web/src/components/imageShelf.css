@@ -52,17 +52,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .shelf-outbox-slot:empty {
   display: none;
-}
-
-@media (width > 1024px) {
-  .shelf.with-expired.open {
-    width: 252px;
-  }
 }
 
 .shelf-expired-badge {

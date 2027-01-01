@@ -123,7 +123,6 @@ test('桌面：已過期 pill 在標題列同一行，點開看得到過期清�
   await mount(<ImageShelf />)
   await until(() => pill() !== null, '已過期 pill 出現')
   assert.ok(pill()!.closest('.shelf-head'), 'pill 應在 .shelf-head 標題列裡')
-  assert.ok(document.querySelector('.shelf.with-expired'), '有過期檔時暫存區加寬')
   assert.ok(document.querySelector('.shelf-body .outbox-head'), 'bot 給你的檔案列仍在標題列下一列')
   assert.match(pill()!.textContent ?? '', /已過期 2/)
   await click(pill()!)
@@ -254,4 +253,34 @@ test('防溢：outboxFiles.css 的檔名夾限兩行、meta 文字可省略', ()
   assert.match(css, /\.outbox-name\s*\{[^}]*line-clamp:\s*2/)
   assert.match(css, /\.outbox-meta-text\s*\{[^}]*text-overflow:\s*ellipsis/)
   assert.match(css, /\.outbox-expired-pill\s*\{/)
+})
+
+const widthRules = (el: Element) => {
+  const css = ['../styles.css', './imageShelf.css', './outboxFiles.css']
+    .map((f) => readFileSync(new URL(f, import.meta.url), 'utf8'))
+    .join('\n')
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selector, body]) => {
+    const width = body.match(/(?:^|[;\s])width:\s*([^;]+);/)?.[1]
+    const s = selector.trim()
+    if (!width || !/^\.shelf[.\w-]*$/.test(s) || !el.matches(s)) return []
+    return [`${s}=${width}`]
+  })
+}
+
+test('開著的暫存欄寬度固定：有沒有過期檔、幾個檔案都一樣', async () => {
+  const seen: string[][] = []
+  for (const [live, expired] of [[0, 0], [1, 0], [3, 1], [1, 111]]) {
+    width = 1600
+    installMatchMedia()
+    localStorage.setItem('am.shelf.open', '1')
+    liveFiles = Array.from({ length: live }, (_, i) => liveFile(`l${i}.txt`))
+    expiredFiles = Array.from({ length: expired }, (_, i) => expiredFile(`e${i}.txt`, 10, 60))
+    seedBot()
+    await mount(<ImageShelf />)
+    await until(() => document.querySelector('.shelf.open') !== null && (expired === 0 || pill() !== null), '暫存欄')
+    seen.push(widthRules(document.querySelector('.shelf.open')!))
+    await unmountAll()
+    resetStoreForTest()
+  }
+  for (const rules of seen) assert.deepEqual(rules, ['.shelf.open=252px', '.shelf.open=auto'])
 })

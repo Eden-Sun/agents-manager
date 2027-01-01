@@ -225,7 +225,7 @@ export function ImageShelf() {
   return (
     <aside
       ref={shelfRef}
-      className={`shelf${open ? ' open' : ''}${count > 0 ? ' has-items' : ''}${expiredCount > 0 ? ' with-expired' : ''}${drop.over ? ' dropping' : ''}${!open && fileDrag ? ' armed' : ''}`}
+      className={`shelf${open ? ' open' : ''}${count > 0 ? ' has-items' : ''}${drop.over ? ' dropping' : ''}${!open && fileDrag ? ' armed' : ''}`}
       aria-label={t("檔案暫存區")}
       onPaste={(e) => {
         const imgs = Array.from(e.clipboardData?.files ?? [])
