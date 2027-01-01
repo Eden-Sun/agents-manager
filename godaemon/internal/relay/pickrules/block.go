@@ -91,9 +91,9 @@ func exhaustedWindow(in BlockInput, first bool) string {
 		return DropFiveHour
 	case full(qm.SevenDay, view.SevenDay):
 		return DropSevenDay
-	case in.Kind == "claude" && strings.Contains(lower, "fable") && weeklyAtZero(view.Fable, in.Now):
+	case in.Kind == "claude" && strings.Contains(lower, "fable") && weeklyAtZero(view.UsableWeekly(view.Fable, in.Now), in.Now):
 		return DropSevenDay
-	case strings.Contains(lower, "argon") && weeklyAtZero(view.ArgonWeekly, in.Now):
+	case strings.Contains(lower, "argon") && weeklyAtZero(view.UsableWeekly(view.ArgonWeekly, in.Now), in.Now):
 		return DropSevenDay
 	}
 	return ""

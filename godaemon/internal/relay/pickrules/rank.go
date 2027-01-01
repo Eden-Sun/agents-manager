@@ -111,7 +111,7 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 		blocked = DropLimitHit
 	case !noFiveHour && view.Exhausted(qm.FiveHour, now):
 		blocked = DropFiveHour
-	case slices.ContainsFunc(weekly, func(w *qm.Window) bool { return weeklyAtZero(w, now) }):
+	case slices.ContainsFunc(weekly, func(w *qm.Window) bool { return weeklyAtZero(view.UsableWeekly(w, now), now) }):
 		blocked = DropSevenDay
 	}
 	out := Reading{Blocked: blocked}

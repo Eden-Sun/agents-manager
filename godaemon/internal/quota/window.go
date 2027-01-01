@@ -106,9 +106,9 @@ func (q *Quota) windowOf(b Bucket) *Window {
 	return nil
 }
 
-func (q *Quota) readingOlderThanWindow(b Bucket, now time.Time) bool {
+func (q *Quota) readingOlderThan(w *Window, length time.Duration, now time.Time) bool {
 	var observed *time.Time
-	if w := q.windowOf(b); w != nil && w.ObservedAt != nil {
+	if w != nil && w.ObservedAt != nil {
 		if t, ok := ParseUTC(*w.ObservedAt); ok {
 			observed = &t
 		}
@@ -121,15 +121,19 @@ func (q *Quota) readingOlderThanWindow(b Bucket, now time.Time) bool {
 	if observed == nil {
 		return true
 	}
-	return now.Sub(*observed) >= b.Len()
+	return now.Sub(*observed) >= length
 }
 
 func (q *Quota) UsableWindow(b Bucket, now time.Time) *Window {
-	w := q.windowOf(b)
-	if w == nil {
-		return nil
-	}
-	if w.ResetsAt == nil && q.readingOlderThanWindow(b, now) {
+	return q.usable(q.windowOf(b), b.Len(), now)
+}
+
+func (q *Quota) UsableWeekly(w *Window, now time.Time) *Window {
+	return q.usable(w, SevenDayLen, now)
+}
+
+func (q *Quota) usable(w *Window, length time.Duration, now time.Time) *Window {
+	if w == nil || w.ResetsAt == nil && q.readingOlderThan(w, length, now) {
 		return nil
 	}
 	return w
