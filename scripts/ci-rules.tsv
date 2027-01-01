@@ -12,6 +12,7 @@ scripts/ci-go-guards.txt|ops,go|-|scripts/check-go-quick_test.sh
 scripts/go-test-mtimes.py|ops,go|-|scripts/go-test-reuse_test.sh
 scripts/go-uncached.txt|ops,go|-|scripts/go-test-reuse_test.sh
 scripts/check-stats.sh|ops,go|-|scripts/check-go-quick_test.sh
+scripts/go-test-reuse_test.sh|ops,go|-|scripts/go-test-reuse_test.sh
 scripts/flake-record.sh|web,ops,go|-|scripts/go-test-retry_test.sh,scripts/web-test-shards_test.sh,scripts/web-check-remote_test.sh
 scripts/go-test-retry_test.sh|ops|-|scripts/go-test-retry_test.sh
 scripts/ops/lint-shell-vars.sh|ops|-|@default
