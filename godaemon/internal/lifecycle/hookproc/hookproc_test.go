@@ -65,7 +65,20 @@ type fakeHost struct {
 	moved      bool
 	dir        string
 	unreadable bool
+	ids        hostIDs
+	identity   *string
 }
+
+type hostIDs struct {
+	detected bool
+	byName   map[string]quota.IdentityCfg
+}
+
+func (i hostIDs) IdentityForHost(_, name string) (quota.IdentityCfg, bool) {
+	cfg, ok := i.byName[name]
+	return cfg, ok
+}
+func (i hostIDs) HostToolsDetected(string) bool { return i.detected }
 
 func (h fakeHost) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
 	if h.moved {
@@ -166,11 +179,11 @@ func (h fakeHost) AfterAPIStopFailure(_ ports.BotID, run ports.RunID) {
 func (h fakeHost) ScheduleDeferredPass(host string)                         { h.add("deferred %s", host) }
 func (h fakeHost) AdoptStatuslineModel(context.Context, db.Run, any)        {}
 func (h fakeHost) HostTools(context.Context) map[string]tools.HostTools     { return nil }
-func (h fakeHost) IdentityForRun(db.Bot, *db.Run) *string                   { return nil }
+func (h fakeHost) IdentityForRun(db.Bot, *db.Run) *string                   { return h.identity }
 func (h fakeHost) SetQuota(_ context.Context, _, key string, _ quota.Quota) { h.add("quota %s", key) }
 func (h fakeHost) AgyContextWindow(context.Context) uint64                  { return 1_000_000 }
-func (h fakeHost) QuotaBaseForHost(context.Context, string, string, *string) string {
-	return "claude"
+func (h fakeHost) ResolveQuotaBase(_ context.Context, host, kind string, identity *string) (string, error) {
+	return quota.ResolveQuotaBase(h.ids, host, kind, identity)
 }
 
 type fakeInterrupts struct {
@@ -633,6 +646,39 @@ func TestStatusLineCompactionAndSubagentEventsLandOnTheRun(t *testing.T) {
 	}
 	e.send("c", "claude", `{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"x"}`)
 	if got := e.one("SELECT json_extract(subagent_json,'$.event') || json_extract(subagent_json,'$.agent_id') FROM runs WHERE id='rc'"); got != "starta1" {
+		t.Fatal(got)
+	}
+}
+
+func TestAStatusLineQuotaWaitsUntilTheHostsIdentitiesAreKnown(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	cc0, cc1 := "cc0", "cc1"
+	line := `{"hook_event_name":"StatusLine","status_line":"x","rate_limits":{"seven_day":{"used_percentage":17}}}`
+	keys := func() (out []string) {
+		for _, c := range e.log.all() {
+			if key, ok := strings.CutPrefix(c, "quota "); ok {
+				out = append(out, key)
+			}
+		}
+		return out
+	}
+	e.host.identity = &cc0
+	e.send("c", "claude", line)
+	if got := keys(); len(got) != 0 {
+		t.Fatalf("a reading was filed under a guessed account: %v", got)
+	}
+	e.host.identity = nil
+	e.send("c", "claude", line)
+	e.host.ids = hostIDs{detected: true, byName: map[string]quota.IdentityCfg{
+		"cc0": {Name: "cc0", Kind: "claude"},
+		"cc1": {Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/x"}},
+	}}
+	e.host.identity = &cc0
+	e.send("c", "claude", line)
+	e.host.identity = &cc1
+	e.send("c", "claude", line)
+	if got := strings.Join(keys(), ","); got != "claude,claude,claude:cc1" {
 		t.Fatal(got)
 	}
 }

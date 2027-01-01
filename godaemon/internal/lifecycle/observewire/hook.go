@@ -223,8 +223,8 @@ func (h hookHost) IdentityForRun(bot db.Bot, run *db.Run) *string {
 	return runquota.IdentityForRun(bot, run)
 }
 
-func (h hookHost) QuotaBaseForHost(_ context.Context, host, kind string, identity *string) string {
-	return quota.QuotaBaseForHost(h.d.QuotaIDs, host, kind, identity)
+func (h hookHost) ResolveQuotaBase(_ context.Context, host, kind string, identity *string) (string, error) {
+	return quota.ResolveQuotaBase(h.d.QuotaIDs, host, kind, identity)
 }
 
 func (h hookHost) SetQuota(_ context.Context, host, key string, q quota.Quota) {

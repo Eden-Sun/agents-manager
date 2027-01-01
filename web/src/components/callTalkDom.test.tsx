@@ -114,7 +114,6 @@ test('往上捲在看舊句子時，新句子不會擠掉最上面的，看的�
   Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => rows().length * 20 })
   box.getBoundingClientRect = () => rect(0, 100)
   const proto = HTMLParagraphElement.prototype
-  const original = proto.getBoundingClientRect
   proto.getBoundingClientRect = function (this: HTMLElement) {
     return rect(rows().indexOf(this) * 20 - box.scrollTop, 20)
   }
@@ -144,7 +143,8 @@ test('往上捲在看舊句子時，新句子不會擠掉最上面的，看的�
     await next(talk(90))
     assert.equal(box.scrollTop, rows().length * 20)
   } finally {
-    proto.getBoundingClientRect = original
+    Reflect.deleteProperty(proto, 'getBoundingClientRect')
+    assert.equal(Object.hasOwn(proto, 'getBoundingClientRect'), false)
   }
 })
 

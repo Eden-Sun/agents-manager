@@ -27,6 +27,7 @@ test('沒被夾掉的提問：展開鈕不宣告 aria-expanded（點了是捲到
 
 test('被夾掉的提問：收合時 aria-expanded=false，點開後變 true', async () => {
   const proto = HTMLElement.prototype
+  const ownClientHeight = Object.getOwnPropertyDescriptor(proto, 'clientHeight')!
   Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 200 })
   Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 40 })
   try {
@@ -38,7 +39,7 @@ test('被夾掉的提問：收合時 aria-expanded=false，點開後變 true', a
     assert.equal(document.querySelector('.lastq-body')!.getAttribute('aria-expanded'), 'true', '展開後宣告 true')
   } finally {
     delete (proto as { scrollHeight?: number }).scrollHeight
-    delete (proto as { clientHeight?: number }).clientHeight
+    Object.defineProperty(proto, 'clientHeight', ownClientHeight)
   }
 })
 
@@ -52,6 +53,7 @@ test('關閉鈕收掉提問浮窗', async () => {
 
 test('被夾掉的提問：第一下展開，第二下才捲到那則', async () => {
   const proto = HTMLElement.prototype
+  const ownClientHeight = Object.getOwnPropertyDescriptor(proto, 'clientHeight')!
   Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 200 })
   Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 40 })
   let jumps = 0
@@ -69,7 +71,7 @@ test('被夾掉的提問：第一下展開，第二下才捲到那則', async ()
     assert.equal(jumps, 1, '第二下捲到這則')
   } finally {
     delete (proto as { scrollHeight?: number }).scrollHeight
-    delete (proto as { clientHeight?: number }).clientHeight
+    Object.defineProperty(proto, 'clientHeight', ownClientHeight)
   }
 })
 

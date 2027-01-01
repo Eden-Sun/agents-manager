@@ -209,3 +209,16 @@ func TestManualRoundsStartAfterARealTurnThatFollowsAWarmCompaction(t *testing.T)
 		}
 	}
 }
+
+func TestPrimaryScheduleContinuesForARealTurnThatFollowsAWarmCompaction(t *testing.T) {
+	for _, kind := range []string{"claude", "codex"} {
+		e := newEnv(t)
+		bot, run := e.rounds("a", kind, 0)
+		e.compacted(bot, 100)
+		e.wantNoPing(bot, run, plus(163))
+		e.realTurn(bot, "again", plus(105))
+		if p := e.wantStep(bot, run, plus(163), StepKeepWarm); p.Anchor != isoAt(plus(105)) {
+			t.Fatal(kind, p)
+		}
+	}
+}

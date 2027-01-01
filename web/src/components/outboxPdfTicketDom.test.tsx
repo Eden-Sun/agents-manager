@@ -203,7 +203,6 @@ test('分享 pdf 退回 ticket：standalone PWA 走 x-safari- 跳出到 Safari',
   await until(() => document.querySelector('.phone-outbox-item') !== null, '檔案出現')
   await until(() => shareBtnText() === '分享', '準備完成')
   const clickedHrefs: string[] = []
-  const origClick = HTMLAnchorElement.prototype.click
   HTMLAnchorElement.prototype.click = function () {
     clickedHrefs.push(this.getAttribute('href') ?? '')
   }
@@ -214,7 +213,7 @@ test('分享 pdf 退回 ticket：standalone PWA 走 x-safari- 跳出到 Safari',
     assert.match(clickedHrefs[0], /^x-safari-https?:\/\/.*\/api\/outbox-ticket\/tok123\/report\.pdf$/)
     assert.deepEqual(ticketBodies, [{ name: 'report.pdf', inline: false }])
   } finally {
-    HTMLAnchorElement.prototype.click = origClick
+    Reflect.deleteProperty(HTMLAnchorElement.prototype, 'click')
   }
 })
 
@@ -227,7 +226,6 @@ test('PDF 預覽：standalone PWA 也走 x-safari- 跳出 Safari，不開新窗�
     removeEventListener() {},
   })) as unknown as typeof window.matchMedia
   const clickedHrefs: string[] = []
-  const origClick = HTMLAnchorElement.prototype.click
   HTMLAnchorElement.prototype.click = function () {
     clickedHrefs.push(this.getAttribute('href') ?? '')
   }
@@ -243,6 +241,6 @@ test('PDF 預覽：standalone PWA 也走 x-safari- 跳出 Safari，不開新窗�
     assert.match(clickedHrefs[0], /^x-safari-https?:\/\/.*\/api\/outbox-ticket\/tok123\/report\.pdf$/)
     assert.deepEqual(ticketBodies, [{ name: 'report.pdf', inline: true }])
   } finally {
-    HTMLAnchorElement.prototype.click = origClick
+    Reflect.deleteProperty(HTMLAnchorElement.prototype, 'click')
   }
 })

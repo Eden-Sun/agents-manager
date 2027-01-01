@@ -66,7 +66,7 @@ type Host interface {
 	AdoptStatuslineModel(ctx context.Context, run db.Run, payload any)
 	HostTools(ctx context.Context) map[string]tools.HostTools
 	IdentityForRun(bot db.Bot, run *db.Run) *string
-	QuotaBaseForHost(ctx context.Context, host, kind string, identity *string) string
+	ResolveQuotaBase(ctx context.Context, host, kind string, identity *string) (string, error)
 	SetQuota(ctx context.Context, host, key string, q quota.Quota)
 	AgyContextWindow(ctx context.Context) uint64
 	RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
