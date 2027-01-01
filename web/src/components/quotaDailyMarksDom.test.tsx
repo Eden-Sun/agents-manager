@@ -261,6 +261,7 @@ async function mountAgyPopover(agy: Record<string, unknown>): Promise<{ restore:
   await until(() => agyRow()?.querySelector('.quota-daily-toggle') != null, '每日用量開關')
   const toggle = () => agyRow().querySelector<HTMLButtonElement>('.quota-daily-toggle')!
   assert.equal(toggle().getAttribute('aria-expanded'), 'false', '預設收合')
+  assert.match(toggle().getAttribute('aria-label') ?? '', /agy.*每日用量/i, '開關名稱帶帳號')
   assert.equal(agyRow().querySelectorAll('[data-daily-tick], [data-daily-label], [data-daily-delta], .has-daily').length, 0, '收合時沒有每日標記')
   await click(toggle())
   assert.equal(toggle().getAttribute('aria-expanded'), 'true')
@@ -336,4 +337,13 @@ test('每日用量每次打開彈出層都從收合開始', { timeout: 30_000 },
   } finally {
     restore()
   }
+})
+
+test('有歷史但沒有任何刻度可畫時不出現開關', { timeout: 30_000 }, async () => {
+  const justReset = agyWin(99, 167)
+  await assert.rejects(mountAgyPopover({ seven_day: justReset, claude_gpt_weekly: justReset }), /每日用量開關/)
+  const agyRow = [...document.querySelectorAll('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
+  assert.ok(agyRow, '彈出層有開')
+  assert.equal(agyRow.querySelector('.quota-daily-toggle'), null)
+  resetStoreForTest()
 })

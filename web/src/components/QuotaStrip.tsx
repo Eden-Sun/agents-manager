@@ -444,7 +444,7 @@ function scaleDesc(name: string, pct: number, left: number, unit: QuotaScaleUnit
   })
 }
 
-const ShowDailyMarks = createContext(false)
+const DailyMarksPanel = createContext<{ show: boolean; setMarked: (update: (n: number) => number) => void }>({ show: false, setMarked: () => {} })
 
 function Bar({
   pct,
@@ -464,18 +464,23 @@ function Bar({
   now?: number
 }) {
   const wrapRef = useRef<HTMLSpanElement>(null)
-  const showDaily = useContext(ShowDailyMarks)
+  const { show: showDaily, setMarked } = useContext(DailyMarksPanel)
   const rounded = pct === null ? null : Math.round(pct)
   const lv = rounded === null ? 'nodata' : rounded <= 5 ? 'crit' : rounded <= 30 ? 'warn' : 'ok'
   const effectivePct = pct === null ? null : hit ? 0 : pct
   const fillPct = pct === null ? 0 : leftFill(hit || pct === 0 ? pct : scaledFillPct(pct, factor))
-  const hasDaily = Boolean(
-    showDaily &&
-      dailySamples?.length &&
+  const markable = Boolean(
+    dailySamples?.length &&
       effectivePct !== null &&
       now !== undefined &&
       computeDailyMarks({ samples: dailySamples, currentLeftPct: effectivePct, resetsAt, now, factor }).ticks.length > 0,
   )
+  const hasDaily = showDaily && markable
+  useEffect(() => {
+    if (!markable) return
+    setMarked((n) => n + 1)
+    return () => setMarked((n) => n - 1)
+  }, [markable, setMarked])
   return (
     <span className="quota-bar-row">
       <span ref={wrapRef} className={`quota-bar-wrap${hasDaily ? ' has-daily' : ''}`}>
@@ -1414,7 +1419,7 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
     (five !== null || seven !== null || fable !== null || (entry.kind === 'agy' && (remaining(q?.argon_weekly) !== null || pool !== null)))
   const dailyHistory = useQuotaDailyHistory(host, entry.kind, entry.identity, entry.fullKey, hasReadings)
   const [showDaily, setShowDaily] = useState(false)
-  const hasDailyHistory = Object.values(dailyHistory).some((samples) => samples?.length)
+  const [marked, setMarked] = useState(0)
   const hitZeroDrawn =
     entry.kind === 'agy'
       ? (pairPool
@@ -1447,7 +1452,7 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
         <ExhaustedToggle on={exhausted} label={entryLabel(entry)} onToggle={toggle} />
         {entry.kind === 'agy' && pool ? <ExhaustedToggle on={cExhausted} label="C" onToggle={cToggle} cPool /> : null}
       </div>
-      <ShowDailyMarks.Provider value={showDaily}>
+      <DailyMarksPanel.Provider value={{ show: showDaily, setMarked }}>
       {staleNote ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleNote })}</p> : null}
       {!supported ? (
         <p className="quota-pop-note">{t('CLI 不支援額度查詢')}</p>
@@ -1554,9 +1559,9 @@ function PopRow({ entry, host, onMove, moveLeftDisabled, moveRightDisabled, pinn
         </>
         )
       )}
-      </ShowDailyMarks.Provider>
-      {hasDailyHistory ? (
-        <button type="button" className="quota-daily-toggle" aria-expanded={showDaily} onClick={() => setShowDaily((v) => !v)}>
+      </DailyMarksPanel.Provider>
+      {marked > 0 ? (
+        <button type="button" className="quota-daily-toggle" aria-label={`${entryLabel(entry)} ${t('每日用量')}`} aria-expanded={showDaily} onClick={() => setShowDaily((v) => !v)}>
           {t('每日用量')} <span aria-hidden="true">{showDaily ? '▾' : '▸'}</span>
         </button>
       ) : null}
