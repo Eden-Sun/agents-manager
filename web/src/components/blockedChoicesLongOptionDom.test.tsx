@@ -22,6 +22,7 @@ for (const [name, at, label] of [
     assert.equal(menu.choices[at].title, label)
     assert.deepEqual(keysToSelect(menu, at), [...Array(at).fill('down'), 'enter'])
     const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
+    const ownClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!
     Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
       configurable: true,
       get(this: HTMLElement) { return this.classList.contains('bc-title') ? (this.textContent ?? '').length * 8 : 0 },
@@ -38,7 +39,7 @@ for (const [name, at, label] of [
     } finally {
       if (own) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', own)
       else delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollWidth
-      delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', ownClientWidth)
     }
   })
 }

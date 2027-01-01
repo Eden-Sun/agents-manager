@@ -43,6 +43,7 @@ test('切到終端再切回對話：輸入區高度變數跟著新的輸入區�
     await until(() => document.querySelector('.chat-dock') !== null, '回到對話分頁')
     await until(() => offset() === '120px', '回來後重新量到 120px', 2000)
   } finally {
-    HTMLElement.prototype.getBoundingClientRect = real
+    Reflect.deleteProperty(HTMLElement.prototype, 'getBoundingClientRect')
+    assert.equal(Object.hasOwn(HTMLElement.prototype, 'getBoundingClientRect'), false)
   }
 })

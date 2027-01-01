@@ -14,7 +14,6 @@ const realFetch = globalThis.fetch
 const realCreate = URL.createObjectURL
 const realRevoke = URL.revokeObjectURL
 let realMatchMedia: typeof window.matchMedia
-let realAnchorClick: typeof HTMLAnchorElement.prototype.click
 let realOpen: typeof window.open
 
 let phone = true
@@ -36,7 +35,6 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 before(async () => {
   await setupDom()
   realMatchMedia = window.matchMedia
-  realAnchorClick = HTMLAnchorElement.prototype.click
   realOpen = window.open
   window.matchMedia = ((q: string) => ({
     matches: (q.includes('max-width: 640px') && phone) || (q.includes('pointer: coarse') && coarse),
@@ -105,7 +103,7 @@ afterEach(async () => {
   blobs.clear()
   delete (navigator as { share?: unknown }).share
   delete (navigator as { canShare?: unknown }).canShare
-  HTMLAnchorElement.prototype.click = realAnchorClick
+  Reflect.deleteProperty(HTMLAnchorElement.prototype, 'click')
   try {
     localStorage.clear()
   } catch {}
