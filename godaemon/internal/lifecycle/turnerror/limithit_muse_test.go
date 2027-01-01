@@ -80,3 +80,25 @@ func TestAMuseAPIBotRefusalIsNotRecorded(t *testing.T) {
 		t.Fatalf("snaps %v err %v", q.snaps, err)
 	}
 }
+
+func TestAMuseRefusalFillsTheWindowItNamesAndOnlyALaterOneReplacesAStandingHit(t *testing.T) {
+	m, q, _, bot := hostMarker(t, "muse", &fakeLimitHost{})
+	q.snaps["muse:local:cc-a"] = &ports.QuotaSnapshot{SevenDay: &ports.Window{UsedPct: 97, ResetsAt: ptrStr("2099-12-14T00:00:00Z")}, Source: "test"}
+	mark := func(at string) string {
+		t.Helper()
+		if err := m.MarkMuseLimitHit(context.Background(), bot, "Subscription quota exhausted. Your usage window resets at "+at+"."); err != nil {
+			t.Fatal(err)
+		}
+		return *q.snaps["muse:local:cc-a"].LimitHit.Until
+	}
+	mark("2099-12-14T00:00:00Z")
+	if got := q.snaps["muse:local:cc-a"].SevenDay.UsedPct; got != 100 {
+		t.Fatalf("used %v", got)
+	}
+	if got := mark("2099-12-13T00:00:00Z"); got != "2099-12-14T00:00:00.000Z" {
+		t.Fatalf("an earlier refusal replaced the standing hit: %s", got)
+	}
+	if got := mark("2099-12-20T00:00:00Z"); got != "2099-12-20T00:00:00.000Z" {
+		t.Fatalf("a later refusal was dropped: %s", got)
+	}
+}

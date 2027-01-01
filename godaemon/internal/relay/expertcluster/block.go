@@ -30,25 +30,26 @@ func (d *Deps) rules(ctx context.Context) []config.ExecutorRuleCfg {
 	return d.Rules(ctx)
 }
 
-func (d *Deps) account(ctx context.Context, in judgeInput) rq.Account {
-	if d.Hold != nil {
-		hold, err := d.Hold()
-		if err == nil {
-			var account rq.Account
-			if account, err = rq.AccountForBot(ctx, hold, in.bot); err == nil {
-				return account
-			}
-		}
-		slog.Warn("cannot read the account of a bot; picking by its configured one", "bot", in.bot.ID, "error", err)
+func (d *Deps) account(ctx context.Context, in judgeInput) (rq.Account, error) {
+	if d.Hold == nil {
+		return rq.Account{
+			Key:   qm.QuotaKey(in.host, qm.QuotaBaseForHost(d.Identities, in.host, in.bot.Kind, rq.IdentityForRun(in.bot, in.run))),
+			Model: rq.RunningModel(ctx, d.Store, in.bot),
+		}, nil
 	}
-	return rq.Account{
-		Key:   qm.QuotaKey(in.host, qm.QuotaBaseForHost(d.Identities, in.host, in.bot.Kind, rq.IdentityForRun(in.bot, in.run))),
-		Model: rq.RunningModel(ctx, d.Store, in.bot),
+	hold, err := d.Hold()
+	if err != nil {
+		return rq.Account{}, err
 	}
+	return rq.AccountForBot(ctx, hold, in.bot)
 }
 
-func (d *Deps) judge(ctx context.Context, in judgeInput, rules []config.ExecutorRuleCfg) verdict {
-	account := d.account(ctx, in)
+func (d *Deps) judge(ctx context.Context, in judgeInput, rules []config.ExecutorRuleCfg, safety safetyEntries) verdict {
+	account, err := d.account(ctx, in)
+	if err != nil {
+		slog.Warn("cannot read the account of a bot; leaving it out of the automatic pick", "bot", in.bot.ID, "error", err)
+		return verdict{drop: pickrules.DropAccountUnknown}
+	}
 	model := deref(account.Model)
 	block := pickrules.BlockInput{
 		Kind: in.bot.Kind, Model: model, Hit: account.Hit, NoFiveHour: d.FiveHour.NoFiveHour(account.Key),
@@ -57,8 +58,6 @@ func (d *Deps) judge(ctx context.Context, in judgeInput, rules []config.Executor
 	if quota, ok := d.Quotas.Get(account.Key); ok {
 		block.Quota = &quota
 	}
-	if d.Safety != nil {
-		block.SafetyUntil = d.Safety.Until(account.Key, pickrules.PoolFor(in.bot.Kind, model))
-	}
+	block.SafetyUntil = safety.until(account.Key, pickrules.PoolFor(in.bot.Kind, model))
 	return verdict{key: account.Key, model: account.Model, drop: pickrules.Block(block)}
 }

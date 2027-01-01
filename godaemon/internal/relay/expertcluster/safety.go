@@ -12,12 +12,15 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
+	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
 
 const (
 	SafetyFile      = "picker-safety-stop.json"
 	safetyFirstStop = 30 * time.Minute
 	safetyMaxStop   = 4 * time.Hour
+	safetyMerge     = time.Minute
+	safetyForget    = 24 * time.Hour
 )
 
 type safetyEntry struct {
@@ -27,8 +30,9 @@ type safetyEntry struct {
 }
 
 type SafetyStore struct {
-	mu   sync.Mutex
-	path string
+	mu    sync.Mutex
+	path  string
+	reads int
 }
 
 func NewSafetyStore(dataDir string) *SafetyStore {
@@ -37,20 +41,23 @@ func NewSafetyStore(dataDir string) *SafetyStore {
 
 func safetyKey(key, pool string) string { return key + "|" + pool }
 
-func (s *SafetyStore) load() map[string]safetyEntry {
-	out := map[string]safetyEntry{}
+type safetyEntries map[string]safetyEntry
+
+func (s *SafetyStore) load() safetyEntries {
+	s.reads++
+	out := safetyEntries{}
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
 		return out
 	}
 	if err := json.Unmarshal(raw, &out); err != nil || out == nil {
 		slog.Warn("the safety stop file is unreadable; no stop applies", "path", s.path, "error", err)
-		return map[string]safetyEntry{}
+		return safetyEntries{}
 	}
 	return out
 }
 
-func (s *SafetyStore) save(entries map[string]safetyEntry) error {
+func (s *SafetyStore) save(entries safetyEntries) error {
 	raw, err := json.Marshal(entries)
 	if err != nil {
 		return err
@@ -70,10 +77,17 @@ func (s *SafetyStore) save(entries map[string]safetyEntry) error {
 	return os.Rename(tmp.Name(), s.path)
 }
 
-func (s *SafetyStore) Until(key, pool string) time.Time {
+func (s *SafetyStore) snapshot() safetyEntries {
+	if s == nil {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e, ok := s.load()[safetyKey(key, pool)]
+	return s.load()
+}
+
+func (entries safetyEntries) until(key, pool string) time.Time {
+	e, ok := entries[safetyKey(key, pool)]
 	if !ok || e.Failures <= 0 {
 		return time.Time{}
 	}
@@ -83,6 +97,8 @@ func (s *SafetyStore) Until(key, pool string) time.Time {
 	}
 	return e.At.Add(min(stop, safetyMaxStop))
 }
+
+func (s *SafetyStore) Until(key, pool string) time.Time { return s.snapshot().until(key, pool) }
 
 func (s *SafetyStore) Note(key, pool, turn string, at time.Time, failed bool) {
 	s.mu.Lock()
@@ -96,17 +112,25 @@ func (s *SafetyStore) Note(key, pool, turn string, at time.Time, failed bool) {
 	if !seen && !failed {
 		return
 	}
-	failures := 0
+	next := safetyEntry{At: at.UTC(), Turn: turn}
 	if failed {
-		failures = e.Failures + 1
+		next.Failures = 1
+		if e.Failures > 0 {
+			switch since := at.Sub(e.At); {
+			case since < safetyMerge:
+				return
+			case since < safetyForget:
+				next.Failures = e.Failures + 1
+			}
+		}
 	}
-	entries[k] = safetyEntry{Failures: failures, At: at.UTC(), Turn: turn}
+	entries[k] = next
 	if err := s.save(entries); err != nil {
 		slog.Warn("the safety stop could not be stored", "path", s.path, "error", err)
 	}
 }
 
-const sqlTurnOutcome = `SELECT t.status, t.delivery, COALESCE(t.completed_at,''), COALESCE(t.client_request_id,''), t.queue_class, COALESCE(c.bot_id,''),
+const sqlTurnOutcome = `SELECT t.status, t.delivery, COALESCE(t.completed_at,''), COALESCE(t.client_request_id,''), t.queue_class, c.bot_id, COALESCE(t.run_id,''),
   EXISTS(SELECT 1 FROM messages m WHERE m.turn_id=t.id AND m.role='assistant'),
   EXISTS(SELECT 1 FROM messages m LEFT JOIN runs r ON r.id=t.run_id WHERE m.turn_id=t.id AND m.role='system' AND (m.source='hook' OR m.content=r.turn_error))
   FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE t.id=?`
@@ -115,21 +139,23 @@ func (d *Deps) NoteTurn(ctx context.Context, turn string) {
 	if d.Safety == nil || d.ready() != nil {
 		return
 	}
-	var status, delivery, completed, crid, class, botID string
+	var status, delivery, completed, crid, class, botID, runID string
 	var answered, errored int64
 	var bot *db.Bot
 	var host string
 	var run *db.Run
 	err := d.read(func(q db.CoreConn) error {
-		found, err := scanRow(ctx, q, sqlTurnOutcome, []any{turn}, &status, &delivery, &completed, &crid, &class, &botID, &answered, &errored)
+		found, err := scanRow(ctx, q, sqlTurnOutcome, []any{turn}, &status, &delivery, &completed, &crid, &class, &botID, &runID, &answered, &errored)
 		if err != nil || !found {
 			return err
 		}
 		if bot, err = db.Fetch[db.Bot](ctx, q, botID); err != nil || bot == nil {
 			return err
 		}
-		if run, err = db.ActiveRun(ctx, q, botID); err != nil {
-			return err
+		if runID != "" {
+			if run, err = db.Fetch[db.Run](ctx, q, runID); err != nil {
+				return err
+			}
 		}
 		host, err = db.BotHost(ctx, q, botID)
 		return err
@@ -138,7 +164,7 @@ func (d *Deps) NoteTurn(ctx context.Context, turn string) {
 		slog.Warn("cannot read a finished turn for the safety stop", "turn", turn, "error", err)
 		return
 	}
-	if bot == nil || delivery != "ok" || class == "daemon" || db.IsKeepWarmCrid(crid) {
+	if bot == nil || run == nil || delivery != "ok" || class == "daemon" || db.IsKeepWarmCrid(crid) {
 		return
 	}
 	failed := status == "failed" && answered == 0 && errored != 0
@@ -147,6 +173,29 @@ func (d *Deps) NoteTurn(ctx context.Context, turn string) {
 	if !ok || (!failed && !succeeded) {
 		return
 	}
-	account := d.account(ctx, judgeInput{host: host, bot: *bot, run: run})
-	d.Safety.Note(account.Key, pickrules.PoolFor(bot.Kind, deref(account.Model)), turn, at, failed)
+	if run.Host != nil && *run.Host != "" {
+		host = *run.Host
+	}
+	key := qm.QuotaKey(host, qm.QuotaBaseForHost(d.Identities, host, bot.Kind, rq.IdentityForRun(*bot, run)))
+	d.Safety.Note(key, pickrules.PoolFor(bot.Kind, deref(rq.ModelOfRun(*bot, run))), turn, at, failed)
+}
+
+func (d *Deps) NoteRefused(ctx context.Context, bot db.Bot, run *db.Run) {
+	if d.Safety == nil || d.ready() != nil {
+		return
+	}
+	var host string
+	if err := d.read(func(q db.CoreConn) (err error) {
+		host, err = db.BotHost(ctx, q, bot.ID)
+		return err
+	}); err != nil {
+		slog.Warn("cannot read the host of a refused bot for the safety stop", "bot", bot.ID, "error", err)
+		return
+	}
+	model := rq.ModelOfRun(bot, run)
+	if run == nil {
+		model = rq.RunningModel(ctx, d.Store, bot)
+	}
+	key := qm.QuotaKey(host, qm.QuotaBaseForHost(d.Identities, host, bot.Kind, rq.IdentityForRun(bot, run)))
+	d.Safety.Note(key, pickrules.PoolFor(bot.Kind, deref(model)), "refused:"+db.NewULID(), d.now(), true)
 }

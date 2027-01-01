@@ -316,6 +316,8 @@ func TestAnExplicitLoggedOutIdentityFailsClosedInsteadOfFallingBack(t *testing.T
 	e.sw.loggedOut["local/cc-lock"] = true
 	no := false
 	e.sw.recheck["local/cc-lock"] = &no
+	var refused []string
+	e.svc.SetLoginRefused(func(_ context.Context, b db.Bot, run *db.Run) { refused = append(refused, b.ID) })
 	_, err := e.svc.StartBot(context.Background(), bot.ID)
 	body := lcBody(err)
 	if lcKind(err) != ports.LcConflict || body["reason"] != "identity_not_logged_in" || body["identity"] != "cc-lock" || body["host"] != "local" {
@@ -327,6 +329,9 @@ func TestAnExplicitLoggedOutIdentityFailsClosedInsteadOfFallingBack(t *testing.T
 	notes := e.systemNotes(e.conv(bot.ID))
 	if len(notes) != 1 || !strings.Contains(notes[0], "cc-lock") || !strings.Contains(notes[0], "沒有登入") {
 		t.Fatalf("%q", notes)
+	}
+	if !slices.Equal(refused, []string{bot.ID}) {
+		t.Fatal("a start refused for the login is reported", refused)
 	}
 }
 

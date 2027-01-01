@@ -865,6 +865,7 @@ export default {
   '7 天額度用完': '7-day quota used up',
   '已撞到用量上限': 'Usage limit hit',
   '連續失敗暫停派工': 'Paused after failed turns',
+  '讀不到帳號': 'Account unreadable',
   '已停用派工': 'Assignment disabled',
   '額度用盡': 'Quota exhausted',
   '規則選的不閒置，閒置的是：{name}': 'The rule choice is not idle; idle instead: {name}',

@@ -48,6 +48,14 @@ func claudeFamilyOf(bot db.Bot) string {
 	return m[1]
 }
 
+func (d *Deps) running(ctx context.Context, bot db.Bot, run *db.Run) db.Bot {
+	bot.Model = rq.RunningModel(ctx, d.Store, bot)
+	if run != nil && run.RuntimeEffort != nil {
+		bot.Effort = run.RuntimeEffort
+	}
+	return bot
+}
+
 func (d *Deps) AgyClaudeFallback(ctx context.Context, targetID string) (*ClaudeFallback, error) {
 	if err := d.ready(); err != nil {
 		return nil, err
@@ -78,24 +86,24 @@ func (d *Deps) AgyClaudeFallback(ctx context.Context, targetID string) (*ClaudeF
 	if err != nil || target == nil {
 		return nil, err
 	}
-	var ok bool
-	if family, effort, ok = AgyClaudeFamily(*target); !ok {
-		return nil, nil
-	}
 	runOf := func(id string) *db.Run {
 		if r, ok := runs[id]; ok {
 			return &r
 		}
 		return nil
 	}
-	rules := d.rules(ctx)
-	if v := d.judge(ctx, judgeInput{host: host, bot: *target, run: runOf(target.ID)}, rules); pickrules.ReasonOf(v.drop) != pickrules.BlockQuota {
+	var ok bool
+	if family, effort, ok = AgyClaudeFamily(d.running(ctx, *target, runOf(target.ID))); !ok {
+		return nil, nil
+	}
+	rules, safety := d.rules(ctx), d.Safety.snapshot()
+	if v := d.judge(ctx, judgeInput{host: host, bot: *target, run: runOf(target.ID)}, rules, safety); pickrules.ReasonOf(v.drop) != pickrules.BlockQuota {
 		return nil, nil
 	}
 	claude := map[string]verdict{}
 	for _, b := range bots {
 		if b.ID != target.ID && b.ProjectID == target.ProjectID && b.Kind == "claude" {
-			claude[b.ID] = d.judge(ctx, judgeInput{host: host, bot: b, run: runOf(b.ID)}, rules)
+			claude[b.ID] = d.judge(ctx, judgeInput{host: host, bot: b, run: runOf(b.ID)}, rules, safety)
 		}
 	}
 	err = d.read(func(q db.CoreConn) error {
@@ -105,7 +113,8 @@ func (d *Deps) AgyClaudeFallback(ctx context.Context, targetID string) (*ClaudeF
 			if b.ID == target.ID || b.ProjectID != target.ProjectID || b.Kind != "claude" || b.ParentBotID != nil || b.ManagerUse == 0 || run == nil {
 				continue
 			}
-			if claudeFamilyOf(b) != family || (effort != "" && strings.ToLower(deref(b.Effort)) != effort) {
+			now := d.running(ctx, b, run)
+			if claudeFamilyOf(now) != family || (effort != "" && strings.ToLower(deref(now.Effort)) != effort) {
 				continue
 			}
 			v := claude[b.ID]

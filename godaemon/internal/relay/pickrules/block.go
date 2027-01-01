@@ -9,15 +9,19 @@ import (
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
-const DropSafetyStop = "safety_stop"
+const (
+	DropSafetyStop     = "safety_stop"
+	DropAccountUnknown = "account_unknown"
+)
 
 type BlockReason string
 
 const (
-	BlockNone   BlockReason = ""
-	BlockQuota  BlockReason = "quota_used_up"
-	BlockSafety BlockReason = "safety_stop"
-	BlockDenied BlockReason = "model_denied"
+	BlockNone    BlockReason = ""
+	BlockQuota   BlockReason = "quota_used_up"
+	BlockSafety  BlockReason = "safety_stop"
+	BlockDenied  BlockReason = "model_denied"
+	BlockUnknown BlockReason = "account_unknown"
 )
 
 func ReasonOf(drop string) BlockReason {
@@ -28,6 +32,8 @@ func ReasonOf(drop string) BlockReason {
 		return BlockSafety
 	case DropModelDenied:
 		return BlockDenied
+	case DropAccountUnknown:
+		return BlockUnknown
 	}
 	return BlockNone
 }

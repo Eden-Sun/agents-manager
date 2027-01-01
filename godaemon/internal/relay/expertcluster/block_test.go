@@ -2,6 +2,7 @@ package expertcluster
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -165,6 +166,13 @@ func failed() turnCase {
 
 func (e *blockEnv) finish(bot string, c turnCase) string {
 	e.t.Helper()
+	turn := e.turn(bot, c)
+	e.deps.NoteTurn(e.ctx, turn)
+	return turn
+}
+
+func (e *blockEnv) turn(bot string, c turnCase) string {
+	e.t.Helper()
 	var conv string
 	e.exec("INSERT INTO conversations (id, bot_id, created_at) VALUES (?,?,?) ON CONFLICT(bot_id) DO NOTHING", db.NewULID(), bot, db.Now())
 	e.row("SELECT id FROM conversations WHERE bot_id=?", []any{bot}, &conv)
@@ -173,8 +181,10 @@ func (e *blockEnv) finish(bot string, c turnCase) string {
 	if c.crid != "" {
 		crid = c.crid
 	}
-	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, queue_class, client_request_id, created_at, completed_at) VALUES (?,?,'web',?,?,?,?,?,?)",
-		turn, conv, c.status, c.delivery, c.class, crid, qm.FormatTime(e.clock.now), qm.FormatTime(e.clock.now))
+	var run string
+	e.row("SELECT id FROM runs WHERE bot_id=? AND state='running'", []any{bot}, &run)
+	e.exec("INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, queue_class, client_request_id, created_at, completed_at) VALUES (?,?,?,'web',?,?,?,?,?,?)",
+		turn, conv, run, c.status, c.delivery, c.class, crid, qm.FormatTime(e.clock.now), qm.FormatTime(e.clock.now))
 	add := func(role, source, content string) {
 		e.exec("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES (?,?,?,?,?,?,?)",
 			db.NewULID(), conv, turn, role, content, source, db.Now())
@@ -185,7 +195,6 @@ func (e *blockEnv) finish(bot string, c turnCase) string {
 	if c.reply {
 		add("assistant", "hook", "done")
 	}
-	e.deps.NoteTurn(e.ctx, turn)
 	return turn
 }
 
@@ -198,11 +207,11 @@ func TestEachFailureInARowDoublesTheSafetyStopAndASuccessClearsIt(t *testing.T) 
 	for _, want := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour} {
 		e.finish(id, failed())
 		until := e.deps.Safety.Until("claude", "main")
-		if got := until.Sub(e.clock.now); got < want-time.Second || got > want+time.Second {
+		if got := until.Sub(e.clock.now.Truncate(time.Millisecond)); got < want-time.Second || got > want+time.Second {
 			t.Fatalf("stop %v, want %v", got, want)
 		}
 		e.expect(id, pickrules.DropSafetyStop)
-		e.clock.now = e.clock.now.Add(time.Second)
+		e.clock.now = e.clock.now.Add(2 * time.Minute)
 	}
 	e.deps.Safety = NewSafetyStore(e.dir)
 	e.expect(id, pickrules.DropSafetyStop)
@@ -272,5 +281,148 @@ func TestOnlyAUsedUpQuotaSendsAgyClaudeWorkToClaude(t *testing.T) {
 	e.hit("agy", 100*365*24*time.Hour, nil)
 	if got, _ := e.deps.AgyClaudeFallback(e.ctx, agy); got == nil {
 		t.Fatal("a recorded hit redirects")
+	}
+}
+
+func (e *blockEnv) stopped(key, pool string) bool { return !e.deps.Safety.Until(key, pool).IsZero() }
+
+func TestAFailureIsChargedToTheModelAndAccountOfTheTurnsRun(t *testing.T) {
+	e := newBlockEnv(t)
+	agy := e.agyClaudeBot("agy-sonnet", "claude-sonnet-5-5-high")
+	e.exec("UPDATE runs SET runtime_identity='ag0' WHERE bot_id=?", agy)
+	turn := e.turn(agy, failed())
+	e.exec("UPDATE runs SET state='stopped' WHERE bot_id=?", agy)
+	e.fakeRun(agy)
+	e.exec("UPDATE runs SET runtime_model='gemini-helium-high', runtime_identity='ag1' WHERE bot_id=? AND state='running'", agy)
+	e.deps.NoteTurn(e.ctx, turn)
+	if !e.stopped("agy:ag0", config.PoolClaudeGPT) || e.stopped("agy:ag1", config.PoolMain) || e.stopped("agy:ag1", config.PoolClaudeGPT) {
+		t.Fatalf("stops %v", e.deps.Safety.snapshot())
+	}
+	e.finish(agy, failed())
+	if !e.stopped("agy:ag1", config.PoolMain) {
+		t.Fatal("the next failure belongs to the new pool")
+	}
+}
+
+func TestARefusedLoginStopsAFirstPoolThatStillHasQuota(t *testing.T) {
+	e := newBlockEnv(t)
+	e.first = true
+	id := e.executor("claude-haiku-5-5")
+	e.used("claude", 60)
+	e.clock.now = time.Now().UTC()
+	e.expect(id, "")
+	bot, err := e.deps.bot(e.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deps.NoteRefused(e.ctx, *bot, nil)
+	e.expect(id, pickrules.DropSafetyStop)
+}
+
+func TestFailuresWithinAMinuteCountOnceAndADayEndsTheRow(t *testing.T) {
+	s := NewSafetyStore(t.TempDir())
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 4 {
+		s.Note("k", "main", string(rune('a'+i)), at.Add(time.Duration(i)*time.Second), true)
+	}
+	if got := s.Until("k", "main"); !got.Equal(at.Add(30 * time.Minute)) {
+		t.Fatalf("four at once: %v", got)
+	}
+	s.Note("k", "main", "e", at.Add(2*time.Minute), true)
+	later := at.Add(27 * time.Hour)
+	s.Note("k", "main", "f", later, true)
+	if got := s.Until("k", "main"); !got.Equal(later.Add(30 * time.Minute)) {
+		t.Fatalf("after a quiet day: %v", got)
+	}
+}
+
+func TestTheSameTurnAndAnOlderTurnAreIgnored(t *testing.T) {
+	s := NewSafetyStore(t.TempDir())
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.Note("k", "main", "a", at, true)
+	s.Note("k", "main", "a", at.Add(5*time.Minute), true)
+	s.Note("k", "main", "old", at.Add(-time.Hour), false)
+	if got := s.Until("k", "main"); !got.Equal(at.Add(30 * time.Minute)) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestAFullFableOrArgonWeekBlocksTheModelThatSpendsIt(t *testing.T) {
+	for model, set := range map[string]func(*qm.Quota, *qm.Window){
+		"claude-fable-5-2": func(q *qm.Quota, w *qm.Window) { q.Fable = w },
+		"claude-argon-1":   func(q *qm.Quota, w *qm.Window) { q.ArgonWeekly = w },
+	} {
+		e := newBlockEnv(t)
+		id, other := e.executor(model), e.executor("claude-haiku-5-5")
+		e.used("claude", 10)
+		q, _ := e.quotas.Get("claude")
+		set(&q, &qm.Window{UsedPct: 100, ResetsAt: q.SevenDay.ResetsAt, ObservedAt: q.SevenDay.ObservedAt})
+		e.quotas.set("claude", q)
+		e.expect(id, pickrules.DropSevenDay)
+		e.expect(other, "")
+	}
+}
+
+func TestASafetyStopAloneDoesNotSendAgyClaudeWorkToClaude(t *testing.T) {
+	e := newBlockEnv(t)
+	agy := e.agyClaudeBot("agy-sonnet", "claude-sonnet-5-5-high")
+	e.cc0Bot("sonnet-high", "claude-sonnet-5-5", "high")
+	e.deps.Rules = func(context.Context) []config.ExecutorRuleCfg {
+		return []config.ExecutorRuleCfg{{Key: "agy", Pool: config.PoolClaudeGPT, Fields: config.ExecutorRuleFields{Use: config.RuleUseFirst}}}
+	}
+	e.clock.now = time.Now().UTC()
+	e.deps.Safety.Note("agy", config.PoolClaudeGPT, "t1", e.clock.now, true)
+	if got, err := e.deps.AgyClaudeFallback(e.ctx, agy); err != nil || got != nil {
+		t.Fatalf("redirected: %+v %v", got, err)
+	}
+}
+
+func TestAnAgyBotRunningGeminiNeverFallsBackToClaude(t *testing.T) {
+	e := newBlockEnv(t)
+	agy := e.agyClaudeBot("agy-sonnet", "claude-sonnet-5-5-high")
+	e.cc0Bot("sonnet-high", "claude-sonnet-5-5", "high")
+	e.exec("UPDATE runs SET runtime_model='gemini-helium-high' WHERE bot_id=?", agy)
+	e.hit("agy", 100*365*24*time.Hour, nil)
+	if got, err := e.deps.AgyClaudeFallback(e.ctx, agy); err != nil || got != nil {
+		t.Fatalf("redirected: %+v %v", got, err)
+	}
+}
+
+func TestTheFallbackDestinationIsChosenByItsRunningModelAndEffort(t *testing.T) {
+	e := newBlockEnv(t)
+	agy := e.agyClaudeBot("agy-sonnet", "claude-sonnet-5-5-high")
+	configured := e.cc0Bot("configured-sonnet", "claude-sonnet-5-5", "high")
+	e.exec("UPDATE runs SET runtime_model='claude-opus-5-5' WHERE bot_id=?", configured)
+	running := e.cc0Bot("running-sonnet", "claude-opus-5-5", "low")
+	e.exec("UPDATE runs SET runtime_model='claude-sonnet-5-5', runtime_effort='high' WHERE bot_id=?", running)
+	e.hit("agy", 100*365*24*time.Hour, nil)
+	if got, err := e.deps.AgyClaudeFallback(e.ctx, agy); err != nil || got == nil || got.To != running {
+		t.Fatalf("got %+v %v", got, err)
+	}
+}
+
+func TestABotWhoseAccountCannotBeReadIsLeftOutAndNotRedirected(t *testing.T) {
+	e := newBlockEnv(t)
+	id := e.executor("claude-haiku-5-5")
+	agy := e.agyClaudeBot("agy-sonnet", "claude-sonnet-5-5-high")
+	e.cc0Bot("sonnet-high", "claude-sonnet-5-5", "high")
+	e.deps.Hold = func() (rq.HoldDeps, error) { return rq.HoldDeps{}, errors.New("store down") }
+	e.expect(id, pickrules.DropAccountUnknown)
+	if got, err := e.deps.AgyClaudeFallback(e.ctx, agy); err != nil || got != nil {
+		t.Fatalf("redirected: %+v %v", got, err)
+	}
+}
+
+func TestASelectionReadsTheSafetyFileOnce(t *testing.T) {
+	e := newBlockEnv(t)
+	e.executor("claude-haiku-5-5")
+	e.executor("claude-haiku-5-5")
+	e.executor("claude-haiku-5-5")
+	before := e.deps.Safety.reads
+	if _, err := e.deps.ProjectExecutors(e.ctx, e.pid); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.deps.Safety.reads - before; got != 1 {
+		t.Fatalf("reads %d", got)
 	}
 }

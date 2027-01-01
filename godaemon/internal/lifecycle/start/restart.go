@@ -69,6 +69,10 @@ func (s *Service) SetComposerCheck(check func(ctx context.Context, run db.Run, b
 	s.composerCheck = check
 }
 
+func (s *Service) SetLoginRefused(fn func(ctx context.Context, bot db.Bot, run *db.Run)) {
+	s.loginRefused = fn
+}
+
 func (s *Service) composerHeldLocked(ctx context.Context, bot db.Bot) (string, error) {
 	run, err := activeRun(ctx, s, bot.ID)
 	if err != nil {

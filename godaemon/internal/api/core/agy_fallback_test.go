@@ -98,3 +98,18 @@ func TestAClusterOfOnlyExhaustedAgyClaudeMembersResolvesToOneWithACC0Fallback(t 
 		t.Fatalf("%d %s", code, body)
 	}
 }
+
+func TestOnlyAUsedUpMemberIsOfferedForTheClaudeFallback(t *testing.T) {
+	for _, drop := range []string{pickrules.DropSafetyStop, pickrules.DropModelDenied, pickrules.DropAccountUnknown} {
+		e := resolveEnv(t)
+		all := expertcluster.ScopeAll()
+		e.f.scope = &all
+		m := member("cx", true, true)
+		m.Kind, m.QuotaBlocked, m.BlockDrop = "agy", true, drop
+		e.f.clusters = []expertcluster.Cluster{{Name: "agy-sonnet", Members: []expertcluster.Member{m}}}
+		e.f.agyFallback = map[string]*expertcluster.ClaudeFallback{"cx": {To: "plain2", Reason: "r"}}
+		if code, body := e.resolve("bot:cluster:agy-sonnet", asPlain); code != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", drop, code, body)
+		}
+	}
+}

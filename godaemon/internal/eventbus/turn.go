@@ -22,8 +22,9 @@ func (e TurnEvent) IsDone() bool {
 }
 
 type TurnBus struct {
-	mu   sync.Mutex
-	live broadcast[TurnEvent]
+	mu       sync.Mutex
+	live     broadcast[TurnEvent]
+	observer func(TurnEvent)
 }
 
 func NewTurnBus() *TurnBus {
@@ -34,7 +35,19 @@ func NewTurnBus() *TurnBus {
 
 func (b *TurnBus) Subscribe() *Receiver[TurnEvent] { return b.live.subscribe() }
 
+func (b *TurnBus) Observe(fn func(TurnEvent)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.observer = fn
+}
+
 func (b *TurnBus) Send(ev TurnEvent) {
+	b.mu.Lock()
+	observer := b.observer
+	b.mu.Unlock()
+	if observer != nil {
+		observer(ev)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.live.sendLocked(ev)

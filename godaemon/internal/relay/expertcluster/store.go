@@ -279,9 +279,9 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 	if err != nil {
 		return nil, err
 	}
-	rules := d.rules(ctx)
+	rules, safety := d.rules(ctx), d.Safety.snapshot()
 	for i := range members {
-		v := d.judge(ctx, judged[i], rules)
+		v := d.judge(ctx, judged[i], rules, safety)
 		members[i].QuotaKey, members[i].BlockDrop, members[i].RunModel = v.key, v.drop, v.model
 		members[i].QuotaBlocked = v.drop != ""
 	}

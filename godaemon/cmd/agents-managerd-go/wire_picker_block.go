@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -15,22 +14,13 @@ func (c *core) wirePickerBlock(deps *expertcluster.Deps) {
 	deps.Hold = func() (rq.HoldDeps, error) { return turnErrHits{c: c, owed: c.lcErr.marks}.deps() }
 	deps.Rules = c.executorRules
 	deps.Safety = expertcluster.NewSafetyStore(c.dataRoot())
-	c.loops = append(c.loops, loop{name: "picker-safety-stop", restartable: true, run: func(ctx context.Context) {
-		rx := c.turns.Subscribe()
-		defer rx.Close()
-		for {
-			event, err := rx.Recv(ctx)
-			var lagged *eventbus.LaggedError
-			switch {
-			case errors.As(err, &lagged):
-				continue
-			case err != nil:
-				return
-			case event.Status == "failed" || event.Status == "completed" || event.Status == "completed_fallback":
-				deps.NoteTurn(ctx, string(event.TurnID))
-			}
+	c.turns.Observe(func(event eventbus.TurnEvent) {
+		if event.IsDone() {
+			deps.NoteTurn(context.Background(), string(event.TurnID))
 		}
-	}})
+	})
+	c.lcSend.send.Guards.SetLoginRefused(deps.NoteRefused)
+	c.lcRun.start.SetLoginRefused(deps.NoteRefused)
 }
 
 func (c *core) executorRules(ctx context.Context) []config.ExecutorRuleCfg {

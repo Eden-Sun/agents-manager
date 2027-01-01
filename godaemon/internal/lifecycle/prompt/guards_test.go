@@ -533,3 +533,33 @@ func TestPaneReadyWaitsForFreshIdleEvidenceAfterAnUnconfirmedStop(t *testing.T) 
 		t.Fatalf("without a stop marker the working report alone must not gate: %v", err)
 	}
 }
+
+func TestALoginScreenRefusalIsReportedAndOtherDialogsAreNot(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		fixture string
+		want    int
+	}{"login": {"claude-2.1.278-onboarding-theme.txt", 1}, "dangerous rm": {"claude-2.1.281-dangerous-rm.txt", 0}} {
+		e := newGuardEnv(t, "claude", fixture(t, c.fixture))
+		var refused int
+		e.g.SetLoginRefused(func(context.Context, db.Bot, *db.Run) { refused++ })
+		if e.ready(t) == nil {
+			t.Fatalf("%s: the send must be refused", name)
+		}
+		eq(t, refused, c.want)
+	}
+}
+
+func TestAMuseAtItsLoginScreenIsReportedByTheFinalGuard(t *testing.T) {
+	t.Parallel()
+	screen, err := os.ReadFile("../../composer/testdata/muse-1.4.28-login.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newGuardEnv(t, "muse", string(screen))
+	var refused []string
+	e.g.SetLoginRefused(func(_ context.Context, b db.Bot, _ *db.Run) { refused = append(refused, b.ID) })
+	reason, ok := e.final(t)
+	eq(t, !ok && reason == "needs_login", true, reason)
+	eq(t, len(refused), 1)
+}

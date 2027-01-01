@@ -215,6 +215,9 @@ func (s *Service) startSession(ctx context.Context, bot db.Bot, project db.Proje
 	if notLoggedIn && !metaClaude {
 		slog.Warn("explicit identity not logged in on host; refusing to start (fail closed)", "bot", bot.Name, "identity", idn, "host", project.Host)
 		s.systemNote(ctx, bot.ID, fmt.Sprintf("身份 `%s` 在 %s 沒有登入，不啟動（不會退回這台機器的預設帳號）。請到 %s 用 `%s` 登入後再啟動這顆 bot。", idn, project.Host, project.Host, idn))
+		if s.loginRefused != nil {
+			s.loginRefused(ctx, bot, nil)
+		}
 		return "", conflict("identity_not_logged_in", map[string]any{
 			"identity": idn, "host": project.Host, "login_required": true,
 			"hint": fmt.Sprintf("身份 `%s` 在 %s 沒有登入；先在該主機用 `%s` 登入（例如 claude 的 `/login`），再重試啟動。", idn, project.Host, idn),
