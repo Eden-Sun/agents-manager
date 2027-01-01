@@ -64,6 +64,27 @@ func describePaneShell(ctx context.Context, client HerdrClient, paneID string) s
 	return fmt.Sprintf("%s pid=%d descendants=[%s]", names[root], root, strings.Join(out, "; "))
 }
 
+func inheritedPaneShell(ctx context.Context, client HerdrClient, paneID string) bool {
+	probe, ok := client.(museProbeClient)
+	if !ok {
+		return false
+	}
+	_, shell, err := probe.MusePaneState(ctx, paneID)
+	if err != nil || shell.ShellPID == nil {
+		return false
+	}
+	dump, _, err := memproc.WindowsProbe{}.ShellTree(ctx, 0)
+	if err != nil {
+		return false
+	}
+	root := int32(*shell.ShellPID)
+	var born []int64
+	for _, child := range memproc.ChildIndex(memproc.ParsePs(dump))[root] {
+		born = append(born, processBorn(child))
+	}
+	return onlyOlderChildren(processBorn(root), born)
+}
+
 func processBorn(pid int32) int64 {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {

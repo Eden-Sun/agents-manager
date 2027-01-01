@@ -8,3 +8,5 @@ import (
 )
 
 func logPaneWait(context.Context, HerdrClient, string, uint32, time.Time, bool) {}
+
+func inheritedPaneShell(context.Context, HerdrClient, string) bool { return false }
