@@ -9,7 +9,7 @@ export function isKeepWarmRequestId(clientRequestId: string | null | undefined):
 }
 
 export function keepWarmRoundsSupported(kind: Bot['kind'] | null | undefined): boolean {
-  return isClaudeHarness(kind) || kind === 'codex'
+  return kind === 'claude' || kind === 'codex'
 }
 
 export function keepWarmRoundsPatch(v: unknown): Partial<Bot> {

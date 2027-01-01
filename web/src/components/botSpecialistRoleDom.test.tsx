@@ -129,8 +129,12 @@ test('一般模式的子 Bot（managed_by=child）也能設自動保溫並儲存
   assert.deepEqual(sent, [{ runtime_override: { keep_warm_rounds: 3 } }])
 })
 
-test('非 claude、codex 的種類：自動保溫停用並寫明原因', async () => {
+test('非 claude、codex 的種類：自動保溫停用並寫明原因（muse-claude 也一樣）', async () => {
   await setupStandard({ ...mk('executor'), kind: 'grok' } as Bot)
+  assert.equal(kwCheck()!.disabled, true)
+  assert.match(kwText(), /目前只支援 claude 與 codex/)
+  await unmountAll()
+  await setupStandard({ ...mk('executor'), kind: 'muse-claude' } as Bot)
   assert.equal(kwCheck()!.disabled, true)
   assert.match(kwText(), /目前只支援 claude 與 codex/)
 })

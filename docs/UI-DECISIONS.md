@@ -2537,7 +2537,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 
 - 一般模式（非專家）專案裡，每顆 Bot 的「Bot 設定」都有「自動保溫」：開關＋「次數」（1–12 次，開啟時預設 3 次，關閉＝null）。存在 `runtime_override.keep_warm_rounds`，連同工作模式外的子 Bot（`managed_by=child`）與非釘選 Bot 都能設。
 - 語意：閒置後 daemon 最多保溫這麼多輪，用完就停；有新的實際活動會重新計算。每一輪都會重讀整份 context，所以 context 越大每輪越貴；說明文字不寫金額或百分比。
-- 只支援 claude（含 muse-claude）與 codex；其他種類（agy、grok、claude-api、openai-api 等）欄位停用並寫明原因。
+- 只支援 claude 與 codex（muse-claude 沒有 cache TTL，daemon 不保溫）；其他種類（agy、grok、claude-api、openai-api 等）欄位停用並寫明原因。
 - 畫面顯示剩餘次數（「目前剩餘 x/y 次」，聊天區的「不用保溫」旁「保溫剩 x/y 次」）；非釘選的執行中 claude、codex Bot 有「不用保溫」按鈕。
 - 釘成主力時，設定次數會取代主力預設的保溫排程，不疊加（設定區會註明）。
 - 專家模式專案不顯示這個欄位，照既有的角色與工作模式流程。

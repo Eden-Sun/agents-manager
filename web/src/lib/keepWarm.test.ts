@@ -106,7 +106,7 @@ test('自動保溫次數：非釘選的 claude、codex 在執行中才可「不�
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'grok' }, project, running), false)
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'agy' }, project, running), false)
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude-api' }, project, running), false)
-  assert.equal(keepWarmSkippable({ ...rounds, kind: 'muse-claude' }, project, running), true)
+  assert.equal(keepWarmSkippable({ ...rounds, kind: 'muse-claude' }, project, running), false, 'muse-claude 沒有 cache TTL，不支援保溫次數')
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', runtime_override: { keep_warm: false, keep_warm_rounds: 3 } }, project, running), true, '設了次數就蓋過 keep_warm 關')
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', keep_warm_rounds_max: null, runtime_override: { keep_warm: false } }, project, running), false)
   assert.equal(keepWarmSkippable({ ...rounds, kind: 'claude', keep_warm_rounds_max: null }, project, running), false)

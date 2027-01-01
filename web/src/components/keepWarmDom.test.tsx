@@ -259,12 +259,12 @@ test('「不用保溫」被 daemon 拒（not_primary）：錯誤說明含一般�
   await mock.request('PATCH', `/bots/${id}`, { primary: true })
 })
 
-test('自動保溫次數：muse-claude 設了次數就能不用保溫，即使 keep_warm 關著', async () => {
+test('自動保溫次數：muse-claude 不支援（沒有 cache TTL），設了次數也不畫「不用保溫」，daemon 回 not_primary', async () => {
   const { id } = await running('am-muse-claude')
-  await mock.request('PATCH', `/bots/${id}`, { runtime_override: { keep_warm: false, keep_warm_rounds: 3 } })
+  await mock.request('PATCH', `/bots/${id}`, { runtime_override: { keep_warm_rounds: 3 } })
   await useStore.getState().refreshState()
-  const res = (await mock.request('POST', `/bots/${id}/keep-warm/skip`, { skip: true })) as { keep_warm_skip: boolean }
-  assert.equal(res.keep_warm_skip, true)
-  await mock.request('POST', `/bots/${id}/keep-warm/skip`, { skip: false })
+  await mount(<KeepWarmSkipButton botId={id} />)
+  assert.equal(btn(), null)
+  await assert.rejects(mock.request('POST', `/bots/${id}/keep-warm/skip`, { skip: true }), (e: { status?: number; body?: { error?: string } }) => e.status === 400 && e.body?.error === 'not_primary')
   await mock.request('PATCH', `/bots/${id}`, { runtime_override: null })
 })

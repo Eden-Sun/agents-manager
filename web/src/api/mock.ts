@@ -4586,7 +4586,7 @@ export class MockTransport implements Transport {
   private keepWarmRoundsOf(bot: { project_id: string; kind: BotKind; runtime_override?: RuntimeSettings | null }): number | null {
     const project = this.projects.find((p) => p.id === bot.project_id)
     const rounds = bot.runtime_override?.keep_warm_rounds
-    if (rounds == null || project?.mode === 'expert' || !(isClaudeHarness(bot.kind) || bot.kind === 'codex')) return null
+    if (rounds == null || project?.mode === 'expert' || !(bot.kind === 'claude' || bot.kind === 'codex')) return null
     return rounds
   }
 
