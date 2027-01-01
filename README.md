@@ -2,9 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-**Every coding agent, in one chat app — Claude Code, Codex, Grok, Antigravity, Meta Muse Code, and API advisors, all in a single web page you open from your desk, iPad, or phone.**
-
-No terminal tabs to juggle: each agent is a chat thread that works like a messaging app — send a message, get a reply, tap a confirmation card, quote a passage, or dictate instead of typing. You can even call a Claude bot and talk to it while it works. Every bot shows whether it is working, done, or waiting on you, and a push notification reaches your phone when one needs input. Bots can also coordinate with each other, handing tasks to teammates so work keeps moving.
+**AG Man puts all your coding agents (Claude Code, Codex, Grok, Antigravity, Meta Muse Code) in one web page that works like a chat app, on your computer and on your phone.**
 
 <table>
   <tr>
@@ -15,9 +13,102 @@ No terminal tabs to juggle: each agent is a chat thread that works like a messag
 
 > Screenshots use the built-in mock backend (`VITE_MOCK=1`); accounts, bots, and messages are demo data.
 
+## Why AG Man
+
+One coding agent in one terminal is easy. Then you add a second one, and a third:
+
+- Each agent sits in its own terminal window, and you check them one by one to see which has finished and which is waiting for an answer.
+- Each terminal is signed in to one account. When that subscription runs out, the work stops there.
+- The agents don't know about each other. To have Codex review what Claude wrote, you copy and paste.
+- All of it happens at your desk. Walk away, and an agent can wait an hour for a "yes".
+
+AG Man runs on your own machine, starts the agents for you, and deals with these problems in three ways.
+
+### 1. Control every agent from your phone
+
+- Open the same page on your phone and see every agent: working, done, or waiting for you.
+- Send a message, dictate it, answer a question by tapping a choice, or stop a turn that is going the wrong way.
+- Get a push notification when an agent finishes or needs you. Tapping it opens that chat.
+- Call a Claude bot and talk to it while it works ([requirements](#call-requirements)).
+
+The phone connects to your machine over your own network or Tailscale; you turn this on once in the settings. Push notifications and the microphone need an HTTPS address, and an iPhone also needs the page added to its home screen.
+
+### 2. No terminal needed for daily work
+
+- The terminal CLIs (Claude Code, Codex, ...) are made for a keyboard and a terminal window. In AG Man each agent is a chat: you write, it answers, and its questions appear as cards you can tap.
+- Add a project, add an agent, sign in to an account, switch the model, and read past conversations, all in the web page.
+- The real CLI still runs underneath, with its own tools and your own login. Its terminal screen is one tab away when you want it.
+
+You may still need a terminal once, to install AG Man.
+
+### 3. Agents on different accounts and models can ask each other
+
+- Each agent, called a **bot** here, has its own CLI, account, and model. A Claude bot on one subscription, a Claude bot on another, and a Codex bot can work side by side in the same project.
+- One bot can send another a question or a task. AG Man delivers it, waits for the answer, and brings the result back to the bot that asked. If the other bot is busy, the request waits in line. You can read both sides in the chats.
+- This works between all the CLI kinds: Claude Code, Codex, Grok, Antigravity, and Muse Code. Claude and OpenAI API bots can be asked for advice too, but they don't hand out work themselves.
+- A bot can also start a helper of another kind or on another account, give it part of the job, and hear back when it is done.
+
+A single CLI session runs one vendor's tool under one login. AG Man connects separate sessions, so the one that writes the code and the one that checks it can come from different companies and use different subscriptions. Who may ask whom depends on the project's mode, and bots on a native Windows daemon can't do this yet (use WSL2).
+
+<a id="features"></a>
+
+## What follows from that
+
+**Teams of bots**
+- **Expert mode**: put a manager bot in charge of a project. It hands tasks to workers, asks advisors, and can answer the workers' multiple-choice questions for you.
+- **Clusters**: group identical workers, and a task goes to one that is free and still has quota.
+- **Work mode** keeps an Expert mode project's idle advisors warm while you work. It turns off after two hours without a message from you.
+- Helpers started by a bot appear under it in the sidebar. An optional supervisor bot watches over all of them.
+
+**Accounts and quota**
+- One strip shows the subscription quota and reset time of every account, plus Anthropic, OpenAI, and Gemini API balances (these can be estimates).
+- Add and sign in to separate accounts on the Identities page.
+- Antigravity's Claude/GPT quota has its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity). An announced Codex reset shows a countdown.
+
+**Chat**
+- Queue up to three messages while a turn is running. Quote part of a reply, interrupt, rewind, or fork a bot to continue from its context. Rewinding an Antigravity bot works if AG Man started it, and restores the chat only, not files.
+- Dictate in the language you choose (OpenAI or Gemini API, each can back up the other), and translate replies (Claude, OpenAI, or Gemini API).
+- Warnings that Codex hides behind "f2 to view" appear in the chat.
+
+**Voice**
+- **Calls**: talk to a Claude bot through Claude Code's own `/voice call` ([requirements](#call-requirements)).
+- **Meetings**: a bot can join a voice meeting, at present in one web meeting service only; not Google Meet, Zoom, or Microsoft Teams ([requirements](#meeting-requirements)).
+
+**Files and previews**
+- Each bot has an **Outbox** for files it makes for you, with web page preview and images shown in the chat. A **File shelf** is shared by all bots.
+- See a bot's local dev server next to the chat. On a desktop, you can also view AG Man itself at phone or iPad size, with a simulated on-screen keyboard.
+- On a phone, double-tap to take a screenshot, crop it, mark it, and put it on the File shelf.
+- **Share links** let teammates use a restricted or trusted bot through a separate entry point.
+
+**Machines and upkeep**
+- Run bots on other Linux and Mac machines over SSH, and see each machine's memory and CPU use in the sidebar.
+- Schedule work once, at an interval, daily, or weekly, with a run history. Daily and weekly schedules can skip Taiwan's national holidays.
+- Idle bots go to sleep and resume with their context. Primary Claude, Codex, and Antigravity bots are kept warm, and compacted when their context grows large, with a hint at 300K tokens.
+- Update herdr and each agent CLI with one click. When a new AG Man version is running, the page shows what changed before you reload. Automatic updates of a source install wait while a phone is in use or a call is running.
+- Push notifications also cover schedule results and used-up quota, and stay silent when you are already looking.
+- A built-in guard blocks broad `pkill`/`killall` commands that could take down other agents.
+
+The page works on desktop, iPad (portrait and landscape, with Apple Pencil hover preview), and phones, in English and Chinese (**Settings → Display**). Full behavior and limits are in [`docs/SPEC.md`](docs/SPEC.md).
+
+## Examples
+
+**Keep work moving while you are out.** A bot stops to ask whether it may change the database. Your phone shows a notification. You tap it, read the question, tap an answer, and the bot continues.
+
+**Let another company's model check the work.** Your project has a Claude bot and a Codex bot called `reviewer`. You write to the Claude bot:
+
+> Finish the login page, then ask `reviewer` to check it and fix what it finds.
+
+The Claude bot sends the request with the command below. The answer comes back into its chat, and it goes on from there.
+
+```bash
+herdr agent prompt reviewer --expect-result "Review the login page changes on this branch"
+```
+
+**Use two subscriptions in one project.** Add two Claude bots and choose a different account for each. The quota strip shows both accounts, so you can give the next task to the one with more left.
+
 ## How it works
 
-AG Man is a lightweight local Go daemon (`agents-managerd-go`, source in `godaemon/`) with an embedded web UI. You chat with each agent like a contact in a messaging app — message threads, clickable confirmation and choice cards, quote-replies, voice-to-text input, and push notifications when a bot finishes or needs you. Claude Code, Codex, Grok, Antigravity, and Meta Muse Code run as CLI bots on your machines; API advisors (Anthropic, OpenAI) run directly in the daemon with your API keys. AG Man keeps its data on your machines; cloud AI providers receive what you and your bots send them.
+AG Man is a lightweight local Go daemon (`agents-managerd-go`, source in `godaemon/`) with an embedded web UI. The CLI bots run on your machines inside [herdr](https://herdr.dev), which manages their terminals; API bots (Anthropic, OpenAI) run directly in the daemon with your API keys. AG Man keeps its data on your machines; cloud AI providers receive what you and your bots send them.
 
 AG Man is not an IDE: there is no code editor, diff viewer, or git worktree manager. Your agents handle those using each repository's own conventions.
 
@@ -35,63 +126,6 @@ AG Man is not an IDE: there is no code editor, diff viewer, or git worktree mana
 | `openai-api` | OpenAI API directly (no CLI; advisor role) |
 
 CLI bots run commands and edit files. API bots answer questions and give second opinions; a per-turn cost ceiling is required for Claude API bots and optional for OpenAI ones. Available models and effort levels come from each CLI or provider and can be switched from the web UI where supported. Multiple accounts per CLI are supported.
-
-## Features
-
-**Call a Claude bot from your phone or browser**
-- Tap the phone button and talk. AG Man starts Claude Code's own `/voice call` in the bot's running chat and connects your microphone and speaker. The bot keeps its context, its permission mode, and any work in progress.
-- Works with Claude bots on the Linux machine running AG Man, or on a connected Mac host (Apple chip, macOS 14.2 or newer). Remote Linux hosts, a Mac calling its own bots, child agents, shared bots, and bots with an API key or custom API address are not supported.
-- Calls on Linux need glibc 2.17 or newer and the system ALSA library with its configuration files (`/usr/share/alsa`). A Mac host needs BlackHole 2ch (`brew install --cask blackhole-2ch`, then `sudo killall coreaudiod`) and microphone and system audio recording permission; BlackHole is its default input during the call.
-- You need HTTPS (or `localhost`) for the microphone, and the bot's own Claude login; Claude Code decides whether that account can call. Each host carries one call at a time, up to 30 minutes. Permission prompts still have to be answered on the screen.
-- What you and Claude say appears as text in the chat and the call bar. While the bot is working, lines can arrive minutes late.
-- A call is held for up to 10 minutes while the page is in the background. When it connects, AG Man plays a short opening line in Chinese (a connected Mac makes the sound; without one you hear a tone).
-
-**Let a bot join a voice meeting**
-- At present it works with ONE web meeting service only, the one AG Man was adapted to; Google Meet, Zoom and Microsoft Teams do not work. Joining accepts the meeting page's recording and transcript terms for the bot, so ask the others in the meeting first.
-- First choose the one project whose bots may join, in **Settings → Voice & Translation**; until then the feature is hidden. You pick a meeting from the list your own calendar script supplies. By default the bot listens and speaks when called by name; you can have it join muted instead. Answers that were not played are marked, and you can ask for the latest one again.
-- Also needs a bot that can take calls, Chrome for Testing on the AG Man machine (`agent-browser install`), a meeting that admits guests, and a connected Mac to make the spoken name and repeat request. One meeting at a time. Everyone in the meeting is heard by the bot.
-
-**Chat with agents like a messaging app**
-- Every CLI session becomes a chat grouped by project, with clear status (working, done, or waiting on you).
-- Queue up to three follow-up messages while a turn is running; confirmations and multiple-choice questions turn into clickable cards.
-- Interrupt, rewind, fork a bot to continue its context, or switch to the raw terminal tab anytime.
-- Quote a passage from any reply into your next message. Rewind also works on AG Man–launched Antigravity (agy) bots, restoring the chat only and leaving files untouched.
-- Dictate messages with voice-to-text (OpenAI or Gemini API, each can back up the other) in the language you choose, and translate replies with the Claude, OpenAI, or Gemini API.
-- Warnings that Codex hides behind "f2 to view" appear in the chat.
-
-**Stay in the loop from anywhere**
-- Responsive UI for desktop, iPad (portrait/landscape, with Apple Pencil hover preview), and phones over LAN or Tailscale.
-- On a phone, a one-row input card leaves more room for the chat. Double-tap to take a screenshot, crop it, mark it, and drop it on the File shelf.
-- Web Push notifications for finished turns, prompts waiting on you, schedule results, and used-up quota — automatically silenced when you are already looking.
-- Push notifications name the bot and project, and tapping one opens that bot.
-- When a new version is running, the page shows what changed before you reload. Automatic updates of a source install wait while a phone is in use or a call is running.
-
-**Let bots work as a team**
-- **Team roles (Expert mode)**: put a manager bot in charge of a project to dispatch tasks to workers and consult advisors.
-- Managers can answer multiple-choice prompts on behalf of project executors, so work keeps moving without waiting for you. They can also fork a Codex or Claude member to reuse its context.
-- **Clusters**: group identical workers so tasks automatically go to whichever one is free.
-- **Work mode**: switch it on for an Expert mode project to keep its idle advisors warm while you work; it turns off after two hours without a message from you.
-- **Child agents & supervisor**: child agents appear nested under their parent with completion alerts; an optional supervisor bot patrols the fleet.
-- Managers see their active workers above the composer; experts see the work they dispatched to executors.
-
-**Accounts, quota, and balances**
-- Live subscription quota, reset timers, and Anthropic, OpenAI, and Gemini API balances across every account — all in one top strip and one unified balance modal. API balances can be estimates.
-- Add and log in to isolated accounts from the Identities page.
-- Antigravity's Claude/GPT quota shows as its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity). An announced Codex reset shows a countdown.
-
-**Automate and keep machines healthy**
-- Project schedules (one-off, interval, daily, weekly, multi-slot) with a run history; daily and weekly ones can skip Taiwan's national holidays.
-- One-click updates for herdr and each agent CLI.
-- Idle bots sleep automatically and resume with context; host memory and CPU usage are always visible in the sidebar.
-- Primary Claude, Codex, and Antigravity bots are kept warm and compacted when their context grows large, with a hint at 300K tokens.
-- A built-in guard blocks broad `pkill`/`killall` commands that could take down other agents.
-
-**Workspace extras**
-- Dev server preview next to the chat. On a desktop, you can also view AG Man itself at phone or iPad size, with a simulated on-screen keyboard.
-- Cross-bot **File shelf** and per-bot **Outbox** with one-click HTML page preview and inline generated images.
-- **Share links** to expose a restricted or trusted bot to teammates through a separate entry point.
-
-English and Chinese UI included (switches in Settings → Display). Full behavior and limits are in [`docs/SPEC.md`](docs/SPEC.md).
 
 ## Platforms and requirements
 
@@ -155,6 +189,25 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
 Previews, SSH remote hosts, one-click updates, share links, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+
+<a id="call-requirements"></a>
+
+## Calls: what you need
+
+- Tap the phone button and talk. AG Man starts Claude Code's own `/voice call` in the bot's running chat and connects your microphone and speaker. The bot keeps its context, its permission mode, and any work in progress.
+- Works with Claude bots on the Linux machine running AG Man, or on a connected Mac host (Apple chip, macOS 14.2 or newer). Remote Linux hosts, a Mac calling its own bots, child agents, shared bots, and bots with an API key or custom API address are not supported.
+- Calls on Linux need glibc 2.17 or newer and the system ALSA library with its configuration files (`/usr/share/alsa`). A Mac host needs BlackHole 2ch (`brew install --cask blackhole-2ch`, then `sudo killall coreaudiod`) and microphone and system audio recording permission; BlackHole is its default input during the call.
+- You need HTTPS (or `localhost`) for the microphone, and the bot's own Claude login; Claude Code decides whether that account can call. Each host carries one call at a time, up to 30 minutes. Permission prompts still have to be answered on the screen.
+- What you and Claude say appears as text in the chat and the call bar. While the bot is working, lines can arrive minutes late.
+- A call is held for up to 10 minutes while the page is in the background. When it connects, AG Man plays a short opening line in Chinese (a connected Mac makes the sound; without one you hear a tone).
+
+<a id="meeting-requirements"></a>
+
+## Voice meetings: what you need
+
+- At present it works with ONE web meeting service only, the one AG Man was adapted to; Google Meet, Zoom and Microsoft Teams do not work. Joining accepts the meeting page's recording and transcript terms for the bot, so ask the others in the meeting first.
+- First choose the one project whose bots may join, in **Settings → Voice & Translation**; until then the feature is hidden. You pick a meeting from the list your own calendar script supplies. By default the bot listens and speaks when called by name; you can have it join muted instead. Answers that were not played are marked, and you can ask for the latest one again.
+- Also needs a bot that can take calls, Chrome for Testing on the AG Man machine (`agent-browser install`), a meeting that admits guests, and a connected Mac to make the spoken name and repeat request. One meeting at a time. Everyone in the meeting is heard by the bot.
 
 ## Data and security
 

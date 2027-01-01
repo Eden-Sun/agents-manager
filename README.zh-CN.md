@@ -2,9 +2,7 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | 简体中文 | [日本語](README.ja.md)
 
-**每一颗 coding agent，都是一个聊天室——Claude Code、Codex、Grok、Antigravity、Meta Muse Code 与 API 顾问，全部收进同一个网页，桌面、iPad、手机随时打开就能用。**
-
-不用在终端标签页间切换：每颗 agent 都是一个像即时通讯应用的聊天室——发消息、收回复、点确认卡片、引用一段原文，或直接语音输入，还能给 Claude bot 打电话，边干活边聊。每颗 bot 都显示执行中、完成或等你回应；需要你介入时，手机推送立刻通知。多颗 bot 还能相互协作分派工作，不用你介入也能继续。
+**AG Man 把你所有的 coding agent（Claude Code、Codex、Grok、Antigravity、Meta Muse Code）放进同一个网页，用起来像聊天软件，电脑和手机都能打开。**
 
 <table>
   <tr>
@@ -15,9 +13,102 @@
 
 > 截图使用内置假数据后端（`VITE_MOCK=1`）；账号、bot 与消息皆为演示数据。
 
+## 为什么要用 AG Man
+
+一个终端跑一个 coding agent，很简单。等你开了第二个、第三个，麻烦就来了：
+
+- 每个 agent 各占一个终端窗口，你得挨个查看，才知道谁做完了、谁在等你回答。
+- 每个终端登录一个账号。那份订阅的额度用完，工作就停在那里。
+- agent 彼此不认识。想让 Codex 检查 Claude 写的东西，只能自己复制粘贴。
+- 这些事都得坐在电脑前做。你一走开，agent 可能为了等一句“可以”白等一小时。
+
+AG Man 运行在你自己的机器上，替你启动这些 agent，用三件事解决上面的问题。
+
+### 1. 用手机控制所有 agent
+
+- 手机打开同一个网页，就能看到每个 agent 正在干活、已经完成，还是在等你。
+- 可以打字、用语音输入、点选项回答问题，方向不对时也能直接中断。
+- agent 做完或需要你时，手机会收到推送，点一下就进入那个对话。
+- 可以给 Claude bot 打电话，边让它干活边聊（[所需条件](#call-requirements)）。
+
+手机通过你自己的局域网或 Tailscale 连到你的机器，要先在设置里开启一次。推送和麦克风需要 HTTPS 网址，iPhone 还要先把网页添加到主屏幕。
+
+### 2. 平时不用碰终端
+
+- Claude Code、Codex 这类终端 CLI，是为键盘和终端窗口设计的。在 AG Man 里，每个 agent 就是一个聊天室：你发消息，它回复，它的问题会变成可以点的卡片。
+- 添加项目、添加 agent、登录账号、换模型、看以前的对话，都在网页上完成。
+- 底层运行的仍是原来的 CLI，用它自己的工具和你自己的登录。想看终端画面，切一个标签页就有。
+
+安装 AG Man 时，可能还是要用一次终端。
+
+### 3. 不同账号、不同模型的 agent 可以互相求助
+
+- 每个 agent（这里叫 **bot**）都有自己的 CLI、账号和模型。同一个项目里，可以同时有使用两份不同订阅的两个 Claude bot，再加一个 Codex bot。
+- 一个 bot 可以向另一个 bot 提问或交办工作。AG Man 负责送达、等对方回答，再把结果送回给提问的 bot。对方在忙，请求就先排队。双方说了什么，你在对话里都能看到。
+- 所有 CLI 类型之间都可以：Claude Code、Codex、Grok、Antigravity、Muse Code。Claude 和 OpenAI 的 API bot 也能回答请教，但不会自己派活出去。
+- bot 也可以自己开一个帮手，用别的 CLI 或别的账号，分一部分工作给它，做完会收到通知。
+
+单个 CLI 会话，是用一家厂商的工具、一个登录在运行。AG Man 把各自独立的会话连起来，所以写代码的和检查的可以来自不同公司、用不同的订阅。谁可以找谁，由项目的模式决定；直接运行在 Windows 上的 daemon 还不支持这项功能，请用 WSL2。
+
+<a id="主要功能"></a>
+
+## 由此还能做到的事
+
+**让 bot 组队**
+- **专家模式**：指定一个管理者 bot 负责项目，由它把工作派给执行者、请教顾问，也能代你回答执行者的选择题。
+- **群集**：把规格相同的执行者编成一组，工作会交给有空而且还有额度的那一个。
+- **工作模式**：你工作时，让专家模式项目里闲置的顾问保持预热；两小时没有你的消息就自动关闭。
+- bot 开的帮手会列在侧栏里它的下方。另外可以选配一个总管 bot 巡视全部。
+
+**账号与额度**
+- 一条额度栏显示每个账号的订阅额度和重置时间，以及 Anthropic、OpenAI、Gemini 的 API 余额（可能是估算值）。
+- 在“身份（Identities）”页添加并登录各自独立的账号。
+- Antigravity 的 Claude／GPT 额度独立成一条。周额度重置后会自动确认并开启新窗口（可按身份关闭）。Codex 公布重置时间时会显示倒计时。
+
+**聊天**
+- 一回合还在跑时，最多可以先排三条消息。可以引用回复中的一段、中断、回退（rewind），或从某个 bot 分叉（fork）出新的，接着原来的上下文做。Antigravity bot 要由 AG Man 启动才能回退，而且只回退对话、不动文件。
+- 语音输入可以选语言（OpenAI 或 Gemini API，可互为备用），回复也能翻译（Claude、OpenAI 或 Gemini API）。
+- Codex 收在“f2 to view”后面的警告，会直接显示在对话里。
+
+**语音**
+- **通话**：通过 Claude Code 自带的 `/voice call` 跟 Claude bot 说话（[所需条件](#call-requirements)）。
+- **会议**：bot 可以加入语音会议，目前只支持一家网页会议服务，Google Meet、Zoom、Microsoft Teams 都不能用（[所需条件](#meeting-requirements)）。
+
+**文件与预览**
+- 每个 bot 有自己的 **Outbox**，放它做给你的文件，可以预览网页，图片直接显示在对话里。**文件暂存**则由所有 bot 共用。
+- 在对话旁边查看 bot 的本机 dev server。桌面端还能以手机或 iPad 尺寸预览 AG Man 本身，并调出模拟屏幕键盘。
+- 在手机上双击屏幕可以截图，裁剪、画框后放进文件暂存。
+- **分享链接**：让团队成员从独立入口使用受限或受信任的 bot。
+
+**机器与维护**
+- 通过 SSH 在其他 Linux 和 Mac 机器上运行 bot，侧栏能看到每台机器的内存和 CPU 用量。
+- 定时工作：单次、固定间隔、每日或每周，并保留执行记录。每日和每周的可以跳过台湾的法定节假日。
+- 闲置的 bot 会休眠，恢复时上下文还在。主力的 Claude、Codex、Antigravity bot 会保温，context 变大时自动压缩，到 30 万 token 会提示。
+- 一键更新 herdr 和各家 agent CLI。AG Man 换上新版后，网页会先列出更新内容，再由你刷新。从源码安装并自动更新时，有人在用手机或正在通话就会先等待。
+- 定时工作的结果和额度用完也会推送；你正在看画面时不会响。
+- 内置防护会拦下范围太广的 `pkill`／`killall`，避免误杀其他 agent。
+
+网页支持桌面、iPad（竖屏与横屏，支持 Apple Pencil 悬停预览）和手机，界面有中文和英文（“环境设置 → 显示”）。完整行为与限制见 [`docs/SPEC.md`](docs/SPEC.md)。
+
+## 使用示例
+
+**人在外面，工作照样推进。** bot 停下来问能不能改数据库，你的手机收到通知。点开、看问题、选答案，它就继续做。
+
+**请另一家公司的模型检查。** 项目里有一个 Claude bot，和一个叫 `reviewer` 的 Codex bot。你对 Claude bot 说：
+
+> 把登录页做完，然后请 `reviewer` 检查，再修正它找到的问题。
+
+Claude bot 会用下面的命令发出请求。答案会回到它的对话里，它再接着做。
+
+```bash
+herdr agent prompt reviewer --expect-result "检查这个分支上登录页的改动"
+```
+
+**一个项目用两份订阅。** 添加两个 Claude bot，各选一个账号。额度栏会同时显示两个账号，下一件工作就交给剩得比较多的那个。
+
 ## 运作方式
 
-AG Man 由一个轻量本机 Go daemon（`agents-managerd-go`，源码在 `godaemon/`）与内嵌网页界面组成。你像在使用即时通讯应用一样跟每颗 agent 对话——消息串、好点的确认与选择卡片、引用回复、语音转文字，bot 完成或需要你时也会推送通知你。Claude Code、Codex、Grok、Antigravity 与 Meta Muse Code 以 CLI bot 形式跑在你的机器上；API 顾问（Anthropic、OpenAI）则用你的 API key 直接在 daemon 里运行。AG Man 的数据保存在你自己的机器上；你和 bot 发给云端 AI 提供商的内容，提供商会收到。
+AG Man 是一个轻量的本机 Go daemon（`agents-managerd-go`，源码在 `godaemon/`），内嵌网页界面。CLI bot 运行在你的机器上，由 [herdr](https://herdr.dev) 管理它们的终端；API bot（Anthropic、OpenAI）用你的 API key 直接在 daemon 里运行。AG Man 的数据保存在你自己的机器上；你和 bot 发给云端 AI 提供商的内容，提供商会收到。
 
 AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管理，这些交由 agent 按各 repo 惯例自行处理。
 
@@ -35,63 +126,6 @@ AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管�
 | `openai-api` | 直连 OpenAI API（无需 CLI；担任顾问） |
 
 CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；每回合成本上限对 Claude API bot 是必填项，对 OpenAI bot 是可选项。可用模型与 effort 等级来自各 CLI 或提供商，支持时可直接在网页切换。每种 CLI 均支持多账号。
-
-## 主要功能
-
-**用手机或浏览器给 Claude bot 打电话**
-- 点一下电话按钮就能开口说话。AG Man 会在 bot 正在运行的对话里启动 Claude Code 自带的 `/voice call`，并接通你的麦克风和扬声器。bot 的上下文、权限模式和手头的工作都保持不变。
-- 支持运行 AG Man 的那台 Linux 主机上的 Claude bot，以及已连接的 Mac 主机（Apple 芯片、macOS 14.2 或更高版本）。不支持远程 Linux 主机、Mac 上的 AG Man 呼叫本机的 bot、子 agent、已分享的 bot，以及使用 API key 或自定义 API 地址的 bot。
-- 在 Linux 上通话需要 glibc 2.17 或更高版本，以及系统的 ALSA 库和配置文件（`/usr/share/alsa`）。Mac 主机需要安装 BlackHole 2ch（先运行 `brew install --cask blackhole-2ch`，再运行 `sudo killall coreaudiod`），并授予麦克风和系统音频录制权限；通话期间，那台 Mac 的默认输入会切换为 BlackHole。
-- 浏览器须通过 HTTPS（或 `localhost`）打开才能使用麦克风。通话使用 bot 自己的 Claude 登录，账号能否通话由 Claude Code 决定。每台主机同一时间一通，最长 30 分钟；权限确认仍需在屏幕上操作。
-- 你和 Claude 说的话会以文字显示在对话和通话栏中。bot 正在工作时，文字可能会晚几分钟才出现。
-- 页面切到后台时通话保留最多 10 分钟。接通时 AG Man 会播一句简短的中文开场白（声音由已连接的 Mac 生成，没有时改播提示音）。
-
-**让 bot 参加语音会议**
-- 目前只支持 AG Man 适配过的那一家网页会议服务，Google Meet、Zoom、Microsoft Teams 不能用。加入时 bot 会替自己同意会议页面的录音与文字记录条款，请先问过会议里的其他人。
-- 先到「环境设置 → 语音与翻译」选一个可以加入会议的项目，没选之前不会出现这个功能。再从你自己的日历脚本送来的列表里挑一场。默认是加入并聆听、叫名字才发言，也可以静音加入。没播出的回答会标出来，最新一句可以请它再说一次。
-- 另需能接电话的 bot、AG Man 主机上的 Chrome for Testing（`agent-browser install`）、允许访客的会议，以及一台已连接的 Mac 生成报名字和请它重说的声音。一次一场；会议里所有人说的话 bot 都听得到。
-
-**像即时通讯应用一样跟 agent 聊天**
-- 每个 CLI 会话都变成按项目分组的聊天室，状态一目了然（执行中、完成、等你回应）。
-- 回合执行中最多可排队三条消息；确认与多选题自动转为可点击卡片。
-- 随时中断、回退（rewind）、fork 接续上下文，或一键切回原始终端标签页。
-- 可把回复中的一段引用到下一条消息；回退（rewind）也支持 AG Man 启动的 Antigravity（agy）bot，只回退对话、不动文件。
-- 可用语音转文字输入消息（OpenAI 或 Gemini API，可互为备用），并选择语音输入的语言；也可用 Claude、OpenAI 或 Gemini API 翻译回复。
-- Codex 收在“f2 to view”后面的警告，会直接显示在对话里。
-
-**任何设备都掌握进度**
-- 支持桌面、iPad（竖／横屏，支持 Apple Pencil 悬停预览）与手机，局域网或 Tailscale 皆可连。
-- 手机的输入卡片平时只占一行，给对话留出更多空间；双击屏幕可截图，裁剪、画框后放进文件暂存。
-- 网页推送（Web Push）通知回合完成、等待回答、排程结果与额度用完；你正在看画面时自动静音。
-- 网页推送会标明是哪一颗 bot 与哪个项目，点击即打开该 bot。
-- 换上新版后，页面会先列出更新内容，再由你刷新。从源码安装并自动更新时，有人在用手机或正在通话就会先等待。
-
-**让多颗 bot 组队协作**
-- **团队角色（专家模式）**：为项目指派管理者 bot，由它派工给执行者并咨询顾问。
-- 管理者可代项目执行者回答选择题，让工作没有你介入也能继续；还可以从 Codex 或 Claude 成员分叉（fork）出新成员，沿用原有上下文。
-- **群集派工**：将同规格执行者组成群集，自动分配给闲置成员。
-- **工作模式**：在专家模式的项目开启后，你工作时闲置的顾问会保温；两小时没有你的消息就自动关闭。
-- **子 agent 与总管**：子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检。
-- 管理者可在输入框上方看到自己派出、进行中的工作；专家也能看到自己派给执行者的工作。
-
-**账号、额度与余额**
-- 顶部单一额度栏实时显示各账号的订阅额度、重置倒计时与 Anthropic、OpenAI 与 Gemini API 余额（同一弹窗）；API 余额可能是估算值。
-- 在“身份（Identities）”页添加与登录隔离账号。
-- Antigravity 的 Claude／GPT 额度独立成一条；周额度重置后会自动确认并开启新窗口（可在身份页按身份关闭）。Codex 公布重置时间时会显示倒计时。
-
-**自动化与主机健康**
-- 项目排程（单次、间隔、每日、每周、多时段）并保留执行记录；每日和每周排程可跳过台湾的法定节假日。
-- 单键更新 herdr 与各 agent CLI。
-- 闲置 bot 自动休眠并保留恢复上下文；侧栏实时显示各主机内存与 CPU 使用率。
-- 主力 Claude、Codex 与 Antigravity bot 闲置时会保温，context 变大时自动压缩；达到 30 万 token 会提示建议压缩。
-- 内置防护拦截广域 `pkill`/`killall`，避免误杀其他 agent。
-
-**工作区增值工具**
-- 对话旁直接预览 bot 的本机 dev server；桌面端还能以手机或 iPad 尺寸预览 AG Man 本身，并调出模拟屏幕键盘。
-- 跨 bot **文件暂存**与每颗 bot 的 **Outbox**，支持 `.html` 一键网页预览与产图内嵌聊天。
-- **分享链接**：通过独立入口将受限或受信任的 bot 分享给团队成员使用。
-
-提供中英文界面（于「环境设置 → 显示」切换）。完整行为与限制见 [`docs/SPEC.md`](docs/SPEC.md)。
 
 ## 支持平台与需求
 
@@ -155,6 +189,25 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
 Windows 尚不支持：预览、SSH 远程主机、一键更新、分享链接、受管的子 agent、给 bot 打电话、语音会议。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
+
+<a id="call-requirements"></a>
+
+## 通话所需条件
+
+- 点一下电话按钮就能开口说话。AG Man 会在 bot 正在运行的对话里启动 Claude Code 自带的 `/voice call`，并接通你的麦克风和扬声器。bot 的上下文、权限模式和手头的工作都保持不变。
+- 支持运行 AG Man 的那台 Linux 主机上的 Claude bot，以及已连接的 Mac 主机（Apple 芯片、macOS 14.2 或更高版本）。不支持远程 Linux 主机、Mac 上的 AG Man 呼叫本机的 bot、子 agent、已分享的 bot，以及使用 API key 或自定义 API 地址的 bot。
+- 在 Linux 上通话需要 glibc 2.17 或更高版本，以及系统的 ALSA 库和配置文件（`/usr/share/alsa`）。Mac 主机需要安装 BlackHole 2ch（先运行 `brew install --cask blackhole-2ch`，再运行 `sudo killall coreaudiod`），并授予麦克风和系统音频录制权限；通话期间，那台 Mac 的默认输入会切换为 BlackHole。
+- 浏览器须通过 HTTPS（或 `localhost`）打开才能使用麦克风。通话使用 bot 自己的 Claude 登录，账号能否通话由 Claude Code 决定。每台主机同一时间一通，最长 30 分钟；权限确认仍需在屏幕上操作。
+- 你和 Claude 说的话会以文字显示在对话和通话栏中。bot 正在工作时，文字可能会晚几分钟才出现。
+- 页面切到后台时通话保留最多 10 分钟。接通时 AG Man 会播一句简短的中文开场白（声音由已连接的 Mac 生成，没有时改播提示音）。
+
+<a id="meeting-requirements"></a>
+
+## 语音会议所需条件
+
+- 目前只支持 AG Man 适配过的那一家网页会议服务，Google Meet、Zoom、Microsoft Teams 不能用。加入时 bot 会替自己同意会议页面的录音与文字记录条款，请先问过会议里的其他人。
+- 先到「环境设置 → 语音与翻译」选一个可以加入会议的项目，没选之前不会出现这个功能。再从你自己的日历脚本送来的列表里挑一场。默认是加入并聆听、叫名字才发言，也可以静音加入。没播出的回答会标出来，最新一句可以请它再说一次。
+- 另需能接电话的 bot、AG Man 主机上的 Chrome for Testing（`agent-browser install`）、允许访客的会议，以及一台已连接的 Mac 生成报名字和请它重说的声音。一次一场；会议里所有人说的话 bot 都听得到。
 
 ## 数据与安全
 
