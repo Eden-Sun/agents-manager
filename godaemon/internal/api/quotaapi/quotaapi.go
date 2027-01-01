@@ -67,6 +67,7 @@ type Runtime struct {
 	HasRole    func(ctx context.Context, botID string) (bool, error)
 	Probe      ForceProbe
 	Redeem     *Redeem
+	Forecast   func(ctx context.Context, snap map[string]any)
 }
 
 var current atomic.Pointer[Runtime]
@@ -238,6 +239,9 @@ func getQuota(rt *Runtime, r *http.Request) (response, error) {
 	}
 	snap := rt.Snapshot(ctx)
 	rt.Snooze.Annotate(ctx, snap, rt.Now())
+	if rt.Forecast != nil {
+		rt.Forecast(ctx, snap)
+	}
 	return response{body: snap, pending: pending}, nil
 }
 

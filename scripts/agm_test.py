@@ -2759,6 +2759,32 @@ class QuotaCommandTest(CliCase):
         self.assertEqual(self.ok("quota"), {"claude": None})
         self.assertEqual([(r["method"], r["path"]) for r in FakeDaemon.seen if r["path"] != "/api/session"], [("GET", "/api/quota")])
 
+    def test_brief_is_one_line_per_account_and_pool(self):
+        quota = {"kinds": {
+            "codex": {
+                "forecast": {"main": {"verdict": "short", "window": "five_hour", "limit_hit": True}},
+                "five_hour": {"forecast": {"verdict": "short", "reason": "limit_hit", "hours_to_reset": 1.25}},
+            },
+            "claude": {
+                "forecast": {"fable": {"verdict": "unknown", "window": "fable"},
+                             "main": {"verdict": "ample", "window": "seven_day", "provisional": True}},
+                "seven_day": {"forecast": {"verdict": "ample", "left_pct": 8, "hours_to_reset": 3.5, "need_pct": 2, "reading_age_secs": 40}},
+                "fable": {"forecast": {"verdict": "unknown", "reason": "stale", "left_pct": 50, "reading_age_secs": 5400}},
+            },
+            "grok": None,
+            "muse": {"forecast": {"main": {"verdict": "short", "window": "unknown", "limit_hit": True}}},
+        }}
+        FakeDaemon.routes["GET /api/quota"] = (200, quota)
+        code, out, err = self.run_cli("quota", "--brief")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, (
+            "claude main: ample, about 8% left, reset in about 3.5h, expected use about 2%, limiting window seven_day, provisional\n"
+            "claude fable: unknown (stale), about 50% left, limiting window fable, reading 90m old\n"
+            "codex main: limit hit, reset in about 1.2h, limiting window five_hour\n"
+            "muse main: limit hit, limiting window unknown\n"))
+        FakeDaemon.routes["GET /api/supervisor/health"] = (200, {"status": "ok"})
+        self.assertEqual(self.ok("health"), {"status": "ok", "quota_estimate": "quota estimate: 2 limit hit (codex main, muse main), 1 unknown, 1 ample"})
+
     def test_probe_posts_kind_account_and_host(self):
         """#404：statusLine 鎖住的錯值要有手動出口——強制探測、結果直接覆寫 cache。"""
         FakeDaemon.routes["POST /api/quota/probe"] = (200, {"key": "claude", "quota": {"source": "claude-usage"}})
@@ -4403,7 +4429,7 @@ class CliHardeningTest(CliCase):
             self.assertEqual(code, 2, bad)
             self.assertEqual(json.loads(err)["error"], "bad_args", bad)
         FakeDaemon.routes["GET /api/supervisor/health"] = (200, {"ok": True})
-        self.assertEqual(self.ok("--timeout", "5", "health"), {"ok": True})
+        self.assertEqual(self.ok("--timeout", "5", "health"), {"ok": True, "quota_estimate": "quota estimate: unknown (http_error)"})
 
     def test_limit_flags_reject_non_positive_and_absurd_values(self):
         for argv in (("messages", "b1", "--limit", "0"), ("messages", "b1", "--limit", "-1"),
@@ -4533,7 +4559,7 @@ class CliHardeningTest(CliCase):
             self.ok("--timeout", "7", "release-triage", "publish")
             self.ok("--timeout", "30", "release-triage", "publish")
             self.ok("health")
-        self.assertEqual([t for _p, t in seen], [agm.SLOW_TIMEOUT, 7.0, 30.0, agm.DEFAULT_TIMEOUT], seen)
+        self.assertEqual([t for _p, t in seen], [agm.SLOW_TIMEOUT, 7.0, 30.0, agm.DEFAULT_TIMEOUT, agm.DEFAULT_TIMEOUT], seen)
 
 class PythonThreeNineTest(unittest.TestCase):
     """mac_builder 只有 Python 3.9：agm.py 不能用 3.10+ 的語法或 API（`match`、執行期的 `X | Y`、`pairwise`…）。"""

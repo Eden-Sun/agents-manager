@@ -2469,6 +2469,28 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
 ### 12.3 `hosts[].attach_command`
 唯讀字串，貼到終端即可接上該 host 的 herdr session：`local` → `herdr --session <s>`；遠端 port 22 → `herdr --remote <ssh> --session <s>`；其他 port → `herdr --remote ssh://<ssh>:<port> --session <s>`。
 
+### 額度預估 `forecast`（`GET /api/quota`）
+
+只供參考；挑帳號、擋派送、停工都不看它。每個有讀數的窗（`five_hour`、`seven_day`、`fable`、`argon_weekly`、`claude_gpt_five_hour`、`claude_gpt_weekly`）可帶選填的 `forecast`：
+
+| 欄位 | 意思 |
+|---|---|
+| `verdict` | `ample`／`watch`／`short`／`unknown` |
+| `reason` | 不是照公式算出時的原因：`limit_hit`、`stale`、`no_samples`、`unstarted`、`missing_reset`、`anomaly`、`old_reading`、`remaining_under_2`、`no_active_window`、`no_clock`、`history_unavailable`、`history_loading`、`too_little_history`、`forecast_failed` |
+| `limit_hit` | 已記錄的撞限（與預測的 `short` 不同） |
+| `provisional` | 週窗還沒看過兩個完整週期 |
+| `left_pct`、`hours_to_reset`、`need_pct`、`cover`、`runout_hours` | 剩餘 %、距重置小時、預估到重置前再用 %、覆蓋倍數、預估幾小時後用完 |
+| `history_hours`、`closed_windows`、`reading_age_secs` | 依據的樣本時數、已結束的窗數、讀數年齡（秒） |
+
+不知道的欄位省略，不會有 `NaN`／`Infinity`；`unknown` 不帶 `need_pct`、`cover`、`runout_hours`。每個 key 另有 `forecast`：`{"main"|"fable"|"argon"|"claude_gpt": {verdict, window, limit_hit?, provisional?}}`。`verdict` 取該池最差的窗（撞限 > `short` > `watch` > `unknown` > `ample`）；同一級時 `window` 依序取撞限、剩不到 2%（當成 cover 0）、`cover` 最低的窗。撞限但沒有任何讀數窗時是 `main` 池、`window: "unknown"`。
+
+- **每個 key 各算各的**（主機＋身份＋kind），歷史、撞限、判定都不合併：`account` 是身份名，不是帳號 id。
+- **換帳號切歷史**：樣本裡重置時間移動、而前一個重置時間還沒到（沒有重置能解釋），只算切點之後的樣本。重置時間不變只有已用 % 下降不算（交給異常規則）；閒置窗（前後都是 0%，或 0% 的整窗滑動）移動不算。
+- **資料太少＝`unknown`**（`too_little_history`）：除非該窗切點後、在回看範圍內最早的儲存樣本至少 1 小時前，且切點後有兩筆以上儲存樣本（或一筆重置時間與目前讀數相同），否則就是太少；沒有變動的時間也算歷史（`argon_weekly` 沒有歷史樣本，一律如此）。例外：撞限、剩不到 2% 仍是 `short`；未起算的 5h 窗有新鮮讀數時仍是 `ample`。
+- **舊讀數**：標了 stale 的讀數一律 `unknown`（撞限除外）；每個窗看自己的觀測時間，超過 30 分鐘不回 `ample`。剩不到 2% 沒有重置時間也是 `short`。
+- 樣本來自 `quota_samples` 加目前讀數（目前讀數優先），往回看 5h 窗 34 小時、週窗 21 天。結果最多快取 60 秒，有新讀數就重算。
+- 讀樣本與計算在背景做，路由最多等 15 毫秒（含鎖），之後用記憶體裡的歷史加目前讀數當場算（另加幾毫秒）。第一次載入完成前是 `unknown`（`history_loading`）；讀失敗或 panic 且記憶體沒有該 key 的歷史，是 `unknown`（`history_unavailable`）；最後一次成功讀取超過 6 小時的記憶體歷史不用來回答（還在讀＝`history_loading`，讀失敗＝`history_unavailable`），一分鐘內不再讀（重疊的請求也一樣）；單窗計算 panic 只讓那個窗是 `forecast_failed`。路由一律照常 200。`quota_updated` 事件不帶 `forecast`。
+
 ### 12.4 額度 `GET /api/quota?refresh=1&host=<name>`
 
 額度**按主機**分（SPEC §14）：本機裸 key，遠端加 `<host>/` 前綴。每台主機的五個 kind（claude、codex、grok、agy、muse）一定在 map 裡，沒資料 `null`。
