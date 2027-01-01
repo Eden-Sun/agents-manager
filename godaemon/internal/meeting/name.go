@@ -844,8 +844,7 @@ func hitQuietOrder(left, right []rune) bool {
 	} else if clauseIsQuietOrder(nextClause) {
 		return true
 	}
-	rightTrim := trimLeftSpace(right)
-	if len(rightTrim) == 0 || isCallPunct(rightTrim[0]) {
+	if !slices.ContainsFunc(right, func(r rune) bool { return !isCallPunct(r) && !unicode.IsSpace(r) }) {
 		prev := prevClauseBefore(left)
 		if prev != "" && !namesSomeoneAsAddress(prev) && !calledForm([]rune(afterOpeners(prev))) && clauseIsQuietOrder(prev) {
 			return true
