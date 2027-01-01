@@ -144,6 +144,10 @@ func (h fakeHost) MarkAgyLimitHit(_ context.Context, bot db.Bot, _ string) error
 	h.add("limit %s", bot.ID)
 	return nil
 }
+func (h fakeHost) MarkMuseLimitHit(_ context.Context, bot db.Bot, line string) error {
+	h.add("muse_limit %s %s", bot.ID, line)
+	return nil
+}
 func (h fakeHost) SettleOwedDeliveries(context.Context, ports.BotID) error {
 	h.add("owed")
 	return nil

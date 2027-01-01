@@ -42,4 +42,5 @@ var lifeLoops = map[string]string{
 	"turbo-apply":        "turbo",
 	"turbo-host-events":  "turbo",
 	"turbo-turn-events":  "turbo",
+	"picker-safety-stop": "picker",
 }

@@ -102,6 +102,10 @@ func (h turnErrHost) MarkAgyLimitHit(ctx context.Context, bot db.Bot, line strin
 	return h.marks.MarkAgyLimitHit(ctx, bot, line)
 }
 
+func (h turnErrHost) MarkMuseLimitHit(ctx context.Context, bot db.Bot, line string) error {
+	return h.marks.MarkMuseLimitHit(ctx, bot, line)
+}
+
 func (h turnErrHost) ClearAgyBusyForFailedTurn(ctx context.Context, turn ports.TurnID) error {
 	return h.c.lcObs.hooks.resolve().agyBusy.ClearForFailedTurn(ctx, turn)
 }

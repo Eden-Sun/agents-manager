@@ -2557,7 +2557,7 @@ herdr 的 CLI 說明原樣保留（升級會帶進新文字）。裝不起來只
 
 **截斷的結果通知**：通知摘錄有上限（codex 500、其他 1600 字）。截斷時結尾寫全文字數與 `agm requests --reply <id>`（後續通知另帶 `--turn`），原請求者可讀回那一個回合的完整回覆，不需要目標的訊息讀取權限；只開放該請求的目標回合與已通知過的後續回合。比對通知是否已含某回覆時，新舊兩種截斷提示都認得。
 
-**agy Claude 額度用完改派 cc0**（使用者核准，2026-12-18）：bot 派給 agy bot（模型是經 agy 的 `claude-sonnet-*`／`claude-opus-*`）而該帳號的 Claude/GPT 額度池已用完（`PoolView` 的 `claude_gpt_five_hour`／`claude_gpt_weekly` 已達上限，判讀與群集派工的 `QuotaBlocked` 同一套）時，daemon 改派給同專案、預設帳號（cc0，額度 key 為 `claude`）、同家族（sonnet→sonnet、opus→opus）同強度、沒被額度擋住、manager_use 開著的頂層 claude bot：先挑閒置的，沒有閒置就排給第一顆在跑的；寄件者沒有派給它的權限時不改派。`expect_result` 請求在 `relay_requests` 記 `redirected_from`（原目標）、`redirected_at`，`digest_at` 同時寫入（不進副管理者摘要）；回應多 `redirected_from`／`redirected_to`／`fallback_reason`，herdr shim 多印一行 `fallback=…`。找不到可改派的 bot 時照原目標投遞，回應帶 `fallback_reason` 說明原因。不帶 `expect_result` 的 bot 派工同樣改派（沒有請求列可記）。`bot:cluster:`／`bot:auto:` 在成員全部被額度擋住、其中有可改派的 agy Claude 成員時，解析成該成員（不帶群集）再走同一條改派，否則照舊回 `member_not_dispatchable`。實作 `relay/expertcluster/fallback.go`、`api/core/messages_prompt_bot.go`。沒有開關、沒有 schema 變更。
+**agy Claude 額度用完改派 cc0**（使用者核准，2026-12-18）：bot 派給 agy bot（模型是經 agy 的 `claude-sonnet-*`／`claude-opus-*`）而該帳號的 Claude/GPT 額度池已用完（`PoolView` 的 `claude_gpt_five_hour`／`claude_gpt_weekly` 已達上限，判讀與群集派工的封鎖規則同一套（§6.5k2），而且原因必須是額度用完；安全停與被拒模型不改派）時，daemon 改派給同專案、預設帳號（cc0，額度 key 為 `claude`）、同家族（sonnet→sonnet、opus→opus）同強度、沒被額度擋住、manager_use 開著的頂層 claude bot：先挑閒置的，沒有閒置就排給第一顆在跑的；寄件者沒有派給它的權限時不改派。`expect_result` 請求在 `relay_requests` 記 `redirected_from`（原目標）、`redirected_at`，`digest_at` 同時寫入（不進副管理者摘要）；回應多 `redirected_from`／`redirected_to`／`fallback_reason`，herdr shim 多印一行 `fallback=…`。找不到可改派的 bot 時照原目標投遞，回應帶 `fallback_reason` 說明原因。不帶 `expect_result` 的 bot 派工同樣改派（沒有請求列可記）。`bot:cluster:`／`bot:auto:` 在成員全部被額度擋住、其中有可改派的 agy Claude 成員時，解析成該成員（不帶群集）再走同一條改派，否則照舊回 `member_not_dispatchable`。實作 `relay/expertcluster/fallback.go`、`api/core/messages_prompt_bot.go`。沒有開關、沒有 schema 變更。
 
 結果通知引發的回合不成為 child_done 的來源；若通知收件者是對方的 child，也不會因此向對方自動回音。先前尚未回報的其他 child 回合仍照常對帳。
 parent 明確向 child 要求結果時，該回合優先由請求結果通知送達；確認送達後才記為 child_done 已涵蓋。確認通知最終失敗時由 child_done 補送；送達不明則告警、保留守門，不猜測後重送。其他未關聯的 child 回合照常合併回報。
@@ -3280,6 +3280,19 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 **角色 policy 與 bot 覆寫（B 期，2026-11）**：保溫與熱壓的門檻不再只有常數。生效順序 bot 覆寫（`bots.runtime_override_json`）> 角色 policy（`projects.role_policy_json`，依 bot 的角色）> 預設（`58` 分保溫、熱壓＝保溫後 58 分且 15 萬 token；`hot_compact_after_min`／`hot_compact_min_pct` 明確設了才改從錨點算／百分比，預設 policy 為空＝行為完全不變，不偷偷幫管理者開保溫）。kind 預設 `context_tokens`＝400000（`runtimepolicy.DefaultContextTokensFor`，只在 bot 覆寫與角色 policy 都沒設時生效，`runtimepolicy.EffectiveRuntime`）：agy 只在分享 bot 或明確設定時套用：以 `AGY_CLI_AUTO_COMPACT_OVERRIDE=<tokens>`（pane env，夾在 agy 視窗 1048576 內；agy 1.5.24 真機在 40K 確認會自動壓縮，1.6.0 binary 與 changelog 仍認這個變數）讓 agy 自己在上限自動壓縮，不進 `policy_rev`；沒設時不帶，照舊由下面的 40 萬閒置 `/compact` 兜底；**claude 預設 40 萬（#2324）**：非分享 claude 沒設時只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，不改模型、不加 `[1m]`（`runtimeoverlay.ClaudeDefault`），因為 40 萬 > 200k 的既有規則只套用在明確設定上；它會讓既有 claude bot 的 `policy_rev` 變，顯示「待套用（需重啟）」，不會自動重啟。agy 自動壓縮的錨點是 `agy-ctx:{run}:{最近一個完成、非保溫的回合 id}`，同一錨點只送一次，新回合後才可再送。`keep_warm` 讓非主力的 claude 也保溫（管理者預設建議開，顧問關），`keep_warm: false` 可關掉主力的保溫；codex 永不保溫（現有規則不變）。保溫對象＝`keep_warm` 有值就以它為準，否則是主力。換算與合併在 `godaemon/internal/runtimepolicy`，保溫判斷在 `keepwarm.DecideStep`；驗證也在 `runtimepolicy`（依 bot kind 的 context 視窗，保溫分鐘 < TTL）。context 的啟動參數重用 `runtimeoverlay.launchParams`（claude `CLAUDE_CODE_AUTO_COMPACT_WINDOW`＋超過 200k 用 `[1m]`；codex `-c model_auto_compact_token_limit=N`），context 只來自 bot 覆寫或角色 policy；policy 變了 run 標「待套用（需重啟）」，以 `runs.policy_rev`（v79）比對。codex 注入的指示除名稱段外逐字相同（測試鎖住），prompt cache 前綴才共用得到。
 
+### 6.5k2 挑人封鎖規則（`bot:auto`／`bot:cluster`）
+
+自動挑人、挑要啟動的成員、可派工判斷與挑人規則預覽用同一個封鎖函式（`pickrules.Block`），不影響點名派工，也不改候選之間的順序。模型與帳號取正在跑的那一個（執行中模型、計費身份、欠著的撞限），和排隊閘門同一個來源（`runners/quota.AccountForBot`），不取設定值。
+
+- 任何池：該模型有未到期的撞限紀錄就擋（含 Fable 桶）。
+- `use = first` 的池：否則只有讀數 100% 已用才擋（5h、7d、Fable／Argon 週窗），讀數舊了仍算到重置時刻。
+- 其他池（含 agy main）：5h 或 7d 剩不到 5% 也擋；Fable／Argon 週窗 100% 擋。
+- `deny_models` 命中的模型擋。其他規則欄位仍只在影子模式。
+- `first` 池的安全停（不讀錯誤文字）：送達（`delivery = ok`）後沒有任何回覆、且有 provider 錯誤訊息的失敗回合，擋 30 分鐘，連續再失敗依序 1、2、4 小時（上限）；同帳號同池一個成功且有回覆的回合清掉。不算：撤回、未送達或送達不明、中斷、使用者停止、daemon 重啟收尾、keep-warm 與 daemon 通知回合。狀態在 data dir 的 `picker-safety-stop.json`（key＝主機帳號額度 key＋池；原子寫入；讀不到或壞掉＝不停），不改 schema。啟動失敗（run 起不來）目前不計。
+- 原因分三種：額度用完、安全停、模型被拒。只有額度用完會觸發 agy Claude → cc0 改派。
+
+muse 的拒絕（`Subscription quota exhausted. …`，只認這句與可選的重置時間）記為 `muse` 額度 key 的撞限：重置時間對得上週窗或 5h 窗就記該桶，對不上不記桶；沒有時間的撞限 5 小時後失效。Meta API 的 muse／muse-claude 不算。
+
 ### 6.5l 挑人規則：影子模式（issue #2857）
 
 使用者按帳號與額度池寫下派工偏好；每次派工由程式照固定欄位排序，**模型不參與單次挑選**。目前只做影子模式：實際派給誰完全不變，只另外記下「規則會挑誰」。
@@ -3295,7 +3308,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 轉換（`[claude_api]` 用途 `executor_rules`，§4.3d，預設關，每小時 20 次，預設 `claude-sonnet-5-6`／`low`）：只在原文改變時呼叫一次，原文只進這次呼叫，不進任何 bot 的 prompt。回覆必須是固定欄位的 JSON；模型名稱要出現在該主機、CLI、身份的模型清單（完整 id 或名稱片段如 `opus`、`luna`），不在清單的拿掉並列進 `not_understood`（`near_reset.model` 不認得時整個 `near_reset` 拿掉）。失敗、超過上限或回覆不合法時保留舊欄位、標「未轉換」；派工不等 API。手動改過的欄位重新轉換不覆蓋。
 
 排序（`internal/relay/pickrules`，純函式）。欄位只能刪掉或重排今天就可派的候選，不能新增：
-1. 剔除今天就不可派的（停用、額度封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的；5 小時視窗用完（`five_hour_exhausted`）、7 天週窗（含 Fable、Argon 週窗，依模型套用）剩餘 0%（已用 100%、重置時刻未到）才剔除（`seven_day_exhausted`；5% 的餘量留給 `reserve_pct`，不在這裡剔除），影子規則同樣剔除或撞到上限且未到期（`limit_hit`）的也剔除，讀數過期照樣適用。
+1. 剔除今天就不可派的（停用、§6.5k2 的封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的；5 小時視窗用完（`five_hour_exhausted`）、7 天週窗用完（`seven_day_exhausted`）、撞到上限且未到期（`limit_hit`）、安全停（`safety_stop`）的也剔除；門檻與實際派工相同（§6.5k2），讀數過期照樣適用。
 2. 類別：`first`（或 `near_reset` 生效）→ `normal` → `sparing`。`near_reset` 在距重置不超過 `hours` 且剩餘不少於 `min_left_pct` 時生效（剩餘必須大於 0，`min_left_pct = 0` 也不提升剩餘 0% 的候選）；指定 `model` 且同帳號同池有該模型的候選時，只提升那些成員，否則提升整個帳號。忙碌中的該模型候選不擋住閒置或停止的同帳號候選。
 3. 同類別先閒置、再未啟動、最後忙碌（派給忙碌的只會排隊，分數再高也不越過同類別的閒置者；類別仍優先於閒置）；狀態相同再依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
 4. 同分時 `prefer_model` 優先，再依今天的順序（同 `pickBestCmp`）。

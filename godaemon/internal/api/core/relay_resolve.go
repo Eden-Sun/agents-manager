@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relaypolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
@@ -483,7 +484,7 @@ func agyFallbackMember(ctx context.Context, rt *Runtime, sender string, members 
 		return nil, false
 	}
 	for _, m := range members {
-		if m.Kind != "agy" || !m.ManagerUse || !m.QuotaBlocked {
+		if m.Kind != "agy" || !m.ManagerUse || pickrules.ReasonOf(m.BlockDrop) != pickrules.BlockQuota {
 			continue
 		}
 		got, err := fb.AgyClaudeFallback(ctx, m.ID)

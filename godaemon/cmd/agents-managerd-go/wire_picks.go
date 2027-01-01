@@ -46,12 +46,12 @@ func (c *core) pickExecutors(ctx context.Context) ([]pickrules.Candidate, error)
 			return nil, err
 		}
 		for _, m := range members {
-			candidate := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.Model, Key: m.QuotaKey}
+			candidate := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.PickModel(), Key: m.QuotaKey, Judged: true}
 			switch {
 			case !m.ManagerUse:
 				candidate.Excluded = "disabled"
 			case m.QuotaBlocked:
-				candidate.Excluded = "quota_blocked"
+				candidate.Excluded = m.BlockDrop
 			}
 			out = append(out, candidate)
 		}

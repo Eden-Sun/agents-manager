@@ -65,6 +65,27 @@ func quotaLine(k hookrecv.HookKind) (string, bool) {
 	return *k.QuotaLine, true
 }
 
+func limitLine(e *event) (string, bool) {
+	if e.provider != muse.Kind {
+		return quotaLine(e.kind)
+	}
+	candidates := []string{deref(e.kind.Detail)}
+	for _, key := range []string{"last_assistant_message", "lastAssistantMessage", "error_details", "errorDetails"} {
+		if v, ok := str(e.body.Payload, key); ok {
+			candidates = append(candidates, v)
+		}
+	}
+	if d := hookrecv.FailureDetail(e.body.Payload); d != nil {
+		candidates = append(candidates, *d)
+	}
+	for _, text := range candidates {
+		if _, ok := classify.MuseQuotaRefusal(text); ok {
+			return strings.TrimSpace(text), true
+		}
+	}
+	return "", false
+}
+
 func (p *Processor) recordLimitHitOnly(ctx context.Context, e *event) error {
 	if e.kind.Type != hookrecv.TurnFailed || e.kind.Reason == hookrecv.FailureInterrupted || e.run == nil {
 		return nil
@@ -72,7 +93,7 @@ func (p *Processor) recordLimitHitOnly(ctx context.Context, e *event) error {
 	if e.bot.Model != nil && muse.IsMetaClaudeBot(e.bot.Kind, *e.bot.Model) {
 		return nil
 	}
-	line, ok := quotaLine(e.kind)
+	line, ok := limitLine(e)
 	if !ok || p.hostMoved(ctx, e.bot, e.run.ID) {
 		return nil
 	}
@@ -275,7 +296,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 		return "", err
 	}
 	if e.admitted != nil && seen == "" && !apiBot && !metaClaude {
-		if line, ok := quotaLine(k); ok {
+		if line, ok := limitLine(e); ok {
 			if err := p.markLimitHit(ctx, e.bot, line); err != nil {
 				return "", err
 			}

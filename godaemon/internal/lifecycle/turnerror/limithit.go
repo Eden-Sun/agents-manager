@@ -76,6 +76,7 @@ const (
 	bannerAgy
 	bannerCodex
 	bannerGrok
+	bannerMuse
 )
 
 type banner struct {
@@ -127,6 +128,8 @@ func (m mark) hit() quota.LimitHit {
 			out.Until = some(iso(at.Add(time.Duration(m.banner.hours)*time.Hour)), true)
 		}
 		out.Bucket = m.banner.bucket
+	case bannerMuse:
+		out.Until = museUntil(m.line, m.at)
 	}
 	return out
 }
@@ -292,6 +295,8 @@ func (s *Marker) record(ctx context.Context, bot ports.BotID, m mark) (quota.Lim
 		hit, err = s.recordCodex(ctx, host, m)
 	case bannerGrok:
 		hit, err = s.recordGrok(ctx, host, m)
+	case bannerMuse:
+		hit, err = s.recordMuse(ctx, host, m)
 	}
 	if err != nil {
 		return quota.LimitHit{}, err

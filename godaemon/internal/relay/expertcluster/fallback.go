@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
 
@@ -48,52 +48,57 @@ func claudeFamilyOf(bot db.Bot) string {
 	return m[1]
 }
 
-func (d *Deps) blocked(host string, b db.Bot, run *db.Run) (key string, blocked bool) {
-	key = qm.QuotaKey(host, qm.QuotaBaseForHost(d.Identities, host, b.Kind, rq.IdentityForRun(b, run)))
-	quota, ok := d.Quotas.Get(key)
-	if !ok {
-		return key, false
-	}
-	now := d.now()
-	view := qm.PoolView(b.Kind, b.Model, &quota)
-	return key, (!d.FiveHour.NoFiveHour(key) && view.Exhausted(qm.FiveHour, now)) || view.Exhausted(qm.SevenDay, now)
-}
-
 func (d *Deps) AgyClaudeFallback(ctx context.Context, targetID string) (*ClaudeFallback, error) {
 	if err := d.ready(); err != nil {
 		return nil, err
 	}
 	var out *ClaudeFallback
+	var target *db.Bot
+	var host, family, effort string
+	var runs map[string]db.Run
+	var bots []db.Bot
 	err := d.read(func(q db.CoreConn) error {
-		target, err := db.Fetch[db.Bot](ctx, q, targetID)
-		if err != nil || target == nil || target.DeletedAt != nil {
+		var err error
+		if target, err = db.Fetch[db.Bot](ctx, q, targetID); err != nil || target == nil || target.DeletedAt != nil {
+			target = nil
 			return err
-		}
-		family, effort, ok := AgyClaudeFamily(*target)
-		if !ok {
-			return nil
 		}
 		project, err := db.Fetch[db.Project](ctx, q, target.ProjectID)
 		if err != nil || project == nil {
+			target = nil
 			return err
 		}
-		runs, err := rq.ActiveRunsByBot(ctx, q)
-		if err != nil {
+		host = project.Host
+		if runs, err = rq.ActiveRunsByBot(ctx, q); err != nil {
 			return err
 		}
-		runOf := func(id string) *db.Run {
-			if r, ok := runs[id]; ok {
-				return &r
-			}
-			return nil
+		bots, err = liveBots(ctx, q)
+		return err
+	})
+	if err != nil || target == nil {
+		return nil, err
+	}
+	var ok bool
+	if family, effort, ok = AgyClaudeFamily(*target); !ok {
+		return nil, nil
+	}
+	runOf := func(id string) *db.Run {
+		if r, ok := runs[id]; ok {
+			return &r
 		}
-		if _, exhausted := d.blocked(project.Host, *target, runOf(target.ID)); !exhausted {
-			return nil
+		return nil
+	}
+	rules := d.rules(ctx)
+	if v := d.judge(ctx, judgeInput{host: host, bot: *target, run: runOf(target.ID)}, rules); pickrules.ReasonOf(v.drop) != pickrules.BlockQuota {
+		return nil, nil
+	}
+	claude := map[string]verdict{}
+	for _, b := range bots {
+		if b.ID != target.ID && b.ProjectID == target.ProjectID && b.Kind == "claude" {
+			claude[b.ID] = d.judge(ctx, judgeInput{host: host, bot: b, run: runOf(b.ID)}, rules)
 		}
-		bots, err := liveBots(ctx, q)
-		if err != nil {
-			return err
-		}
+	}
+	err = d.read(func(q db.CoreConn) error {
 		var idle, active []string
 		for _, b := range bots {
 			run := runOf(b.ID)
@@ -103,8 +108,8 @@ func (d *Deps) AgyClaudeFallback(ctx context.Context, targetID string) (*ClaudeF
 			if claudeFamilyOf(b) != family || (effort != "" && strings.ToLower(deref(b.Effort)) != effort) {
 				continue
 			}
-			key, blocked := d.blocked(project.Host, b, run)
-			if blocked || !strings.HasSuffix("/"+key, "/claude") {
+			v := claude[b.ID]
+			if v.drop != "" || !strings.HasSuffix("/"+v.key, "/claude") {
 				continue
 			}
 			if run.State == "running" && run.AgentStatus == "idle" {

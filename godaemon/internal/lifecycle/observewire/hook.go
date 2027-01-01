@@ -61,6 +61,7 @@ type AskAnswers interface {
 type LimitHitMarker interface {
 	MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line string) error
 	MarkAgyLimitHit(ctx context.Context, bot db.Bot, line string) error
+	MarkMuseLimitHit(ctx context.Context, bot db.Bot, line string) error
 }
 
 type APIErrorNudger interface {
@@ -184,6 +185,10 @@ func (h hookHost) MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line strin
 
 func (h hookHost) MarkAgyLimitHit(ctx context.Context, bot db.Bot, line string) error {
 	return h.d.LimitHits.MarkAgyLimitHit(ctx, bot, line)
+}
+
+func (h hookHost) MarkMuseLimitHit(ctx context.Context, bot db.Bot, line string) error {
+	return h.d.LimitHits.MarkMuseLimitHit(ctx, bot, line)
 }
 
 func (h hookHost) SettleOwedDeliveries(ctx context.Context, bot ports.BotID) error {

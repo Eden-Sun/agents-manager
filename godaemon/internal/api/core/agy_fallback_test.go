@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 )
 
 func redirectedFrom(t *testing.T, e *env, id string) string {
@@ -85,7 +86,7 @@ func TestAClusterOfOnlyExhaustedAgyClaudeMembersResolvesToOneWithACC0Fallback(t 
 	e.f.scope = &all
 	blocked := func(id string) expertcluster.Member {
 		m := member(id, true, true)
-		m.Kind, m.QuotaBlocked = "agy", true
+		m.Kind, m.QuotaBlocked, m.BlockDrop = "agy", true, pickrules.DropLimitHit
 		return m
 	}
 	e.f.clusters = []expertcluster.Cluster{{Name: "agy-sonnet", Members: []expertcluster.Member{blocked("b"), blocked("cx")}}}

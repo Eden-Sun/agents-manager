@@ -26,6 +26,7 @@ type Candidate struct {
 	Tie      int
 	Excluded string
 	Queue    *int
+	Judged   bool
 }
 
 type Request struct {
@@ -94,6 +95,9 @@ func (r *Recorder) Record(ctx context.Context, req Request) {
 		if q, ok := r.Quotas.Get(c.Key); ok {
 			reading = ReadingFor(c.Kind, model, &q, r.Quotas.IsStale(c.Key), r.Quotas.NoFiveHour(c.Key), now)
 			age = readingAge(q.UpdatedAt, now)
+		}
+		if c.Judged {
+			reading.Blocked = ""
 		}
 		inputs[i] = Input{ID: c.ID, Name: c.Name, Key: c.Key, Pool: PoolFor(c.Kind, model), Model: model,
 			State: c.State, Tie: c.Tie, Reading: reading, Excluded: c.Excluded, Queue: c.Queue, ReadAge: age}

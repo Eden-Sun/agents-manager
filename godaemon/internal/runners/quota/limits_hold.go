@@ -77,29 +77,40 @@ func museAPIBot(bot db.Bot) bool {
 	return muse.IsMetaClaudeBot(bot.Kind, *bot.Model)
 }
 
+type Account struct {
+	Key   string
+	Model *string
+	Hit   *qm.LimitHit
+}
+
+func AccountForBot(ctx context.Context, d HoldDeps, bot db.Bot) (Account, error) {
+	var identity *string
+	var host string
+	if err := d.DB.Read(func(q db.CoreConn) (err error) {
+		if identity, err = BillingIdentity(ctx, q, bot); err != nil {
+			return err
+		}
+		host, err = db.BotHost(ctx, q, bot.ID)
+		return err
+	}); err != nil {
+		return Account{}, err
+	}
+	out := Account{Key: KeyForBot(d.Ids, host, bot, identity), Model: RunningModel(ctx, d.DB, bot)}
+	if museAPIBot(bot) {
+		return out, nil
+	}
+	if out.Hit = d.Owed.OwedLimitHit(ctx, bot, identity); out.Hit == nil {
+		out.Hit = d.pick(out.Key, nil, out.Model)
+	}
+	return out, nil
+}
+
 func TryLimitHitForBot(ctx context.Context, d HoldDeps, bot db.Bot) (*qm.LimitHit, error) {
 	if museAPIBot(bot) {
 		return nil, nil
 	}
-	var identity *string
-	if err := d.DB.Read(func(q db.CoreConn) (err error) {
-		identity, err = BillingIdentity(ctx, q, bot)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	hit := d.Owed.OwedLimitHit(ctx, bot, identity)
-	if hit == nil {
-		var host string
-		if err := d.DB.Read(func(q db.CoreConn) (err error) {
-			host, err = db.BotHost(ctx, q, bot.ID)
-			return err
-		}); err != nil {
-			return nil, err
-		}
-		hit = d.pick(KeyForBot(d.Ids, host, bot, identity), nil, RunningModel(ctx, d.DB, bot))
-	}
-	return hit, nil
+	account, err := AccountForBot(ctx, d, bot)
+	return account.Hit, err
 }
 
 func LimitHitsForBots(ctx context.Context, d HoldDeps, bots []db.Bot) []*qm.LimitHit {

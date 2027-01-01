@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -44,6 +45,9 @@ type Deps struct {
 	Deputy     DeputyProbe
 	Starter    Starter
 	Clock      ports.Clock
+	Hold       func() (rq.HoldDeps, error)
+	Rules      func(ctx context.Context) []config.ExecutorRuleCfg
+	Safety     *SafetyStore
 }
 
 var errMissingDeps = errors.New("expert cluster: store, quotas, identities, five-hour rules or deputy probe not wired")
@@ -218,6 +222,7 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 		return nil, err
 	}
 	var members []Member
+	var judged []judgeInput
 	err := d.read(func(q db.CoreConn) error {
 		project, err := db.Fetch[db.Project](ctx, q, projectID)
 		if err != nil || project == nil {
@@ -257,7 +262,6 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 				p := pos
 				m.MenuPos = &p
 			}
-			m.QuotaKey, m.QuotaBlocked = d.blocked(project.Host, b, run)
 			if m.Idle {
 				var busy int64
 				if _, err := scanRow(ctx, q, sqlMemberBusy, []any{m.ID}, &busy); err != nil {
@@ -268,10 +272,20 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 				}
 			}
 			members = append(members, m)
+			judged = append(judged, judgeInput{host: project.Host, bot: b, run: run})
 		}
 		return nil
 	})
-	return members, err
+	if err != nil {
+		return nil, err
+	}
+	rules := d.rules(ctx)
+	for i := range members {
+		v := d.judge(ctx, judged[i], rules)
+		members[i].QuotaKey, members[i].BlockDrop, members[i].RunModel = v.key, v.drop, v.model
+		members[i].QuotaBlocked = v.drop != ""
+	}
+	return members, nil
 }
 
 func (d *Deps) MemberIdle(ctx context.Context, botID string) bool {
