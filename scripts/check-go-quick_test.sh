@@ -82,6 +82,8 @@ cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$ROOT/scripts/check-
    "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" \
    "$ROOT/scripts/check-go-ci-plan.sh" "$ROOT/scripts/go-cross-reads.tsv" "$repo/scripts/"
 cp "$ROOT/scripts/go-test-mtimes.py" "$repo/scripts/"
+printf '#!/bin/sh\necho "reuse $*" >> "%s/calls.log"\n' "$tmp" >"$repo/scripts/go-test-reuse_test.sh"
+chmod +x "$repo/scripts/go-test-reuse_test.sh"
 echo internal/leaf >"$repo/scripts/go-uncached.txt"
 printf 'internal/quota\ninternal/guarded\ncmd/agents-managerd-go/wire_test.go\n' >"$repo/scripts/ci-go-guards.txt"
 cp "$ROOT/godaemon/go.mod" "$repo/godaemon/go.mod"
@@ -322,7 +324,7 @@ run_plan() {
 }
 printf 'RACE example.com/m/internal/quota\nCMD_RUN TestA|TestB\n' >"$tmp/plan.txt"
 run_plan "$tmp/plan.txt"
-if [ "$rc" = 0 ] && grep -qx 'go GOMAXPROCS= vet ./...' "$tmp/calls.log" && grep -q '^staticcheck ./...' "$tmp/calls.log" &&
+if [ "$rc" = 0 ] && grep -qx 'go GOMAXPROCS= vet ./...' "$tmp/calls.log" && grep -qx 'reuse sandbox' "$tmp/calls.log" && grep -q '^staticcheck ./...' "$tmp/calls.log" &&
     grep -q '^exhaustive ./...' "$tmp/calls.log" && grep -q 'test -race.* example.com/m/internal/quota$' "$tmp/calls.log" &&
     [ "$(grep -o -- '-run ^([A-Za-z|]*)\$ ./cmd/agents-managerd-go/' "$tmp/calls.log" | tr -c 'A-Za-z' '\n' | grep '^Test' | sort | tr '\n' ' ')" = "TestA TestB " ]; then
     ok "check.sh go-plan: whole-tree static checks, only the planned tests"

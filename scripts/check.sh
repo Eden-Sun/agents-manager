@@ -99,12 +99,12 @@ check_ob() {
 
 run_ops_test() {
     if grep -q 'ops-test-guard\.sh' "$1" && scripts/ops/ops-sandbox.sh true 2>/dev/null; then
-        AM_CANARY_TEST="$1" scripts/ops/ops-sandbox.sh bash "$1"
+        AM_CANARY_TEST="$1" scripts/ops/ops-sandbox.sh bash "$1" ${2+"$2"}
         return
     fi
     case "$1" in
         *.py) AM_CANARY_TEST="$1" python3 -B "$1" ;;
-        *) AM_CANARY_TEST="$1" bash "$1" ;;
+        *) AM_CANARY_TEST="$1" bash "$1" ${2+"$2"} ;;
     esac
 }
 check_ops() {
@@ -159,14 +159,20 @@ check_ops() {
     if [ "$jobs" -le 1 ] || [ "${#tests[@]}" -le 1 ]; then
         for t in "${tests[@]}"; do
             step "ops: $t"
-            run_ops_test "$t"
+            case "$t" in
+                scripts/go-test-reuse_test.sh) run_ops_test "$t" nosandbox ;;
+                *) run_ops_test "$t" ;;
+            esac
         done
     else
         local logdir
         logdir="$(mktemp -d "${TMPDIR:-/tmp}/am-ops-tests.XXXXXX")"
         local i=0 failed=() pids=()
         for t in "${tests[@]}"; do
-            (run_ops_test "$t") > "$logdir/$i.log" 2>&1 &
+            case "$t" in
+                scripts/go-test-reuse_test.sh) (run_ops_test "$t" nosandbox) > "$logdir/$i.log" 2>&1 & ;;
+                *) (run_ops_test "$t") > "$logdir/$i.log" 2>&1 & ;;
+            esac
             pids+=("$!")
             i=$((i + 1))
             while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do sleep 0.2; done
@@ -265,6 +271,16 @@ go_add_guards() {
     printf '%s\n' "$out"
 }
 
+go_reuse_needed() {
+    [ -z "${1:-}" ] && return 0
+    printf '%s\n' "$1" | grep -qE 'scripts/(race-shards\.sh|go-test-reuse_test\.sh|go-test-mtimes\.py|go-uncached\.txt|check\.sh)$'
+}
+
+go_reuse_sandbox() {
+    step "go: go-test-reuse 沙箱段（沙箱快取路徑）"
+    bash "$ROOT/scripts/go-test-reuse_test.sh" sandbox
+}
+
 check_go() {
     local mode="${1:-strict}" files="${2:-}" guards="${3:-}" guard_cmd="" t d
     local -a targets tools=(go gofmt staticcheck exhaustive)
@@ -305,6 +321,7 @@ check_go() {
     gorun() { (cd godaemon && "$@"); }
     if declare -F go_cache_prepare >/dev/null 2>&1; then go_cache_prepare; fi
     go_static_parallel || return 1
+    if go_reuse_needed "$files"; then go_reuse_sandbox || return 1; fi
     local pkgs="./..."
     if [ -n "$files" ]; then
         pkgs="$(printf '%s\n' "$files" | bash "$ROOT/scripts/check-go-affected.sh")"
@@ -378,6 +395,7 @@ check_go_quick() {
             CMD_ALL) cmd_all=1 ;;
         esac
     done <<<"$plan"
+    if go_reuse_needed "$files"; then go_reuse_sandbox || return 1; fi
     if [ "${#race_pkgs[@]}" -eq 0 ] && [ -z "$cmd_run" ] && [ "$cmd_all" = 0 ]; then
         echo "go (quick): 改動沒有影響任何 Go 套件，略過 go test"
         return 0
