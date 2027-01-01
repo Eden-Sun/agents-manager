@@ -63,6 +63,9 @@ jobs:
         run: |
           cd godaemon
           go test -count=1 ./internal/herdr/...
+      - name: Probe Claude hooks matrix
+        if: always()
+        run: python scripts/windows-smoke-claude-hooks.py target/release/agents-managerd.exe probe
       - name: Verify Claude message delivery
         if: always()
         run: python scripts/windows-smoke-delivery.py target/release/agents-managerd.exe claude
