@@ -65,3 +65,29 @@ func TestColdCallsAreLearnedForTheAccountOfTheRun(t *testing.T) {
 		t.Fatal("a run that is not there was learned from", cold)
 	}
 }
+
+func TestCodexRunReadingsWaitUntilTheHostsIdentitiesAreKnown(t *testing.T) {
+	f := newCodexFixture(t)
+	started := qm.FormatTime(f.now)
+	f.runs = []CodexPaneRun{{RunID: "a", PaneID: "pa", Identity: strp("co1"), Started: &started, ScreenAt: &started}}
+	f.screens["pa"] = codexScreen(80)
+	known := false
+	f.d.Undecided = func(_ string, identity *string) bool { return identity != nil && !known }
+	fence := ports.HostFence{HostID: ports.HostID(qm.LocalHost), Generation: 1}
+	line := promptcache.RateLimits{At: f.now.Add(time.Minute), Windows: []promptcache.RateWindow{{UsedPct: 90, Minutes: 300}}}
+	f.d.StoreRollout(t.Context(), fence, "a", line)
+	if n := f.d.RefreshFromPanes(t.Context(), qm.LocalHost); n != 0 || len(f.store.set) != 0 {
+		t.Fatal("a reading was filed under a guessed account", n, f.store.set)
+	}
+	if len(f.footers) != 1 {
+		t.Fatal("the footer does not depend on the account", f.footers)
+	}
+	known = true
+	if n := f.d.RefreshFromPanes(t.Context(), qm.LocalHost); n != 1 || f.store.set["codex:co1"].FiveHour == nil {
+		t.Fatal(n, f.store.set)
+	}
+	f.d.StoreRollout(t.Context(), fence, "a", line)
+	if f.store.set["codex:co1"].FiveHour.UsedPct != 90 {
+		t.Fatal(f.store.set)
+	}
+}

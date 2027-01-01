@@ -105,6 +105,7 @@ type CodexDeps struct {
 	IdentityHome func(ctx context.Context, host string, identity *string, kind, varName string) (*string, error)
 	Identities   func(ctx context.Context, host string) []tools.Identity
 	Base         func(host, kind string, identity *string) string
+	Undecided    func(host string, identity *string) bool
 	Store        interface {
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
 		Get(key string) (qm.Quota, bool)
@@ -146,6 +147,10 @@ func leftOf(used *float64) *float64 {
 	return &l
 }
 
+func (d CodexDeps) undecided(host string, identity *string) bool {
+	return d.Undecided != nil && d.Undecided(host, identity)
+}
+
 func (d CodexDeps) RefreshFromPanes(ctx context.Context, host string) int {
 	f, err := d.Fence(ctx, host)
 	if err != nil || f == nil {
@@ -172,6 +177,9 @@ func (d CodexDeps) RefreshFromPanes(ctx context.Context, host string) int {
 			continue
 		}
 		d.RecordFooter(ctx, r.RunID, text)
+		if d.undecided(host, r.Identity) {
+			continue
+		}
 		if _, ok := seen[base]; ok {
 			continue
 		}
