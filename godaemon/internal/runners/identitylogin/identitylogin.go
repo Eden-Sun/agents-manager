@@ -278,7 +278,7 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 			shell:     shell,
 			logout:    logout,
 			fence:     fence,
-			credFile:  credentialFilePath(idn.Kind, env),
+			credFile:  credentialFilePath(idn.Kind, env, home),
 			startedAt: startedAt,
 		})
 	}()

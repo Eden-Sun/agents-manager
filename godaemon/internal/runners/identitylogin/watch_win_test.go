@@ -293,3 +293,112 @@ func TestAuthRefusesSeparateAgyAccountOnLocalWindows(t *testing.T) {
 		t.Fatalf("remote host must not be refused: %v", err)
 	}
 }
+
+func TestWatchAllCLIsOwnAndDefaultSignOutSignInAndCancel(t *testing.T) {
+	home := t.TempDir()
+	ownClaude := filepath.Join(t.TempDir(), "claude-own")
+	ownCodex := filepath.Join(t.TempDir(), "codex-own")
+	ownGrok := filepath.Join(t.TempDir(), "grok-own")
+	ownMuse := filepath.Join(t.TempDir(), "muse-own")
+	baseTime := time.Unix(2000, 0)
+
+	cases := []struct {
+		name     string
+		kind     string
+		proc     ports.HerdrProcessInfo
+		env      map[string]string
+		wantPath string
+	}{
+		{"claude own", "claude", ports.HerdrProcessInfo{Argv: []string{`C:\bin\claude.exe`, "auth", "login"}}, map[string]string{"CLAUDE_CONFIG_DIR": ownClaude}, filepath.Join(ownClaude, ".credentials.json")},
+		{"claude default", "claude", ports.HerdrProcessInfo{Argv: []string{`C:\bin\claude.exe`, "auth", "login"}}, nil, filepath.Join(home, ".claude", ".credentials.json")},
+		{"codex own", "codex", ports.HerdrProcessInfo{Argv: []string{`C:\bin\codex.exe`, "login", "--device-auth"}}, map[string]string{"CODEX_HOME": ownCodex}, filepath.Join(ownCodex, "auth.json")},
+		{"codex default", "codex", ports.HerdrProcessInfo{Argv: []string{`C:\bin\codex.exe`, "login", "--device-auth"}}, nil, filepath.Join(home, ".codex", "auth.json")},
+		{"grok own", "grok", ports.HerdrProcessInfo{Argv: []string{`C:\bin\grok.exe`, "login"}}, map[string]string{"GROK_HOME": ownGrok}, filepath.Join(ownGrok, "auth.json")},
+		{"grok default", "grok", ports.HerdrProcessInfo{Argv: []string{`C:\bin\grok.exe`, "login"}}, nil, filepath.Join(home, ".grok", "auth.json")},
+		{"agy default", "agy", ports.HerdrProcessInfo{Argv: []string{`C:\bin\agy.exe`}}, nil, filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")},
+		{"muse own", "muse", ports.HerdrProcessInfo{Argv: []string{`C:\bin\muse.exe`, "login"}}, map[string]string{"XDG_CONFIG_HOME": ownMuse}, filepath.Join(ownMuse, "muse", "auth.json")},
+		{"muse default", "muse", ports.HerdrProcessInfo{Argv: []string{`C:\bin\muse.exe`, "login"}}, nil, filepath.Join(home, ".config", "muse", "auth.json")},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			credPath := credentialFilePath(tc.kind, tc.env, home)
+			if credPath != tc.wantPath {
+				t.Fatalf("credentialFilePath(%q) = %q, want %q", tc.kind, credPath, tc.wantPath)
+			}
+			_ = os.Remove(credPath)
+
+			herdr := &scriptHerdr{}
+			svc, _, cache, _, _ := newWatchRig(t, herdr, nil, true)
+			fence := ports.HostFence{HostID: "local", Generation: 1}
+			if snap, ok := cache.Snapshot("local"); ok {
+				info := tools.UnknownIdentity("cc1", tc.kind, tools.SourceConfig, nil)
+				tr := true
+				info.LoggedIn = &tr
+				snap.Identities["cc1"] = info
+				cache.Publish(context.Background(), svc.d.Tools.Auth, "local", snap, fence)
+			}
+
+			herdr.steps = [][]ports.HerdrProcessInfo{{tc.proc}, nil}
+			herdr.idx = 0
+			svc.watch(watched{
+				host:      "local",
+				identity:  "cc1",
+				kind:      tc.kind,
+				shell:     hostshell.Shell{PaneID: "p1", HerdrSession: "s1"},
+				logout:    true,
+				fence:     fence,
+				credFile:  credPath,
+				startedAt: baseTime,
+			})
+			snap, _ := cache.Snapshot("local")
+			if snap.Identities["cc1"].LoggedIn == nil || *snap.Identities["cc1"].LoggedIn {
+				t.Fatalf("after sign-out expected LoggedIn=false, got %v", snap.Identities["cc1"].LoggedIn)
+			}
+
+			herdr.steps = [][]ports.HerdrProcessInfo{{tc.proc}, nil}
+			herdr.idx = 0
+			svc.watch(watched{
+				host:      "local",
+				identity:  "cc1",
+				kind:      tc.kind,
+				shell:     hostshell.Shell{PaneID: "p2", HerdrSession: "s1"},
+				logout:    false,
+				fence:     fence,
+				credFile:  credPath,
+				startedAt: baseTime.Add(time.Minute),
+			})
+			snap, _ = cache.Snapshot("local")
+			if snap.Identities["cc1"].LoggedIn == nil || *snap.Identities["cc1"].LoggedIn {
+				t.Fatalf("after cancelled sign-in expected LoggedIn=false, got %v", snap.Identities["cc1"].LoggedIn)
+			}
+
+			if err := os.MkdirAll(filepath.Dir(credPath), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(credPath, []byte("ok"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			winTime := baseTime.Add(2*time.Minute + time.Second)
+			if err := os.Chtimes(credPath, winTime, winTime); err != nil {
+				t.Fatal(err)
+			}
+			herdr.steps = [][]ports.HerdrProcessInfo{{tc.proc}, nil}
+			herdr.idx = 0
+			svc.watch(watched{
+				host:      "local",
+				identity:  "cc1",
+				kind:      tc.kind,
+				shell:     hostshell.Shell{PaneID: "p3", HerdrSession: "s1"},
+				logout:    false,
+				fence:     fence,
+				credFile:  credPath,
+				startedAt: baseTime.Add(2 * time.Minute),
+			})
+			snap, _ = cache.Snapshot("local")
+			if snap.Identities["cc1"].LoggedIn != nil {
+				t.Fatalf("after successful sign-in expected LoggedIn=nil, got %v", *snap.Identities["cc1"].LoggedIn)
+			}
+		})
+	}
+}

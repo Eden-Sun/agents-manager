@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -33,15 +34,42 @@ type watched struct {
 	startedAt time.Time
 }
 
-func credentialFilePath(kind string, env map[string]string) string {
+func credentialFilePath(kind string, env map[string]string, home string) string {
 	switch kind {
 	case claudeKind:
-		if dir := env["CLAUDE_CONFIG_DIR"]; dir != "" {
+		if dir := strings.TrimSpace(env["CLAUDE_CONFIG_DIR"]); dir != "" {
 			return filepath.Join(dir, ".credentials.json")
 		}
+		if home != "" {
+			return filepath.Join(home, ".claude", ".credentials.json")
+		}
 	case "codex":
-		if dir := env["CODEX_HOME"]; dir != "" {
+		if dir := strings.TrimSpace(env["CODEX_HOME"]); dir != "" {
 			return filepath.Join(dir, "auth.json")
+		}
+		if home != "" {
+			return filepath.Join(home, ".codex", "auth.json")
+		}
+	case "grok":
+		if dir := strings.TrimSpace(env["GROK_HOME"]); dir != "" {
+			return filepath.Join(dir, "auth.json")
+		}
+		if home != "" {
+			return filepath.Join(home, ".grok", "auth.json")
+		}
+	case agyKind:
+		if dir := strings.TrimSpace(env["HOME"]); dir != "" {
+			return filepath.Join(dir, filepath.FromSlash(tools.AgyTokenRelPath))
+		}
+		if home != "" {
+			return filepath.Join(home, filepath.FromSlash(tools.AgyTokenRelPath))
+		}
+	case museKind:
+		if dir := strings.TrimSpace(env["XDG_CONFIG_HOME"]); dir != "" {
+			return filepath.Join(dir, "muse", "auth.json")
+		}
+		if home != "" {
+			return filepath.Join(home, ".config", "muse", "auth.json")
 		}
 	}
 	return ""
