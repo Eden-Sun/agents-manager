@@ -222,13 +222,20 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 建置網頁並內嵌至 Go d
 
 ## Windows
 
-**Go daemon 可直接在 Windows 11 x64 原生執行並提供網頁 UI。** v0.6.0 的 zip 內含未簽章的執行檔。CI 會在打包前跑冒煙測試，真機驗證有限。
+**Go daemon 可直接在 Windows 11 x64 原生執行並提供網頁 UI。** 請搭配 Claude Code 或 Codex 使用。Antigravity 和 Muse Code 的 bot 無法在 Windows 原生啟動，請在 WSL2 裡跑。
 
-1. 用 `winget install --id Herdr.Herdr -e` 安裝 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以上版本，並至少安裝一種 agent CLI。
-2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下載 `agents-managerd-v0.6.0-windows-x64.zip` 並解壓縮。
-3. 雙擊 `agents-managerd.exe`（SmartScreen 擋下時按「其他資訊 → 仍要執行」），瀏覽器會開啟 **http://127.0.0.1:7788**；關閉主控台視窗就會停止 daemon。啟動時會列出缺少的 herdr／CLI 與安裝指令，缺少時仍會啟動。資料放在 `%APPDATA%\agents-manager`，只有你的 Windows 帳號能讀取。
+1. 安裝 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以上版本：`winget install --id Herdr.Herdr -e`。
+2. 安裝 Claude Code 或 Codex，然後開一個**新的** PowerShell 視窗，執行一次並登入。
+3. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下載 `agents-managerd-v0.6.0-windows-x64.zip`，解壓縮到會長期保留的資料夾，不要放在「下載」。
+4. 雙擊 `agents-managerd.exe`。執行檔未簽章，SmartScreen 擋下時按「其他資訊 → 仍要執行」。瀏覽器會開啟 **http://127.0.0.1:7788**。
 
-Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享連結、bot 互相交辦、受管的子 agent、Muse Code bot、讀取 Claude 與 Antigravity 額度、打電話給 bot、語音會議。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
+關閉主控台視窗就會停止 daemon。啟動時會列出缺少的 herdr／CLI 與安裝指令，缺少時仍會啟動。資料放在 `%APPDATA%\agents-manager`，只有你的 Windows 帳號能讀取。
+
+沒有安裝程式、不會隨 Windows 自動啟動，也沒有一鍵更新。要更新時，關閉視窗，再換掉 `agents-managerd.exe`。
+
+Windows 另外還不支援：預覽、SSH 遠端主機、分享連結、打電話給 bot、語音會議，以及讀取 Claude 與 Antigravity 帳號的額度。Windows 上的 bot 沒有 `herdr` 和 `agm` 指令，所以不能開子 agent，也不能互相派工。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。
+
+測試到什麼程度：每個版本打包前，都會在 CI 的 Windows 環境啟動一次，但沒有裝 herdr。另有一個手動執行的流程，測試 Claude Code 與 Codex 的訊息送達。v0.6.0 沒有在實體 Windows 電腦上測過。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
 
 <a id="call-requirements"></a>
 

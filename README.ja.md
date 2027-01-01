@@ -222,13 +222,20 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 
 ## Windows
 
-**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** v0.6.0 の zip に含まれる実行ファイルは未署名です。パッケージ化の前に CI でスモークテストを実行します。実機での検証は限られています。
+**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** Claude Code または Codex と組み合わせて使ってください。Antigravity と Muse Code の bot は Windows ではネイティブに起動できないため、WSL2 で動かしてください。
 
-1. `winget install --id Herdr.Herdr -e` で [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールし、agent CLI も 1 つ以上インストールします。
-2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.6.0-windows-x64.zip` をダウンロードして展開します。
-3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
+1. [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールします：`winget install --id Herdr.Herdr -e`。
+2. Claude Code または Codex をインストールします。その後、**新しい** PowerShell ウィンドウを開いて一度起動し、ログインします。
+3. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.6.0-windows-x64.zip` をダウンロードし、「ダウンロード」以外の、今後も残しておくフォルダーに展開します。
+4. `agents-managerd.exe` をダブルクリックします。実行ファイルは未署名です。SmartScreen にブロックされたら「詳細情報 → 実行」を選びます。ブラウザで **http://127.0.0.1:7788** が開きます。
 
-プレビュー、SSH リモートホスト、ワンクリック更新、共有リンク、bot 同士の依頼、管理対象の子 agent、Muse Code bot、Claude と Antigravity のクォータ表示、bot への通話、音声会議は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
+コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
+
+インストーラー、Windows と同時の自動起動、ワンクリック更新はありません。更新するときは、ウィンドウを閉じて `agents-managerd.exe` を置き換えます。
+
+このほか Windows でまだ使えないのは、プレビュー、SSH リモートホスト、共有リンク、bot への通話、音声会議、Claude と Antigravity のアカウントのクォータ表示です。Windows 上の bot には `herdr` と `agm` のコマンドがないため、子 agent の起動や bot 同士の作業の依頼はできません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。
+
+テストの範囲：どのリリースも、パッケージ化の前に CI の Windows 環境で、herdr なしで起動を確認しています。これとは別に、手動で実行するワークフローで、Claude Code と Codex へのメッセージ送信をテストします。v0.6.0 は実機の Windows PC ではテストしていません。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 
 <a id="call-requirements"></a>
 

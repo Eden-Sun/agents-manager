@@ -222,13 +222,20 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 
 ## Windows
 
-**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** The v0.6.0 zip contains an unsigned executable. CI smoke-tests it before packaging. Testing on physical Windows machines is limited.
+**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** Use it with Claude Code or Codex. Antigravity and Muse Code bots do not start natively on Windows; run those in WSL2.
 
-1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer with `winget install --id Herdr.Herdr -e`, plus at least one agent CLI.
-2. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
-3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
+1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer: `winget install --id Herdr.Herdr -e`.
+2. Install Claude Code or Codex. Then open a **new** PowerShell window, run it once, and sign in.
+3. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it to a folder you will keep, not `Downloads`.
+4. Double-click `agents-managerd.exe`. It is unsigned; if SmartScreen blocks it, choose **More info → Run anyway**. Your browser opens **http://127.0.0.1:7788**.
 
-Previews, SSH remote hosts, one-click updates, share links, bots asking each other, managed child agents, Muse Code bots, reading Claude and Antigravity quota, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+Closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
+
+There is no installer, no automatic start with Windows, and no one-click update. To update, close the window and replace `agents-managerd.exe`.
+
+Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. Use WSL2 with the Linux quick start for the complete feature set.
+
+What is tested: every release is started on a Windows CI runner, without herdr, before it is packaged. A separate workflow, run by hand, tests message delivery with Claude Code and Codex. v0.6.0 has not been tested on a physical Windows PC. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 <a id="call-requirements"></a>
 
