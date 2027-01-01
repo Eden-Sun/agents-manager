@@ -77,6 +77,7 @@ type session struct {
 	gone     bool
 	intros   []span
 	repeats  []span
+	rule     *languageSpan
 	speakers *SpeakerTimeline
 
 	marksMu sync.Mutex
@@ -391,7 +392,8 @@ func (s *session) apply(lines []Line, skew time.Duration) {
 	speakersChanged := s.rec.markSpeakers(s.speakers)
 	repeatsChanged := s.rec.markRepeats(s.repeats)
 	marksChanged := s.join(added || introsChanged || speakersChanged || repeatsChanged)
-	if introsChanged || speakersChanged || repeatsChanged || marksChanged || added {
+	ruleChanged := s.rec.markLanguage(s.rule)
+	if ruleChanged || introsChanged || speakersChanged || repeatsChanged || marksChanged || added {
 		s.unsaved = true
 		if s.rec.Interrupted {
 			s.rec.endCut()

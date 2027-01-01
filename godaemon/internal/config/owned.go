@@ -23,7 +23,7 @@ var (
 		"codex":      {"instant_interrupt": true, "stop_hook": true},
 		"claude":     {"exclude_dynamic_system_prompt": true},
 		"turbo":      {"enabled": true, "skip_identities": true},
-		"voice_call": {"greet": true},
+		"voice_call": {"greet": true, "language_rule": true},
 		"judge": {"enabled": true, "projects": true, "key_file": true, "endpoint": true, "model": true,
 			"timeout_ms": true, "max_per_hour": true, "translate_min_probability": true},
 		"release_triage": {"publish": true, "gh_bin": true, "repo": true, "project_ids": true},
