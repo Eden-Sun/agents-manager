@@ -275,6 +275,7 @@ func (c *Call) finish(end ending) {
 	c.mu.Lock()
 	c.over = true
 	c.endedAs = end.reason
+	c.endCueLocked(CueCancelled)
 	if l := c.link; l != nil {
 		l.final = NewEnded(end.reason, end.detail)
 		l.final.Stuck, l.final.Input = end.stuck, end.input
