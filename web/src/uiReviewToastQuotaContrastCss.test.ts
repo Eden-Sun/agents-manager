@@ -7,11 +7,11 @@ const styles = read('./styles.css')
 const quota = read('./components/quotaStrip.css')
 const picker = read('./components/modelPicker.css')
 
-test('桌機 toast 固定在左下角 sidebar 底部，不壓標題列與輸入列', () => {
+test('桌機 toast 貼在輸入列上方、左緣對齊對話欄，不壓 sidebar 底部按鈕', () => {
   const m = styles.match(/(?:^|\n)\.notices\s*\{([^}]*)\}/)
   assert.ok(m)
-  assert.match(m[1], /bottom:\s*60px/)
-  assert.match(m[1], /left:\s*12px/)
+  assert.match(m[1], /bottom:\s*calc\(var\(--composer-chrome-h, var\(--composer-bottom-offset, 76px\)\)\s*\+\s*var\(--composer-bottom-gap, 0px\)\s*\+\s*12px\)/)
+  assert.match(m[1], /left:\s*calc\(var\(--composer-left, var\(--sidebar-col\)\)\s*\+\s*12px\)/)
   assert.doesNotMatch(m[1], /(?:^|\s)(?:top|right):/)
 })
 

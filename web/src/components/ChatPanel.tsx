@@ -1616,6 +1616,15 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       if (h > 0) {
         document.documentElement.style.setProperty('--composer-bottom-offset', `${h}px`)
         document.documentElement.style.setProperty('--composer-bottom-gap', `${Math.max(0, Math.round(window.innerHeight - r.bottom))}px`)
+        document.documentElement.style.setProperty('--composer-left', `${Math.round(r.left)}px`)
+        let top = r.top
+        let prev = el.previousElementSibling
+        while (prev && !prev.classList.contains('msg-list-wrap')) {
+          top = Math.min(top, prev.getBoundingClientRect().top)
+          prev = prev.previousElementSibling
+        }
+        const chrome = prev ? Math.round(r.bottom - top) : h
+        document.documentElement.style.setProperty('--composer-chrome-h', `${Math.max(h, chrome)}px`)
       }
     }
     apply()
@@ -1628,6 +1637,8 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       window.removeEventListener('resize', apply)
       document.documentElement.style.removeProperty('--composer-bottom-offset')
       document.documentElement.style.removeProperty('--composer-bottom-gap')
+      document.documentElement.style.removeProperty('--composer-left')
+      document.documentElement.style.removeProperty('--composer-chrome-h')
     }
   }, [dock])
   const mobileContextAnchor = useRef<HTMLButtonElement>(null)

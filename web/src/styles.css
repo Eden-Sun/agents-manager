@@ -301,6 +301,7 @@ button:disabled {
 }
 
 .app {
+  --sidebar-col: clamp(288px, 18vw, 344px);
   display: grid;
   grid-template-columns: clamp(288px, 18vw, 344px) minmax(0, 1fr) auto;
   height: 100%;
@@ -311,6 +312,7 @@ button:disabled {
 
 @media (width > 1024px) and (width <= 1366px) {
   .app {
+    --sidebar-col: clamp(248px, 21vw, 280px);
     grid-template-columns: clamp(248px, 21vw, 280px) minmax(0, 1fr) auto;
   }
 }
@@ -2196,8 +2198,8 @@ button.pane-toggle:hover:not(:disabled) {
 
 .notices {
   position: fixed;
-  bottom: 60px;
-  left: 12px;
+  bottom: calc(var(--composer-chrome-h, var(--composer-bottom-offset, 76px)) + var(--composer-bottom-gap, 0px) + 12px);
+  left: calc(var(--composer-left, var(--sidebar-col)) + 12px);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2209,7 +2211,8 @@ button.pane-toggle:hover:not(:disabled) {
 
 @media (641px <= width <= 1024px) {
   .notices {
-    bottom: calc(var(--composer-bottom-offset, 76px) + var(--composer-bottom-gap, 0px) + 12px);
+    bottom: calc(var(--composer-chrome-h, var(--composer-bottom-offset, 76px)) + var(--composer-bottom-gap, 0px) + 12px);
+    left: calc(var(--composer-left, 0px) + 12px);
   }
 }
 

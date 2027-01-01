@@ -15,6 +15,7 @@ after(async () => {
 })
 
 const offset = () => document.documentElement.style.getPropertyValue('--composer-bottom-offset')
+const left = () => document.documentElement.style.getPropertyValue('--composer-left')
 
 test('切到終端再切回對話：輸入區高度變數跟著新的輸入區重新量', async () => {
   mockApi({
@@ -42,6 +43,33 @@ test('切到終端再切回對話：輸入區高度變數跟著新的輸入區�
     await act(async () => useStore.getState().setRightTab('chat'))
     await until(() => document.querySelector('.chat-dock') !== null, '回到對話分頁')
     await until(() => offset() === '120px', '回來後重新量到 120px', 2000)
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = real
+  }
+})
+
+test('輸入區左緣變數跟著對話欄量；離開對話分頁後移除', async () => {
+  mockApi({
+    upload: (...args) => sharedMock.upload(...args),
+    request: (method, path, body) => (method === 'GET' && /\/bots\/[^/]+\/messages(?:\?|$)/.test(path)
+      ? Promise.resolve({ messages: [], has_more: false })
+      : sharedMock.request(method, path, body)),
+  })
+  await useStore.getState().refreshState()
+  const bot = useStore.getState().bots[0]
+  assert.ok(bot)
+  const real = HTMLElement.prototype.getBoundingClientRect
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    const r = real.call(this)
+    return this.classList.contains('chat-dock') ? ({ ...r, height: 80, left: 296, toJSON: () => ({}) } as DOMRect) : r
+  }
+  try {
+    await act(async () => useStore.setState({ selectedBotId: bot.id }))
+    await mount(<ChatPanel onOpenSidebar={() => {}} />)
+    await until(() => left() === '296px', '輸入區左緣量到 296px')
+    await act(async () => useStore.getState().setRightTab('terminal'))
+    await until(() => document.querySelector('.chat-dock') === null, '離開對話分頁')
+    await until(() => left() === '', '離開後移除左緣變數')
   } finally {
     HTMLElement.prototype.getBoundingClientRect = real
   }
