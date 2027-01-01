@@ -16,6 +16,8 @@ import (
 //go:embed fresh.sql
 var freshSQL string
 
+func FreshSQL() string { return freshSQL }
+
 var expectedOnce = sync.OnceValues(func() ([]Object, error) {
 	return buildExpected(context.Background())
 })
