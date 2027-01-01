@@ -853,25 +853,62 @@ func hitQuietOrder(left, right []rune) bool {
 	return false
 }
 
-var quietTagEndings = []string{"好嗎", "好吗", "可以嗎", "可以吗", "好不好"}
-var quietWaitStarts = []string{"等", "讓我", "让我", "先讓我", "先让我"}
+var quietTagEndings = []string{
+	"好嗎", "好吗", "可以嗎", "可以吗", "好不好", "聽到了嗎", "听到了吗", "聽到嗎", "听到吗",
+	"知道了嗎", "知道了吗", "知道嗎", "知道吗", "懂了嗎", "懂了吗", "懂嗎", "懂吗", "行嗎", "行吗", "行不行", "可不可以", "ok嗎", "ok吗",
+}
 
 func addressesOrAsks(right []rune) bool {
 	isGap := func(r rune) bool { return isCallPunct(r) || unicode.IsSpace(r) }
-	tail := strings.TrimLeftFunc(string(right), isGap)
+	tail := strings.TrimLeftFunc(strings.ToLower(string(right)), isGap)
+	opening := true
+	for tail != "" {
+		tagged := false
+		for _, tag := range quietTagEndings {
+			if rest, ok := strings.CutPrefix(tail, tag); ok && strings.IndexFunc(rest+" ", isGap) == 0 {
+				tail, tagged = strings.TrimLeftFunc(rest, isGap), true
+				break
+			}
+		}
+		if tagged {
+			continue
+		}
+		end := strings.IndexFunc(tail, isCallPunct)
+		if end < 0 {
+			end = len(tail)
+		}
+		if !asksForSilence(strings.TrimSpace(tail[:end])) {
+			break
+		}
+		tail, opening = strings.TrimLeftFunc(tail[end:], isGap), false
+	}
+	return tail != "" && (opening && hasAnyPrefix(tail, []string{"你", "妳", "您", "請", "请"}) || asks(tail))
+}
+
+func asksForSilence(clause string) bool {
+	for {
+		if slices.Contains(quietTagEndings, clause) || clauseIsQuietOrder(clause) {
+			return true
+		}
+		i := slices.IndexFunc(quietClausePrefixes, func(p string) bool { return strings.HasPrefix(clause, p) })
+		if i < 0 {
+			break
+		}
+		clause = strings.TrimSpace(strings.TrimPrefix(clause, quietClausePrefixes[i]))
+	}
 	for _, tag := range quietTagEndings {
-		if rest, ok := strings.CutPrefix(tail, tag); ok && strings.IndexFunc(rest+" ", isGap) == 0 {
-			tail = strings.TrimLeftFunc(rest, isGap)
+		if rest, ok := strings.CutSuffix(clause, tag); ok {
+			clause = strings.TrimSpace(rest)
 			break
 		}
 	}
-	bare := strings.TrimRightFunc(tail, isGap)
-	for _, tag := range quietTagEndings {
-		if rest, ok := strings.CutSuffix(bare, tag); ok && hasAnyPrefix(rest, quietWaitStarts) && !asks(rest) {
-			return false
-		}
+	if clauseIsQuietOrder(clause) || clauseIsQuietOrder(clause+"話") {
+		return true
 	}
-	return hasAnyPrefix(tail, []string{"你", "妳", "您", "請", "请"}) || asks(tail)
+	if rest, ok := strings.CutPrefix(clause, "等"); ok && onlySoftTails(strings.TrimPrefix(rest, "等")) {
+		return true
+	}
+	return hasAnyPrefix(clause, []string{"等", "讓我", "让我"}) && !asks(clause)
 }
 
 func isBareQuietOrder(text string) bool {
