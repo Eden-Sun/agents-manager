@@ -163,6 +163,7 @@ type span struct {
 	from, to    time.Time
 	share       string
 	cut         int
+	joined      bool
 }
 
 func (i span) late() time.Duration {
@@ -195,10 +196,22 @@ func (r *Record) markIntros(intros []span) (changed bool) {
 }
 
 func (r *Record) markRepeats(repeats []span) (changed bool) {
-	for _, c := range repeats {
+	for i, c := range repeats {
+		passed := c.cut == 0
 		for n, l := range r.Lines {
 			at, ok := parseTime(l.At)
-			if !ok || l.Who == WhoClaude || at.Before(c.from.Add(-edge)) || at.After(c.to.Add(c.late())) || !c.own(l.Text) {
+			if c.joined || !ok || l.Who == WhoClaude || at.Before(c.from.Add(-edge)) || at.After(c.to.Add(introline.Late)) {
+				continue
+			}
+			if at.After(c.to.Add(c.late())) || !c.own(l.Text) {
+				if passed || l.Who != WhoUser {
+					continue
+				}
+				passed = true
+				if rest, ok := introline.AfterCutShare(c.share, l.Text, c.cut); ok {
+					r.Lines[n].Text, repeats[i].joined, changed = rest, true, true
+					break
+				}
 				continue
 			}
 			changed = changed || l.Who != WhoAGM || l.Speaker != ""

@@ -32,6 +32,8 @@ type cue struct {
 type cueLine struct {
 	sentence string
 	cut      int
+	cutAt    time.Time
+	passed   bool
 	until    time.Time
 }
 
@@ -72,7 +74,7 @@ func (c *Call) endCueLocked(end CueEnd) {
 	now := time.Now()
 	if end != CuePlayed {
 		q.line.cut = introline.Spoken(q.line.sentence, played, q.total)
-		q.line.until = now.Add(introline.CutLate)
+		q.line.cutAt, q.line.until = now, now.Add(introline.Late)
 	}
 	q.done <- end
 	if t, ok := c.s.Talk.(CueTracker); ok {
@@ -87,12 +89,30 @@ func (c *Call) takeCueLocked(text string) bool {
 	}
 	now := time.Now()
 	for i, l := range c.cueLines {
+		if l.cut > 0 && !now.Before(l.cutAt.Add(introline.CutLate)) {
+			continue
+		}
 		if now.Before(l.until) && introline.IsShare(l.sentence, text, l.cut) {
 			c.cueLines = slices.Delete(c.cueLines, i, i+1)
 			return true
 		}
 	}
 	return false
+}
+
+func (c *Call) withoutCutCueLocked(text string) string {
+	now := time.Now()
+	for i, l := range c.cueLines {
+		if l.cut == 0 || l.passed || !now.Before(l.until) {
+			continue
+		}
+		if rest, ok := introline.AfterCutShare(l.sentence, text, l.cut); ok {
+			c.cueLines = slices.Delete(c.cueLines, i, i+1)
+			return rest
+		}
+		l.passed = true
+	}
+	return text
 }
 
 func (c *Call) cueFrame() ([]byte, bool) {

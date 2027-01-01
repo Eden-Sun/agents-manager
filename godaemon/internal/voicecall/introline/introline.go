@@ -51,8 +51,10 @@ func Sentence(name, style string) string {
 	return base + style + Rules
 }
 
+func isBreak(r rune) bool { return strings.ContainsRune("，。,.！!？?；;、", r) }
+
 func clauses(s string) (out [][]rune) {
-	for _, c := range strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune("，。,.！!？?；;、", r) }) {
+	for _, c := range strings.FieldsFunc(s, isBreak) {
 		if p := plain(c); len(p) > 0 {
 			out = append(out, p)
 		}
@@ -116,11 +118,14 @@ func IsRepeat(text string) bool {
 	return isStylePart(plain(text), plain(Repeat))
 }
 
-const shortest = 2
+const (
+	shortest = 2
+	margin   = 3
+)
 
 func Spoken(sentence string, played, total int) int {
 	n := len(plain(sentence))
-	return min(n, n*played/max(total, 1)+3)
+	return min(n, n*played/max(total, 1)+margin)
 }
 
 func IsShare(sentence, text string, cut int) bool {
@@ -129,6 +134,26 @@ func IsShare(sentence, text string, cut int) bool {
 		return len(got) >= shortest && len(got) <= min(cut, len(want)-1) && strings.HasPrefix(string(want), string(got))
 	}
 	return len(got) == len(want) && len(want)-common(want, got) <= 1
+}
+
+func AfterCutShare(sentence, text string, cut int) (string, bool) {
+	got, want := plain(text), plain(sentence)
+	n := 0
+	for n < min(len(got), len(want)) && got[n] == want[n] {
+		n++
+	}
+	if n < max(shortest, cut-2*margin) || n > cut || n == len(got) {
+		return text, false
+	}
+	for i, r := range text {
+		if n == 0 {
+			return strings.TrimLeftFunc(text[i:], func(r rune) bool { return isBreak(r) || unicode.IsSpace(r) }), true
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			n--
+		}
+	}
+	return text, false
 }
 
 func Glued(text string) bool {

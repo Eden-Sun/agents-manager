@@ -21,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const (
@@ -546,5 +547,19 @@ func TestASessionThatCannotBeSavedIsNotHeld(t *testing.T) {
 		if n := g.rec.Held(); n != 0 {
 			t.Fatal("held", n, ended)
 		}
+	}
+}
+
+func TestAShareSentenceGluedOntoTalkIsTakenOutOfTheSavedRecord(t *testing.T) {
+	g := newRig(t, false)
+	g.heard = "你的投影片喂，聽得到嗎？"
+	g.restart(false, 0)
+	g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+	spoken := at("09:00:03").Add(100 * time.Millisecond)
+	g.rec.Cued("c1", introline.Sharing, spoken.Add(-time.Second), spoken.Add(-500*time.Millisecond), 8)
+	g.append("call-live.jsonl")
+	got := g.until("the live lines", "c1", lines(3))
+	if !slices.ContainsFunc(got.Lines, func(l calltalk.Line) bool { return l.Who == calltalk.WhoUser && l.Text == "喂，聽得到嗎？" }) {
+		t.Fatal(got.Lines)
 	}
 }
