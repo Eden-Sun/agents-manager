@@ -69,7 +69,7 @@ export function PickRulesPanel() {
 
   return (
     <div className="pick-panel">
-      <p className="pick-trial">{t('「優先用」已用於自動派工（bot:auto）；其他欄位試跑中，只記下規則會挑誰。規則不判斷任務難易。')}</p>
+      <p className="pick-trial">{t('已生效：「優先用」（bot:auto）、不使用的模型（bot:auto、bot:cluster）。其他欄位試跑。')}</p>
       {error && <p className="pick-error" role="alert">{error} <button type="button" className="btn btn-sm" onClick={() => void load()}>{t('重試')}</button></p>}
       <EnvSubTabs
         ariaLabel={t('挑人規則')}

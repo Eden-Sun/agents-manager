@@ -105,6 +105,7 @@ func (f *fakes) ClaimTarget(_ context.Context, _, bot, _ string) (*string, error
 	}
 	return f.claim, nil
 }
+func (f *fakes) SkipRefused(_, bot string) { f.calls = append(f.calls, "skip:"+bot) }
 func (f *fakes) TotalCapReached(context.Context, string) (bool, string, string, error) {
 	return f.capHit, "1", "1.5", nil
 }

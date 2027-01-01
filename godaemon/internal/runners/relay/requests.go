@@ -1472,6 +1472,9 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 	}
 	var lc *ports.LcError
 	if errors.As(perr, &lc) && lc.Kind == ports.LcConflict {
+		if cluster != nil && d.Clusters != nil {
+			d.Clusters.SkipRefused(id, *to)
+		}
 		reason := "delivery conflict"
 		if lc.Message != "" {
 			reason = "delivery conflict: " + lc.Message

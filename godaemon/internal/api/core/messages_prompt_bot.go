@@ -39,6 +39,7 @@ type BotPromptPorts struct {
 type ClusterClaimer interface {
 	MemberIdle(ctx context.Context, botID string) bool
 	ClaimTarget(ctx context.Context, requestID, projectBot, cluster string) (*string, error)
+	SkipRefused(requestID, botID string)
 }
 
 func (rt *Runtime) botPromptGap(route string) string {
@@ -363,7 +364,7 @@ func clusterTarget(ctx context.Context, rt *Runtime, sender, id, name string) (*
 			return nil, upstreamErr(err)
 		}
 		for _, m := range members {
-			if m.ID == id && expertcluster.TierOf(m.Kind, m.Model) == auto.Tier {
+			if m.ID == id && expertcluster.TierOf(m.Kind, m.TierModel()) == auto.Tier {
 				found = true
 				break
 			}
@@ -539,6 +540,9 @@ func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relay
 					permanent = true
 				case ports.LcNotFoundValue, ports.LcConflict, ports.LcUnprocessable, ports.LcUnavailable, ports.LcUncommitted, ports.LcUpstream:
 				}
+			}
+			if cluster != nil && lc != nil && lc.Kind == ports.LcConflict {
+				rt.Claims.SkipRefused(rid, id)
 			}
 			if permanent {
 				if permanent, err = rt.Requests.FailUndelivered(ctx, rid, key); err != nil {

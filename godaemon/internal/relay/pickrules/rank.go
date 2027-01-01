@@ -251,7 +251,7 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string, saved []s
 			out[i].NearReset = true
 		}
 	}
-	live := slices.ContainsFunc(out, func(e Eval) bool { return e.Drop == "" && e.firstPool })
+	live := slices.ContainsFunc(out, func(e Eval) bool { return e.Drop == "" && (e.firstPool || e.onTrack) })
 	slices.SortStableFunc(out, comparator(order, queueKnown(out), live))
 	return out
 }

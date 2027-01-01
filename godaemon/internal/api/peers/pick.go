@@ -22,7 +22,8 @@ func (d *Deps) recordPick(ctx context.Context, v view, forTrack string, found []
 		case "unknown":
 			state = pickrules.StateStopped
 		}
-		in := pickrules.Candidate{ID: c.bot.ID, Name: c.bot.Name, Kind: c.bot.Kind, Model: c.bot.Model, Key: c.quotaKey, State: state, Tie: i}
+		in := pickrules.Candidate{ID: c.bot.ID, Name: c.bot.Name, Kind: c.bot.Kind, Model: c.bot.Model, Key: c.quotaKey, State: state, Tie: i,
+			OnTrack: c.bot.Track != nil && *c.bot.Track == forTrack}
 		if !c.eligible {
 			in.Excluded = pickrules.ExcludedNotEligible
 			if len(c.denials) == 1 && c.denials[0] == quotaDenial {

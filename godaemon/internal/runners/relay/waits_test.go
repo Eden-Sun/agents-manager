@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -447,5 +448,33 @@ func TestLongRunningNoticeRetriesWhenDispatcherBusy(t *testing.T) {
 	}
 	if f.inbox.count("relay_request_long_running:1:"+id) != 1 {
 		t.Fatal("ops alert still fired only once")
+	}
+}
+
+type skipSpy struct {
+	to      string
+	skipped []string
+}
+
+func (s *skipSpy) ClaimTarget(context.Context, string, string, string) (*string, error) {
+	return &s.to, nil
+}
+
+func (s *skipSpy) SkipRefused(request, bot string) {
+	s.skipped = append(s.skipped, request+"/"+bot)
+}
+
+func TestARefusedWaitingClusterRequestReportsTheBot(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	p := f.pair(false)
+	id := f.request(p.a, p.b, "", "pending")
+	f.exec("UPDATE relay_requests SET cluster='auto:cheap' WHERE id=?", id)
+	spy := &skipSpy{to: p.b}
+	f.deps.Clusters = spy
+	f.prompter.err = ports.NewLcConflict("needs_login", nil)
+	f.deps.Sweep(f.ctx)
+	if len(spy.skipped) != 1 || spy.skipped[0] != id+"/"+p.b {
+		t.Fatal(spy.skipped)
 	}
 }

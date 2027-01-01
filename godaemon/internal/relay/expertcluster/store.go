@@ -396,7 +396,7 @@ func (d *Deps) ClaimTarget(ctx context.Context, requestID, projectBot, cluster s
 			return nil, err
 		}
 		for _, m := range all {
-			if TierOf(m.Kind, m.Model) == auto.Tier {
+			if TierOf(m.Kind, m.TierModel()) == auto.Tier {
 				members = append(members, m)
 			}
 		}
@@ -446,7 +446,10 @@ func (d *Deps) ClaimTarget(ctx context.Context, requestID, projectBot, cluster s
 	if isAuto {
 		choose = PickAutoMember
 	}
-	pick := choose(members, wantTrack)
+	pick := choose(d.notRefused(requestID, members), wantTrack)
+	if pick == nil {
+		pick = choose(members, wantTrack)
+	}
 	if pick == nil {
 		d.StartMemberIfNeeded(ctx, members)
 		return nil, nil

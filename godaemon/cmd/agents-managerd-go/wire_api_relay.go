@@ -517,6 +517,12 @@ func (a *apiRelayCluster) ClaimTarget(ctx context.Context, requestID, to, cluste
 	return a.deps.ClaimTarget(ctx, requestID, to, cluster)
 }
 
+func (a *apiRelayCluster) SkipRefused(requestID, botID string) {
+	if a.ready() == nil {
+		a.deps.SkipRefused(requestID, botID)
+	}
+}
+
 func (a *apiRelayCluster) AgyClaudeFallback(ctx context.Context, targetID string) (*expertcluster.ClaudeFallback, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
