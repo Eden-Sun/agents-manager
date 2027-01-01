@@ -27,3 +27,10 @@ test('整條額度列沒有外框', () => {
   assert.ok(base)
   assert.doesNotMatch(base[1]!, /border|background/)
 })
+
+test('沿用讀數的黃點在帳號名左邊、留在自己那格的內距裡，不壓到右邊的窗口標籤', () => {
+  const dot = ruleBody('.q-stale-dot')
+  const px = (name: string) => Number(dot.match(new RegExp(`\\b${name}:\\s*(-?\\d+)px`))?.[1] ?? NaN)
+  assert.doesNotMatch(dot, /\bright:/)
+  assert.ok(px('left') >= -3 && px('left') + px('width') <= 1, dot)
+})
