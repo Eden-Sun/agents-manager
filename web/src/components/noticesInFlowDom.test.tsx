@@ -64,3 +64,29 @@ test('手機：通知維持原本的浮動位置，不搬進對話欄', async ()
     window.matchMedia = original
   }
 })
+
+const over = (el: Element, type: 'pointerover' | 'pointerout') =>
+  act(() => {
+    el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse' }))
+  })
+
+test('滑鼠停在通知上時切到終端分頁：暫停解除，之後的通知照樣 6 秒收掉', { timeout: 30_000 }, async () => {
+  await mountChat()
+  await over(document.querySelector('.notice')!, 'pointerover')
+  await act(async () => useStore.getState().setRightTab('terminal'))
+  await until(() => document.querySelector('.notices-slot') === null && document.querySelector('.notices') !== null, '通知搬出對話欄')
+  await act(async () => useStore.getState().notify('info', '切分頁之後的通知'))
+  await act(() => new Promise<void>((r) => setTimeout(r, 6600)))
+  assert.equal(useStore.getState().notices.length, 0)
+  await act(async () => useStore.getState().setRightTab('chat'))
+})
+
+test('通知再多再長也只占對話欄的一部分，超出的在框內捲，輸入區不被擠出畫面', () => {
+  const slot = /\n\.notices-slot \{([^}]*)\}/.exec(css)![1]!
+  assert.match(slot, /flex: 0 1 auto;/)
+  assert.match(slot, /min-height: 0;/)
+  assert.match(slot, /max-height: 30%;/)
+  const stack = /\.notices-slot > \.notices \{([^}]*)\}/.exec(css)![1]!
+  assert.match(stack, /min-height: 0;/)
+  assert.match(stack, /overflow-y: auto;/)
+})

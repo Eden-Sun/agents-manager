@@ -2226,16 +2226,24 @@ button.pane-toggle:hover:not(:disabled) {
 }
 
 .notices-slot {
-  flex: none;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  max-height: 30%;
 }
 
 @media (width >= 641px) {
   .notices-slot > .notices {
     position: static;
     flex-flow: row wrap;
+    align-content: flex-start;
     gap: 6px;
     max-width: none;
+    min-height: 0;
+    overflow-y: auto;
+    pointer-events: auto;
   }
 
   .notices-slot > .notices:not(:empty) {
@@ -2250,7 +2258,9 @@ button.pane-toggle:hover:not(:disabled) {
   body:has(.modal-backdrop, .confirm-backdrop, .bot-settings) .notices-slot > .notices {
     position: fixed;
     flex-flow: column;
+    flex-wrap: nowrap;
     max-width: min(360px, calc(100vw - 24px));
+    max-height: calc(100vh - 100px);
     padding: 0;
   }
 }

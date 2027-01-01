@@ -3,7 +3,7 @@ import { useNoticeSlot } from './lib/noticeSlot'
 import { AgmDeleteConfirm } from './components/AgmDeleteConfirm'
 import { SidebarMenuButton } from './components/SidebarMenuButton'
 import { ResetCreditOffer } from './components/ResetCreditOffer'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { MOCK_MODE } from './api'
 import { useDialogFocus } from './hooks/useDialogFocus'
 import { useViewportPin } from './hooks/useViewportPin'
@@ -130,6 +130,8 @@ export function Notices() {
   const loginIdentity = useStore((s) => s.loginIdentity)
   const slot = useNoticeSlot()
   const phone = usePhoneChat()
+  const target = phone ? null : slot
+  useLayoutEffect(() => () => releaseNotices(), [target, releaseNotices])
   const expiryAlerts = collectClaudeExpiryAlerts({
     localExpiry: localClaudeLoginExpiresAt,
     hosts,
@@ -222,7 +224,7 @@ export function Notices() {
       })}
     </div>
   )
-  return slot && !phone ? createPortal(stack, slot) : stack
+  return target ? createPortal(stack, target) : stack
 }
 
 function ConnBanner({ setupShown }: { setupShown: boolean }) {
