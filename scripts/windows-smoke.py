@@ -141,21 +141,29 @@ def host_shell(token):
     ok("DELETE", f"{url}?confirm=true", token=token)
 
 
-def claude_bot(token):
+def running_claude_bot(token):
     work = pathlib.Path(tempfile.mkdtemp(prefix="am-smoke-", dir=pathlib.Path.home()))
     listed = ok("GET", f"/api/fs/dirs?path={urllib.request.quote(str(work.parent))}", token=token)
     assert any(entry["name"] == work.name for entry in listed["entries"]), listed
-    project = ok("POST", "/api/projects", {"path": str(work), "label": "smoke"}, token)
+    project = ok("POST", "/api/projects", {"path": str(work), "label": work.name}, token)
     project_id = project.get("project_id") or project["id"]
-    bot = ok("POST", f"/api/projects/{project_id}/bots", {"name": "smoke", "kind": "claude"}, token)["bot_id"]
+    bot = ok("POST", f"/api/projects/{project_id}/bots", {"name": work.name, "kind": "claude"}, token)["bot_id"]
     status, text = request("POST", f"/api/bots/{bot}/start", {}, token, timeout=180)
     print("start:", status, text[:1500])
+    return bot
 
-    def screen():
+
+def screen(token, bot):
+    def shown():
         status, text = request("GET", f"/api/bots/{bot}/terminal", token=token)
         return status == 200 and len(json.loads(text).get("text", "").strip()) > 40 and json.loads(text)["text"]
 
-    print(wait("the claude screen", screen, 60))
+    print(wait("the claude screen", shown, 60))
+
+
+def claude_bot(token):
+    bot = running_claude_bot(token)
+    screen(token, bot)
     ok("POST", f"/api/bots/{bot}/stop", {}, token)
 
 
@@ -224,9 +232,6 @@ def background(exe):
             return True
         return False
 
-    def panes(token):
-        return [shell["pane_id"] for shell in ok("GET", "/api/hosts/local/shells", token=token)["shells"]]
-
     try:
         shell = subprocess.run(
             ["powershell", "-NoProfile", "-Command", "& $env:AM_SMOKE_EXE start; exit $LASTEXITCODE"],
@@ -242,15 +247,16 @@ def background(exe):
         assert log_text().count("Windows 啟動檢查") == 1, "a second start must not start a second daemon"
 
         token = session()
-        pane = ok("POST", "/api/hosts/local/shells", {"cwd": str(pathlib.Path.home())}, token)["pane_id"]
+        bot = running_claude_bot(token)
+        screen(token, bot)
         assert "Bots keep running in herdr" in command(exe, "stop")
         assert down() and clean in log_text(), log_text()[-2000:]
         assert "not running" in command(exe, "status", code=1)
         command(exe, "stop")
         command(exe, "start")
         token = session()
-        wait("the pane from before the stop", lambda: pane in panes(token), 60)
-        ok("DELETE", f"/api/hosts/local/shells/{pane}?confirm=true", token=token)
+        screen(token, bot)
+        ok("POST", f"/api/bots/{bot}/stop", {}, token)
 
         state = ok("GET", "/api/windows/background", token=token)
         assert state["mode"] == "background" and state["autostart"] == "off", state
