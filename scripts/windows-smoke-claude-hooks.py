@@ -475,7 +475,8 @@ def probe_legacy_nobash(src_exe, case_name, with_space):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    ver = subprocess.run(["claude", "--version"], capture_output=True, text=True)
+    claude_bin = shutil.which("claude") or "claude"
+    ver = subprocess.run([claude_bin, "--version"], capture_output=True, text=True)
     print("CLAUDE VERSION:", (ver.stdout or ver.stderr).strip(), flush=True)
     exe = sys.argv[1]
     mode = sys.argv[2] if len(sys.argv) > 2 else "probe"
