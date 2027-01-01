@@ -80,10 +80,14 @@ func Evaluate(samples []Sample, now time.Time, cfg Config, limitHitActive bool) 
 
 	wins := CleanWindows(clean, cfg, now)
 	closedCount := 0
-	for _, w := range wins {
-		if w.Closed && w.MaxUsed > 0 {
-			closedCount++
+	for i, w := range wins {
+		if !w.Closed || w.MaxUsed <= 0 {
+			continue
 		}
+		if i+1 < len(wins) && wins[i+1].FirstAt.Before(w.ResetsAt.Add(-ResetStepJitter)) {
+			continue
+		}
+		closedCount++
 	}
 
 	base := Reading{

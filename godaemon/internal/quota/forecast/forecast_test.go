@@ -617,3 +617,37 @@ func TestStaleLiveHostHeldAgainstZeroOtherHost(t *testing.T) {
 		t.Fatalf("stale 90%% hostA + 0%% hostB must be unknown/stale, got %+v", rNinety)
 	}
 }
+
+func TestProvisionalRequiresTwoCompleteWeeklyWindows(t *testing.T) {
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cfg := DefaultConfig(PoolWeekly)
+
+	cutSamples := []Sample{
+		{At: base, Used: 20, ResetsAt: base.Add(7 * 24 * time.Hour)},
+		{At: base.Add(2 * 24 * time.Hour), Used: 40, ResetsAt: base.Add(7 * 24 * time.Hour)},
+		{At: base.Add(3 * 24 * time.Hour), Used: 15, ResetsAt: base.Add(10 * 24 * time.Hour)},
+		{At: base.Add(5 * 24 * time.Hour), Used: 35, ResetsAt: base.Add(10 * 24 * time.Hour)},
+		{At: base.Add(6 * 24 * time.Hour), Used: 10, ResetsAt: base.Add(14 * 24 * time.Hour)},
+		{At: base.Add(12 * 24 * time.Hour), Used: 30, ResetsAt: base.Add(14 * 24 * time.Hour)},
+		{At: base.Add(15 * 24 * time.Hour), Used: 10, ResetsAt: base.Add(21 * 24 * time.Hour)},
+	}
+	now := base.Add(15*24*time.Hour + 5*time.Minute)
+	rCut := Evaluate(cutSamples, now, cfg, false)
+	assertFiniteReading(t, rCut)
+	if !rCut.Provisional || rCut.ClosedWindows != 1 {
+		t.Fatalf("cut-short weekly fragments must not count toward 2 complete windows: provisional=%v closed=%d", rCut.Provisional, rCut.ClosedWindows)
+	}
+
+	completeSamples := []Sample{
+		{At: base, Used: 20, ResetsAt: base.Add(7 * 24 * time.Hour)},
+		{At: base.Add(6 * 24 * time.Hour), Used: 60, ResetsAt: base.Add(7 * 24 * time.Hour)},
+		{At: base.Add(8 * 24 * time.Hour), Used: 25, ResetsAt: base.Add(14 * 24 * time.Hour)},
+		{At: base.Add(13 * 24 * time.Hour), Used: 70, ResetsAt: base.Add(14 * 24 * time.Hour)},
+		{At: base.Add(15 * 24 * time.Hour), Used: 10, ResetsAt: base.Add(21 * 24 * time.Hour)},
+	}
+	rComplete := Evaluate(completeSamples, now, cfg, false)
+	assertFiniteReading(t, rComplete)
+	if rComplete.Provisional || rComplete.ClosedWindows != 2 {
+		t.Fatalf("2 complete closed weekly windows must clear provisional: provisional=%v closed=%d", rComplete.Provisional, rComplete.ClosedWindows)
+	}
+}
