@@ -548,6 +548,25 @@ am_models() {
         --data-urlencode "host=$_models_host" --data-urlencode "identity=$_models_identity"
 }
 
+am_chrome_refused() {
+    printf 'agents-manager: 子 agent 不能使用 Claude in Chrome（--chrome／--no-chrome／CLAUDE_CODE_ENABLE_CFC）：只有使用者能在 bot 設定裡開啟\n' >&2
+    exit 77
+}
+
+am_refuse_chrome_args() {
+    for _a in "$@"; do
+        case "$_a" in
+            --chrome | --chrome=* | --no-chrome | --no-chrome=* | *CLAUDE_CODE_ENABLE_CFC*) am_chrome_refused ;;
+        esac
+    done
+}
+
+am_refuse_chrome_text() {
+    case "$*" in
+        *CLAUDE_CODE_ENABLE_CFC* | *claude*--chrome* | *claude*--no-chrome*) am_chrome_refused ;;
+    esac
+}
+
 am_agent_start() {
     shift 2
     # `--help` 只是查用法：不開 pane、不補 env。以前照樣走 spawn 流程，env 補送就打進呼叫者自己的 pane（目標預設是 ${HERDR_PANE_ID}）。
@@ -561,6 +580,7 @@ am_agent_start() {
         printf 'agents-manager: 你是 `%s` 派出的子 agent，禁止再開子 agent。需要更多人手：停下來在回報裡寫清楚要另派什麼、為什麼，由 `%s` 決定要不要開兄弟 agent\n' "$AM_CHILD_OF" "$AM_CHILD_OF" >&2
         exit 77
     fi
+    am_refuse_chrome_args "$@"
     if [ -n "${AM_BOT_ID:-}" ]; then
         _spawn_url=${AM_DAEMON_URL:-}
         if [ -z "$_spawn_url" ] && [ -n "${AM_PORT:-}" ]; then _spawn_url="http://127.0.0.1:${AM_PORT}"; fi
@@ -1343,6 +1363,7 @@ except Exception: sys.exit(1)' || am_announce_refuse 75 "$_requested" "daemon �
 # 呼叫者自帶的 `--env KEY=…`／`--env=KEY=…` 一律剝掉，再照母 pane 的實際值補（母 pane 沒有就不帶）；
 # 否則 child 可以偽造隔離 slug 或清掉它，把 grok hook／spool 送進別的實例（sol 五輪）。
 am_forward_with_env() {
+    am_refuse_chrome_args "$@"
     _sub1=$1
     _sub2=$2
     shift 2
@@ -1630,6 +1651,7 @@ case "${1:-} ${2:-}" in
     "agent prompt") am_agent_prompt "$@" ;;
     "agent list") am_agent_list "$@" ;;
     "pane send-text" | "pane send-keys" | "pane run" | "pane close")
+        case "$2" in run | send-text) am_refuse_chrome_text "$@" ;; esac
         if [ -n "${AM_BOT_ID:-}" ]; then
             case "${3:-}" in ''|-*) printf 'agents-manager: pane 目標不明，拒絕操作\n' >&2; exit 75 ;; esac
             am_authorize_pane pane "$3" || exit $?

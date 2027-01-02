@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -188,7 +189,7 @@ func botArgs(bot db.Bot) []string {
 	if err := serdejson.UnmarshalString(bot.ArgsJSON, &out); err != nil {
 		return nil
 	}
-	return out
+	return claudechrome.Strip(out)
 }
 
 func (c ChildOps) ChildArgs(ctx context.Context, bot db.Bot, host string) ([]string, error) {
