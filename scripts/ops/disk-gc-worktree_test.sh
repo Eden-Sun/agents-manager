@@ -94,6 +94,38 @@ check  "log 記下 claim" "open issue claim" "$LOG"
 teardown
 
 setup
+mk_wt touched1; age_wt "$REPO/.claude/worktrees/touched1"
+cat > "$BIN/gh-touch" <<STUB
+#!/bin/bash
+case "\$*" in
+  *issue\ list*) echo 42 ;;
+  *issue\ view*) printf '<!-- agm:issue-claim {"worktree":".claude/worktrees/touched1"} -->\n<!-- agm:issue-progress {"bot":"b"} -->\n' ;;
+esac
+STUB
+chmod 755 "$BIN/gh-touch"
+equals "exit 0" "$(PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$REPO" DF_BIN="$BIN/df" AGM_BIN="$BIN/agm" DISK_GC_GH_BIN="$BIN/gh-touch" DISK_GC_LOG="$LOG" bash "$AGM_DIR/bin/disk-gc.sh" >/dev/null 2>&1; echo $?)" "0"
+exists "touch 之後 claim 的 worktree 仍不刪" "$REPO/.claude/worktrees/touched1"
+check  "touch 之後 log 記下 claim" "open issue claim" "$LOG"
+teardown
+
+for failing in list view; do
+  setup
+  mk_wt ghfail; age_wt "$REPO/.claude/worktrees/ghfail"
+  cat > "$BIN/gh-fail" <<STUB
+#!/bin/bash
+case "\$*" in
+  *issue\ $failing*) exit 1 ;;
+  *issue\ list*) echo 42 ;;
+esac
+STUB
+  chmod 755 "$BIN/gh-fail"
+  equals "exit 0" "$(PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$REPO" DF_BIN="$BIN/df" AGM_BIN="$BIN/agm" DISK_GC_GH_BIN="$BIN/gh-fail" DISK_GC_LOG="$LOG" bash "$AGM_DIR/bin/disk-gc.sh" >/dev/null 2>&1; echo $?)" "0"
+  exists "gh issue $failing 失敗時不刪 worktree" "$REPO/.claude/worktrees/ghfail"
+  check  "log 記下 claim 查詢失敗" "claim 查詢失敗" "$LOG"
+  teardown
+done
+
+setup
 mk_wt young1
 equals "exit 0" "$(run)" "0"
 exists "剛建的 worktree 不刪" "$REPO/.claude/worktrees/young1"

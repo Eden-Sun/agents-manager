@@ -121,15 +121,16 @@ else
   WT_DIR="${AGM_REPO%/}/.claude/worktrees"
   WT_REGISTERED=$("$GIT" -C "$AGM_REPO" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
   CLAIM_WTS=""
+  CLAIM_UNKNOWN=0
   GH_BIN="${DISK_GC_GH_BIN:-gh}"
   if command -v "$GH_BIN" >/dev/null 2>&1; then
-    claim_nums=$(wt_run_bounded 20 "$GH_BIN" issue list --label wip --state open --json number --jq '.[].number' 2>/dev/null || true)
+    claim_nums=$(wt_run_bounded 20 "$GH_BIN" issue list --label wip --state open --json number --jq '.[].number' 2>/dev/null) || { CLAIM_UNKNOWN=1; claim_nums=""; }
     for claim_n in $claim_nums; do
-      claim_body=$(wt_run_bounded 20 "$GH_BIN" issue view "$claim_n" --json comments --jq '[.comments[].body] | join("\n")' 2>/dev/null || true)
+      claim_body=$(wt_run_bounded 20 "$GH_BIN" issue view "$claim_n" --json comments --jq '[.comments[].body] | join("\n")' 2>/dev/null) || { CLAIM_UNKNOWN=1; continue; }
       [ -n "$claim_body" ] || continue
       claim_last=$(printf '%s\n' "$claim_body" | grep 'agm:issue-' | tail -n 1 || true)
       case "$claim_last" in *agm:issue-release*) continue ;; *agm:issue-claim*|*agm:issue-progress*) ;; *) continue ;; esac
-      claim_wt=$(printf '%s' "$claim_last" | grep -o '"worktree"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed 's/.*"worktree"[[:space:]]*:[[:space:]]*"//; s/"$//')
+      claim_wt=$(printf '%s\n' "$claim_body" | grep 'agm:issue-claim' | tail -n 1 | grep -o '"worktree"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed 's/.*"worktree"[[:space:]]*:[[:space:]]*"//; s/"$//')
       [ -n "$claim_wt" ] && CLAIM_WTS="${CLAIM_WTS}$(basename "$claim_wt")
 "
     done
@@ -145,6 +146,7 @@ else
     gd=$("$GIT" -C "$wt" rev-parse --absolute-git-dir 2>/dev/null || true)
     [ -n "$gd" ] || { log "worktree 跳過：${wt}（gitdir 解析失敗）"; continue; }
     [ ! -e "$gd/locked" ] || { log "worktree 跳過：${wt}（locked）"; continue; }
+    [ "$CLAIM_UNKNOWN" = 0 ] || { log "worktree 跳過：${wt}（claim 查詢失敗）"; continue; }
     if printf '%s\n' "$CLAIM_WTS" | grep -qxF "$(basename "$wt")"; then log "worktree 跳過：${wt}（有 open issue claim）"; continue; fi
     if ! wt_status=$("$GIT" --no-optional-locks -C "$wt" status --porcelain 2>/dev/null); then log "worktree 跳過：${wt}（git status 失敗）"; continue; fi
     [ -z "$wt_status" ] || { log "worktree 跳過：${wt}（工作樹不乾淨）"; continue; }
