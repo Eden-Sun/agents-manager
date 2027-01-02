@@ -44,6 +44,7 @@ type fakeLaunch struct {
 	codexHomes     []string
 	codexErr       error
 	projectTier    bool
+	projectEffort  bool
 	profileEfforts []string
 	effortErr      error
 	herdrSkills    int
@@ -142,7 +143,7 @@ func (f *fakeLaunch) InstallCodexProfile(_ context.Context, bot db.Bot, _ db.Pro
 	return "am-bot-" + bot.ID, nil
 }
 func (f *fakeLaunch) ProjectCodexOverrides(context.Context, db.Bot, db.Project) (bool, bool) {
-	return f.projectTier, false
+	return f.projectTier, f.projectEffort
 }
 func (f *fakeLaunch) SetCodexProfileEffort(_ context.Context, bot db.Bot, _ db.Project, _ string) error {
 	if bot.Effort != nil {
@@ -364,6 +365,17 @@ func TestCodexEffortGoesIntoTheProfileAndIsStillRecordedOnTheRun(t *testing.T) {
 		if got := e.values("SELECT COALESCE(runtime_effort,'') FROM runs WHERE bot_id=?", bot.ID); len(got) != 1 || got[0] != "high" {
 			t.Fatalf("%s: runtime_effort %q", name, got)
 		}
+	}
+}
+
+func TestCodexProjectEffortPassesItInTheArgvAndStillRefreshesTheProfile(t *testing.T) {
+	e := newLaunchEnv(t, "")
+	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-project-effort"
+	e.f.projectEffort = true
+	bot := e.kindBot("codex-project-effort", "codex", "identity=NULL, model='gpt-5.5', effort='high'")
+	e.mustStart(bot)
+	if !pairIn(e.lastArgs(), "-c", `model_reasoning_effort="high"`) || len(e.f.profileEfforts) != 1 {
+		t.Fatalf("%q %q", e.lastArgs(), e.f.profileEfforts)
 	}
 }
 

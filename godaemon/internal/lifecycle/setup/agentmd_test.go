@@ -250,10 +250,10 @@ func TestProjectSetsCodexTier(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for text, want := range map[string]bool{"model = \"x\"\n": false, "service_tier = \"fast\"\n": true, "[broken": true} {
+	for text, want := range map[string]bool{"model = \"x\"\n": false, "service_tier = \"fast\"\n": true, "model_reasoning_effort = \"low\"\n": true, "[broken": true} {
 		write(t, path, text, 0o600)
-		if got, _ := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project); got != want {
-			t.Error(text, got)
+		if tier, effort := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project); (tier || effort) != want {
+			t.Error(text, tier, effort)
 		}
 	}
 }
