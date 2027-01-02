@@ -217,6 +217,25 @@ func TestCodexProfileCarriesTheServiceTier(t *testing.T) {
 	}
 }
 
+func TestProjectSetsCodexTier(t *testing.T) {
+	h := newHarness(t, "")
+	project := localProject()
+	project.Path = filepath.Join(h.dir, "tier-project")
+	path := filepath.Join(project.Path, ".codex", "config.toml")
+	if h.ProjectSetsCodexTier(t.Context(), testBot("codex"), project) {
+		t.Fatal("no project config")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]bool{"model = \"x\"\n": false, "service_tier = \"fast\"\n": true, "[broken": true} {
+		write(t, path, text, 0o600)
+		if got := h.ProjectSetsCodexTier(t.Context(), testBot("codex"), project); got != want {
+			t.Error(text, got)
+		}
+	}
+}
+
 func TestTOMLStringsMatchToml_edit(t *testing.T) {
 	var cases []struct{ Input, Token string }
 	data, err := os.ReadFile("testdata/toml_edit_strings.json")

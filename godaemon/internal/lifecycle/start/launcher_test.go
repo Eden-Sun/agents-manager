@@ -43,6 +43,7 @@ type fakeLaunch struct {
 	personaFail   bool
 	codexHomes    []string
 	codexErr      error
+	projectTier   bool
 	herdrSkills   int
 	injected      []string
 	injectedErr   error
@@ -137,6 +138,9 @@ func (f *fakeLaunch) InstallCodexProfile(_ context.Context, bot db.Bot, _ db.Pro
 	}
 	f.personaTexts["codex"] = text
 	return "am-bot-" + bot.ID, nil
+}
+func (f *fakeLaunch) ProjectSetsCodexTier(context.Context, db.Bot, db.Project) bool {
+	return f.projectTier
 }
 func (f *fakeLaunch) InstallHerdrSkill(context.Context, db.Bot, db.Project, map[string]string) {
 	f.herdrSkills++
@@ -322,6 +326,17 @@ func TestCodexWithAStagedProfileLeavesTheServiceTierOutOfTheArgv(t *testing.T) {
 	e.mustStart(bot)
 	if args := e.lastArgs(); argMatches(args, func(a string) bool { return strings.Contains(a, "service_tier") || a == "fast_mode" }) {
 		t.Fatalf("the profile carries the tier: %q", args)
+	}
+}
+
+func TestCodexProjectTierKeepsTheTierInTheArgv(t *testing.T) {
+	e := newLaunchEnv(t, "")
+	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-project-tier"
+	e.f.projectTier = true
+	bot := e.kindBot("codex-project-tier", "codex", "identity=NULL, model='gpt-5.5'")
+	e.mustStart(bot)
+	if args := e.lastArgs(); !pairIn(args, "-c", `service_tier="default"`) {
+		t.Fatalf("%q", args)
 	}
 }
 

@@ -56,13 +56,10 @@ func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func ModelArgs(bot db.Bot) []string {
 	out := ModelArgsNoTier(bot)
-	if bot.Kind != "codex" {
-		return out
+	if bot.Kind == "codex" {
+		out = append(out, "-c", `service_tier="`+codexTier(bot)+`"`)
 	}
-	if bot.Fast != 0 {
-		return append(out, "-c", `service_tier="`+codexTier(bot)+`"`)
-	}
-	return append(out, "--disable", "fast_mode")
+	return out
 }
 
 func codexTier(bot db.Bot) string {

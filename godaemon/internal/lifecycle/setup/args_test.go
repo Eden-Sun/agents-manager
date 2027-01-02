@@ -41,15 +41,15 @@ func argsAre(t *testing.T, got []string, want ...string) {
 }
 
 func TestCodexPreviousSolStartArgsUseCurrentSol(t *testing.T) {
-	argsAre(t, ModelArgs(modelBot("codex", "gpt-6-sol", "", false)), "-m", "gpt-6.1-sol", "--disable", "fast_mode")
+	argsAre(t, ModelArgs(modelBot("codex", "gpt-6-sol", "", false)), "-m", "gpt-6.1-sol", "-c", `service_tier="default"`)
 	for _, m := range []string{"gpt-6.1-sol", "gpt-6-sol-preview"} {
-		argsAre(t, ModelArgs(modelBot("codex", m, "", false)), "-m", m, "--disable", "fast_mode")
+		argsAre(t, ModelArgs(modelBot("codex", m, "", false)), "-m", m, "-c", `service_tier="default"`)
 	}
 }
 
 func TestCodexEffortAndFast(t *testing.T) {
 	argsAre(t, ModelArgs(modelBot("codex", "gpt-5.6-sol", "high", true)), "-m", "gpt-6.1-sol", "-c", `model_reasoning_effort="high"`, "-c", `service_tier="priority"`)
-	argsAre(t, ModelArgs(modelBot("codex", "", "", false)), "--disable", "fast_mode")
+	argsAre(t, ModelArgs(modelBot("codex", "", "", false)), "-c", `service_tier="default"`)
 }
 
 func TestFullModelIDsAreVerbatimAndRetiredOnesRewritten(t *testing.T) {
@@ -57,7 +57,7 @@ func TestFullModelIDsAreVerbatimAndRetiredOnesRewritten(t *testing.T) {
 	argsAre(t, ModelArgs(modelBot("claude", "opus", "", false)), "--model", "opus")
 	argsAre(t, ModelArgs(modelBot("claude", "claude-opus-4-1", "", false)), "--model", "claude-opus-4-1")
 	for in, want := range map[string]string{"gpt-6-luna": "gpt-6-luna", "gpt-5.6-sol": "gpt-6.1-sol", "gpt-5.6-terra": "gpt-6.1-sol", "gpt-5.6-luna": "gpt-6-luna", "gpt-5.6-sol-preview": "gpt-5.6-sol-preview"} {
-		argsAre(t, ModelArgs(modelBot("codex", in, "", false)), "-m", want, "--disable", "fast_mode")
+		argsAre(t, ModelArgs(modelBot("codex", in, "", false)), "-m", want, "-c", `service_tier="default"`)
 	}
 }
 
