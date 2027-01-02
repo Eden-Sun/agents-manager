@@ -120,7 +120,6 @@ sequenceDiagram
 
 **语音**
 - **通话**：通过 Claude Code 自带的 `/voice call` 跟 Claude bot 说话（[所需条件](#call-requirements)）。
-- **会议**：bot 可以加入语音会议，目前只支持一家网页会议服务，Google Meet、Zoom、Microsoft Teams 都不能用（[所需条件](#meeting-requirements)）。
 
 **文件与预览**
 - 每个 bot 有自己的 **Outbox**，放它做给你的文件，可以预览网页，图片直接显示在对话里。**文件暂存**把文件留在你的浏览器里 30 分钟，可以附到给任何 bot 的消息。
@@ -154,7 +153,7 @@ sequenceDiagram
 | **额度显示** | 所有账号在同一栏† | 有，支持多家 | 文档未提 | 有 | 部分：当前登录的账号 | 个人版文档未提 |
 | **依额度挑选** | 部分：自动挑人†会跳过用完的账号；运行中的 bot 不换账号 | 部分：可选择到上限时切换 | 文档未提 | 部分：靠自己写的规则 | 文档未提 | 部分：账号用完时账号池换下一个 |
 | **其他机器** | SSH（Linux、macOS）† | SSH、Orca 服务器、云端 VM | 远程服务器、多机 | 每台机器一个桥接程序 | 任何正在运行它的机器 | 远程服务器、runner |
-| **语音** | 语音输入；给 Claude bot 打电话†；一家网页会议服务† | 部分：语音输入 | 文档未提 | 部分：语音输入；与 Codex bot 通话（实验） | 部分：终端里的语音输入；桌面程序与云端会话可通话 | 手机 app 的语音助手（免费分钟数有限） |
+| **语音** | 语音输入；给 Claude bot 打电话† | 部分：语音输入 | 文档未提 | 部分：语音输入；与 Codex bot 通话（实验） | 部分：终端里的语音输入；桌面程序与云端会话可通话 | 手机 app 的语音助手（免费分钟数有限） |
 | **手机通知** | 有，网页推送 | 有 | 部分：通过插件 | 有 | 有 | 有 |
 | **连接方式** | 自己的网络或 Tailscale，没有中继 | 你的机器；可选用中继 | 自托管 | 自托管，没有中继 | 经过 Anthropic | 加密中继或直连 |
 | **许可** | MIT | MIT | Apache-2.0 | MIT | 专有 | MIT |
@@ -292,7 +291,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 
 没有安装程序、不会随 Windows 自动启动，也没有一键更新。要更新时，关闭窗口，再替换 `agents-managerd.exe`，然后重新启动还在运行的 Antigravity bot。
 
-Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 打电话、语音会议，以及读取 Claude 与 Antigravity 账号的额度。Windows 上的 bot 没有 `herdr` 和 `agm` 命令，所以不能开子 agent，也不能互相派工。可以从网页登录额外的 Claude Code、Codex 和 Grok 账号，但不支持独立的 Antigravity 账号。需要完整功能请在 WSL2 内按 Linux 快速开始安装。
+Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 打电话，以及读取 Claude 与 Antigravity 账号的额度。Windows 上的 bot 没有 `herdr` 和 `agm` 命令，所以不能开子 agent，也不能互相派工。可以从网页登录额外的 Claude Code、Codex 和 Grok 账号，但不支持独立的 Antigravity 账号。需要完整功能请在 WSL2 内按 Linux 快速开始安装。
 
 测试到什么程度：每个版本打包前，都会在 CI 的 Windows 环境启动一次，但没有安装 herdr。另有一个流程测试 Claude Code 与 Codex 的消息送达，并启动一个 Antigravity bot，都没有使用真实账号。v0.6.1 没有在实体 Windows 电脑上测试过。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
 
@@ -307,14 +306,6 @@ Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 
 - 你和 Claude 说的话会以文字显示在对话和通话栏中。bot 正在工作时，文字可能会晚几分钟才出现。
 - 页面切到后台时通话保留最多 10 分钟。接通时 AG Man 会播一句简短的中文开场白（声音由已连接的 Mac 生成，没有时改播提示音）。
 
-<a id="meeting-requirements"></a>
-
-## 语音会议所需条件
-
-- 目前只支持 AG Man 适配过的那一家网页会议服务，Google Meet、Zoom、Microsoft Teams 不能用。加入时 bot 会替自己同意会议页面的录音与文字记录条款，请先问过会议里的其他人。
-- 先到「环境设置 → 语音与翻译」选一个可以加入会议的项目，没选之前不会出现这个功能。再从你自己的日历脚本送来的列表里挑一场。默认是加入并聆听、叫名字才发言，也可以静音加入。没播出的回答会标出来，最新一句可以请它再说一次。
-- 另需能接电话的 bot、AG Man 主机上的 Chrome for Testing（`agent-browser install`）、允许访客的会议，以及一台已连接的 Mac 生成报名字和请它重说的声音。一次一场；会议里所有人说的话 bot 都听得到。
-
 <a id="security"></a>
 
 ## 数据与安全
@@ -325,6 +316,18 @@ Windows 另外还不支持：预览、SSH 远程主机、分享链接、给 bot 
 - 新安装只监听 `127.0.0.1`。要让手机经局域网或 Tailscale 连接，到「环境设置 → 主机」开启「允许其他设备连接」，再复制地址。**能连上的设备无需密码就有完整管理权限。** 开关立即生效。已经直接运行的 Linux／macOS 安装升级后保留外部连接。
 - 付费第三方功能（Claude、OpenAI、Gemini 与 Meta API、消息翻译）与分享入口默认全部关闭，需手动启用。
 - 网页推送经由各浏览器厂商推送服务传递（内容加密，但推送服务可见发送时间与对象）。
+
+## 定制功能（非通用版）
+
+**加入语音会议**是为特定客户的网页会议服务制作的。没有设置就不会启用，也不会显示；不支持一般使用，Google Meet、Zoom、Microsoft Teams 都不能用。
+
+<a id="meeting-requirements"></a>
+
+### 所需条件
+
+- 在「环境设置 → 语音与翻译」选定一个项目，并由你自己的日历脚本提供会议列表。
+- 能接[电话](#call-requirements)的 bot、AG Man 主机上的 Chrome for Testing（`agent-browser install`）、一台已连接的 Mac，以及允许访客的会议。原生 Windows 不能用。一次一场。
+- 先取得同意：bot 听得到所有人说的话，也会替自己同意会议页面的录音与文字记录条款，请先问过其他人。
 
 ## 开发
 

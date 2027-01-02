@@ -120,7 +120,6 @@ Who may ask whom depends on the project's mode. Bots need Linux, macOS, or WSL2 
 
 **Voice**
 - **Calls**: talk to a Claude bot through Claude Code's own `/voice call` ([requirements](#call-requirements)).
-- **Meetings**: a bot can join a voice meeting, at present in one web meeting service only; not Google Meet, Zoom, or Microsoft Teams ([requirements](#meeting-requirements)).
 
 **Files and previews**
 - Each bot has an **Outbox** for files it makes for you, with web page preview and images shown in the chat. The **File shelf** holds files for 30 minutes in your browser, ready to attach to a message to any bot.
@@ -154,7 +153,7 @@ As of 2027-01, from each project's public documentation; nothing was installed o
 | **Quota view** | All accounts in one strip† | Yes, many providers | Not documented | Yes | Partly: signed-in account | Not documented for the personal app |
 | **Uses quota to choose** | Partly: automatic picks† skip used-up accounts; a running bot stays on its account | Partly: optional switch at a limit | Not documented | Partly: through written policies | Not documented | Partly: pools move on when an account runs out |
 | **Other machines** | SSH (Linux, macOS)† | SSH, Orca server, cloud VMs | Remote server, fleet | A bridge on each machine | Any machine running it | Remote server, runners |
-| **Voice** | Dictation; calls to Claude bots†; one web meeting service† | Partly: dictation | Not documented | Partly: voice input; calls to Codex bots (experimental) | Partly: dictation in the terminal; calls in Desktop and cloud sessions | Voice agent in the phone app (free minutes are limited) |
+| **Voice** | Dictation; calls to Claude bots† | Partly: dictation | Not documented | Partly: voice input; calls to Codex bots (experimental) | Partly: dictation in the terminal; calls in Desktop and cloud sessions | Voice agent in the phone app (free minutes are limited) |
 | **Phone notifications** | Yes, Web Push | Yes | Partly: through plugins | Yes | Yes | Yes |
 | **Connection** | Your own network or Tailscale; no relay | Your machines; optional relay | Self-hosted | Self-hosted; no relay | Through Anthropic | Encrypted relay or direct |
 | **License** | MIT | MIT | Apache-2.0 | MIT | Proprietary | MIT |
@@ -292,7 +291,7 @@ Closing the console window stops the daemon. Startup prints which of herdr and t
 
 There is no installer, no automatic start with Windows, and no one-click update. To update, close the window and replace `agents-managerd.exe`; then restart any Antigravity bot that kept running.
 
-Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, voice meetings, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. You can sign in to additional Claude Code, Codex, and Grok accounts from the web page, but separate Antigravity accounts are not supported. Use WSL2 with the Linux quick start for the complete feature set.
+Also not supported on Windows yet: previews, SSH remote hosts, share links, phone calls to bots, and reading the quota of Claude and Antigravity accounts. Bots on Windows have no `herdr` or `agm` commands, so they cannot start child agents or send each other work. You can sign in to additional Claude Code, Codex, and Grok accounts from the web page, but separate Antigravity accounts are not supported. Use WSL2 with the Linux quick start for the complete feature set.
 
 What is tested: every release is started on a Windows CI runner, without herdr, before it is packaged. A separate workflow tests message delivery with Claude Code and Codex, and starts an Antigravity bot, all without real accounts. v0.6.1 has not been tested on a physical Windows PC. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
@@ -307,14 +306,6 @@ What is tested: every release is started on a Windows CI runner, without herdr, 
 - What you and Claude say appears as text in the chat and the call bar. While the bot is working, lines can arrive minutes late.
 - A call is held for up to 10 minutes while the page is in the background. When it connects, AG Man plays a short opening line in Chinese (a connected Mac makes the sound; without one you hear a tone).
 
-<a id="meeting-requirements"></a>
-
-## Voice meetings: what you need
-
-- At present it works with ONE web meeting service only, the one AG Man was adapted to; Google Meet, Zoom and Microsoft Teams do not work. Joining accepts the meeting page's recording and transcript terms for the bot, so ask the others in the meeting first.
-- First choose the one project whose bots may join, in **Settings → Voice & Translation**; until then the feature is hidden. You pick a meeting from the list your own calendar script supplies. By default the bot listens and speaks when called by name; you can have it join muted instead. Answers that were not played are marked, and you can ask for the latest one again.
-- Also needs a bot that can take calls, Chrome for Testing on the AG Man machine (`agent-browser install`), a meeting that admits guests, and a connected Mac to make the spoken name and repeat request. One meeting at a time. Everyone in the meeting is heard by the bot.
-
 <a id="security"></a>
 
 ## Data and security
@@ -325,6 +316,18 @@ What is tested: every release is started on a Windows CI runner, without herdr, 
 - New installations listen on `127.0.0.1`. To connect a phone over your LAN or Tailscale, open **Settings → Hosts → Allow other devices to connect** and copy an address. **Any device that can reach it gets full control without a password.** The switch takes effect immediately. Existing standalone Linux and macOS installations keep network access after upgrading.
 - Paid third-party features (Claude, OpenAI, Gemini and Meta APIs, message translation) and sharing are off until you turn them on.
 - Web Push goes through your browser vendor's push service (payloads are encrypted, but delivery metadata is visible to the push service).
+
+## Custom feature (not part of the general version)
+
+**Joining voice meetings** was built for one specific customer's web meeting service. It is off and hidden unless configured, and it is not supported for general use: Google Meet, Zoom, and Microsoft Teams do not work.
+
+<a id="meeting-requirements"></a>
+
+### What it needs
+
+- One project chosen in **Settings → Voice & Translation**, and a calendar script of your own that supplies the meeting list.
+- A bot that can take [calls](#call-requirements), Chrome for Testing on the AG Man machine (`agent-browser install`), a connected Mac, and a meeting that admits guests. Not available on native Windows. One meeting at a time.
+- Consent: the bot hears everyone and accepts the meeting page's recording and transcript terms, so ask the others first.
 
 ## Development
 
