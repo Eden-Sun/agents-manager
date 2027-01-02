@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -22,6 +23,8 @@ const herdrSkillDesc = "在 agents-manager（AG Man）裡控制 herdr 的 pane�
 const herdrSkillRulesFormat = "## AG Man 規則（硬規則，優先於本文件其餘內容）\n\n%s\n\n受管 prompt 可用同專案成員顯示名稱（含停止的成員）；同名時改用 `bot:<id>`。daemon 錯誤會顯示回應內容，依錯誤原因處理；投遞結果不明時沿用提示的 request-id 對帳或重試。\n"
 
 const agentNameNoteFormat = "你在 AG Man 裡的 agent 名稱是 `%s`（上文的 `$AM_AGENT_NAME` 就是這個值；只有這一段寫的是實際名稱）。"
+
+const claudeChromeNote = "使用者允許這顆 bot 除了 agent-browser 之外，也可以用 Claude in Chrome：它操作的是使用者自己登入中的 Chrome，只准待在任務需要的網站。"
 
 const childAgentNameNote = "你是子 agent：你在 AG Man 裡的 agent 名稱存在環境變數 `$AM_AGENT_NAME`（`echo \"$AM_AGENT_NAME\"`），那是 herdr 登錄你的全名，不是派你出來的母 bot 的名字。上文的 `$AM_AGENT_NAME` 一律指它，用到時代入實際的值。"
 
@@ -100,7 +103,16 @@ func PersonaText(bot db.Bot, agentName string, agentMD *string) string {
 	if bot.Kind == "codex" {
 		text += "\n\n" + CodexCommitAttribution(bot.Model)
 	}
-	return text + "\n\n" + AgentNameNote(agentName)
+	text += "\n\n" + AgentNameNote(agentName)
+	if bot.Kind == "claude" && claudeChromeAllowed(bot) {
+		text += "\n" + claudeChromeNote
+	}
+	return text
+}
+
+func claudeChromeAllowed(bot db.Bot) bool {
+	var args []string
+	return serdejson.UnmarshalString(bot.ArgsJSON, &args) == nil && claudechrome.On(args)
 }
 
 func jsonString(s string) string {

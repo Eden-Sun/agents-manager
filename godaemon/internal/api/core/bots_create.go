@@ -9,7 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -236,6 +238,15 @@ func postBot(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any,
 	var b newBotIn
 	if err := decodeBody(r, &b); err != nil {
 		return nil, err
+	}
+	if principalOf(ctx).Kind != auth.User {
+		env := map[string]string{}
+		if b.Env != nil {
+			env = *b.Env
+		}
+		if claudechrome.Mentions(b.Args, env) {
+			return nil, forbidden(chromeUserOnly)
+		}
 	}
 	return createBot(ctx, rt, pid, &b, b.ShareFolder, nil)
 }

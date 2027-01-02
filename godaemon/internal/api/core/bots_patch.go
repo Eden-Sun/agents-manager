@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -85,6 +86,8 @@ type botPatch struct {
 	env            *map[string]string
 	effort         **string
 	remapped       map[string]any
+	chrome         *bool
+	keepChrome     bool
 }
 
 func parseBotEnv(raw string) map[string]string {
@@ -254,6 +257,16 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 			return nil, forbidden("user_only")
 		}
 	}
+	if in.Args != nil && !isUser {
+		cur, err := mustBot(ctx, rt.Store, id)
+		if err != nil {
+			return nil, err
+		}
+		if !claudechrome.Unchanged(storedBotArgs(cur.ArgsJSON), *in.Args) {
+			return nil, forbidden(chromeUserOnly)
+		}
+		b.keepChrome = true
+	}
 	if b.role != nil && *b.role != nil && !slices.Contains(patchRoles, **b.role) {
 		return nil, bad("invalid role")
 	}
@@ -365,7 +378,7 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		}
 	}
 	restartRelevant := b.role != nil || b.model != nil || b.effortIn != nil || in.Fast != nil || b.persona != nil || in.Args != nil ||
-		b.identity != nil || b.env != nil || in.AutoApprove != nil || in.InjectHooks != nil || b.track != nil || b.overrideRaw
+		b.identity != nil || b.env != nil || in.AutoApprove != nil || in.InjectHooks != nil || b.track != nil || b.overrideRaw || b.chrome != nil
 	var prePatchRev *string
 	if restartRelevant && active != nil {
 		before, err := botByID(ctx, rt.Store, id)
@@ -527,6 +540,9 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		if errors.Is(err, ErrNoBot) {
 			return nil, notFound("bot")
 		}
+		if errors.Is(err, ErrChromeUserOnly) {
+			return nil, forbidden(chromeUserOnly)
+		}
 		return nil, projectionErr(err)
 	}
 	release()
@@ -567,7 +583,7 @@ func (b *botPatch) configPatch() BotPatch {
 		track = &v
 	}
 	return BotPatch{Role: b.role, Identity: identity, Env: b.env, Model: b.model, Effort: b.effort, Fast: in.Fast, Persona: persona,
-		Args: in.Args, Autostart: in.Autostart, Name: in.Name, InjectHooks: in.InjectHooks, AutoApprove: in.AutoApprove,
+		Args: in.Args, KeepChrome: b.keepChrome, ClaudeChrome: b.chrome, Autostart: in.Autostart, Name: in.Name, InjectHooks: in.InjectHooks, AutoApprove: in.AutoApprove,
 		ManagerUse: in.ManagerUse, Track: track, RuntimeOverride: b.override}
 }
 

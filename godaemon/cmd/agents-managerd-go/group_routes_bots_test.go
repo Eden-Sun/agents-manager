@@ -4,6 +4,7 @@ var botsGroupRoutes = map[string][]string{
 	"core": {
 		"POST /api/bots/{id}/answer-prompt",
 		"POST /api/bots/{id}/api-session/retire",
+		"PUT /api/bots/{id}/claude-in-chrome",
 		"POST /api/bots/{id}/attachments",
 		"POST /api/bots/{id}/login",
 		"POST /relay/kids",

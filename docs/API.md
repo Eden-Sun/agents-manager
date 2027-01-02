@@ -38,6 +38,7 @@ Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。prox
 | A | `POST /hosts/{name}/herdr-integration` | 只有網頁（設定頁「更新檢查」確認框之後） | UI token；帶 Bot headers 一律 403 `ui_only`；`name` 只收 claude／codex／antigravity-cli／grok、沒裝的（grok／antigravity-cli 且已登入除外）與已最新的 409、同一台同時只跑一個 | 在該主機跑 `herdr integration install <name>`，改那台的 agent hook 設定（`~/.claude`、`~/.codex` 等） | 維持 User-only |
 | A | `POST /bots/{id}/prompt`、`/text`、`/keys` | 網頁、`scripts/remote-loop-test.sh`、`scripts/hook-timing-test.sh`；Bot pane 內的 `agm`／shim | 網頁與測試腳本用 User `X-AM-Token`；Bot 用成對 Bot headers；`relay_from` 不能覆蓋已驗身份；寫給 AGM 的排進 inbox | 驅動任一顆 agent | 網頁維持 User；Bot principal 按 caller 身份驗證 |
 | A | `POST /bots/{id}/credential/rotate` | 只有網頁 | User `X-AM-Token`；Bot 與 AGM role 均 403 `user_only`；執行中的 bot 先在同一 SQLite transaction 記錄可恢復的 restart intent，再輪替 token；舊值失效並重啟，daemon 重啟會接續；live child／grandchild 仍繼承時先回 `409 live_children_use_credential`，不改 token；不回傳新值 | 使該 bot 的舊 hook/API proof 失效 | 維持 User-only |
+| A | `PUT /bots/{id}/claude-in-chrome` | 只有網頁 | User principal；Bot（含改自己的）、專家管理者、fleet operator 與 AGM role 均 403 `user_only` | 讓一顆 claude bot 操作使用者自己登入中的 Chrome | 維持 UserOnly |
 | B | `POST /projects/{id}/git/{commit,push,pull}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only`；pull 固定 `--rebase --no-autostash` | 本機 git 歷史與遠端推送 | 維持 UserOrAgm |
 | B | `POST /deploy/now` | 只有網頁（確認框之後） | User token；有效 Bot principal 回 403 `ui_only`，無效 Bot 身份由全域中介層回 401；已有部署在跑 409、kick 沒裝或太舊 503（什麼都不寫） | 以使用者名義核准 rebuild（kick 同輪開並核准 restart）→ 重建並重啟正式 daemon；沒人 working 才換、租約、`.bak`、回滾照舊 | 維持（網頁已有確認框） |
 | C | `DELETE /bots/{id}`、`DELETE /projects/{id}` | 網頁、`agm` | User UI token；一般 Bot → 403 `user_only`；已登記 AGM 角色可呼叫，AGM 自己的 bot／專案另要 `?confirm=supervisor`（`supervisor_owned`）；已移交專案 → 409 `handed_off` | 軟刪，`POST /bots/{id}/restore` 救得回（網頁：刪除通知的「復原」與專案設定的「已刪除的 bot」列表，使用者 2026-11-30） | 維持 |
@@ -392,6 +393,7 @@ AGM 角色閘涵蓋的 `/api/supervisor…` 與搜尋路由在同一張表記為
 | POST | `/api/bots/{id}/abort` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/attachments` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/credential/rotate` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| PUT | `/api/bots/{id}/claude-in-chrome` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/fork` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/interrupt` | 使用者，或 expert 專案的管理者（目標須為同專案頂層 `executor`）；其他 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -799,6 +801,7 @@ daemon 重啟後就是空的（那次不會再推 `herdr_update_done`，前端�
 | PATCH | `/api/projects/{id}` | `{"label"?:"新名字","handed_off_to"?:"<主機名>"\|null}` | `200 {"project_id","needs_restart":false}`；label trim 後為空 400。不擋 active run（agent 身份取自 bot id，label 只影響**下次啟動**的 `agent_name` slug）。`handed_off_to`（#708，SPEC §6.5h）：字串＝移交給那台主機的 daemon（trim 後寫進 config.toml），`null`＝收回（當場排一輪對帳接手），不帶＝不動；空字串或非字串 400。設定當下不停、不關任何 pane |
 | POST | `/api/projects/{id}/bots` | `{"name","kind":"claude"\|"codex"\|"grok"\|"agy"\|"muse"\|"muse-claude"\|"claude-api"\|"openai-api","args":[],"autostart":false,"inject_hooks":true,"name_auto":false, model?, effort?, fast?, identity?, persona?, env?, auto_approve?, role?, client_request_id?, share_profile?, share_folder?, confirm_trusted?}`（後三個只給分享用 bot，見 §5.6；`claude-api`／`openai-api` 不收 `identity`／`args`／`env`／`autostart` 與分享欄位 → 400 `api_bot_cli_fields_unsupported`） | `200 {"bot_id","name"}`；名稱重複 409，但 `name_auto:true` 時自動往後找 `<base>-<n>`（回應 `name` 是實際用的）。提交已禁用模型時仍成功，並回 `remapped`（見下）。**`client_request_id`（冪等鍵，1..128 個 `[A-Za-z0-9-_.:]`，#352）**：同一個專案裡同一個鍵＋同樣的請求內容重送（回應遺失後重試），回第一次建好的那顆 `{"bot_id","name","replayed":true}`，不再建第二顆；同一個鍵換了請求內容（`name_auto:true` 時 `name` 只是提示、不算內容）回 409 `request_id_reused`（帶原本那顆的 `bot_id`）；沒帶＝照舊每次都建。鍵記在 config.toml 該 bot 的 `create_request_id`／`create_fingerprint`（daemon 持久，bot 刪除即失效）。**排程專屬 bot**：body 可帶 `role:"scheduler"`建成排程專屬 bot（非專家專案只收這個值；專家專案另收 `executor`／`advisor`，沒帶＝`executor`；其他 400）（`bots.role = scheduler`，不算執行者，見 SPEC「專案排程」）；權限同本路由（User）；專家專案的 manager 用 `POST /api/projects/{id}/members` 的 `role:"scheduler"` 增聘 |
 | PATCH | `/api/bots/{id}` | 見 §10.2 | `200 {"needs_restart":bool}`；提交已禁用模型時另帶 `remapped` |
+| PUT | `/api/bots/{id}/claude-in-chrome` | 見 §10.2b | `200 {"needs_restart":bool}` |
 | POST | `/api/bots/{id}/fork` | `{"name"?}` | 見 §10.3b |
 | POST | `/api/bots/{id}/promote` | `{"name"?,"model"?,"effort"?}` | 子 agent 升級成頂層 bot，見 §10.3c；停用模型被替換時回 `remapped` |
 | DELETE | `/api/bots/{id}` | — | 見 §10.4 |
@@ -2220,6 +2223,15 @@ claude-api bot 有未退役對話時改 `model`：回應 `needs_restart:false` �
 欄位語意同 `?resume=native`（§ 上表）：叫醒時接不回會退回開新對話，這時回 `resumed:false`，不寫死 `true`（issue #107）。
 一般的 bot 不帶 `resume` 也是同一個回應形狀（§4）；差別只在睡著的 bot 不看 `resume` 參數、一律續接。使用者按「啟動」想要的是把剛剛那顆帶著對話的 bot
 叫回來，不是開一段新的空白對話。
+
+### 10.2b `PUT /api/bots/{id}/claude-in-chrome`（使用者 2027-01-02）
+
+body `{"enabled": bool}`（必填），只有使用者能呼叫。在 bot 的 `args` 最前面加上 `--chrome`（同時拿掉既有的 `--no-chrome`），關閉時只移除 `--chrome`；沒有另外的欄位，目前狀態看 `args`（最後一個 Chrome 旗標是 `--chrome` ＝開）。
+
+- 回 `200 {"needs_restart": bool}`，成功推 `bot_changed`；下次啟動才生效，daemon 不自動重啟。
+- 409：`unsupported_kind`（只收 `claude`；`muse-claude` 與其他種類不支援）、`child_bot`（子 agent）、`shared_bot`（分享用 bot 不能開；關閉一律可以）。
+- 非使用者的 principal 不能從別的寫入口改到它：`PATCH /api/bots/{id}` 的 `args` 若改變 Chrome 旗標，或旗標之前的內容（AGM 角色原本可改自己與後代的 `args`；寫入 config 時再比對一次，與使用者同時操作也不會蓋回去）、`POST /api/projects/{id}/bots` 與 `POST /api/identities` 的 `args` 帶 `--chrome`／`--no-chrome` 或 `env` 帶 `CLAUDE_CODE_ENABLE_CFC`，都回 403 `claude_chrome_user_only`，什麼都不寫。
+- `fork` 出來的新 bot 一律不帶 Chrome 旗標；刪除後還原、child 轉成員是同一顆 bot，維持原值。
 
 ### 10.3 `POST /api/bots/{id}/restart`
 有 Run 先 stop（ctrl+c ×2、逾時關 pane）再 start → `200 {"run_id","resumed","session_id","resume_outcome"}`（新 Run；`?resume=fresh` 只回 `{"run_id"}`）。沒有 Run 也可呼叫（= start）。錯誤同 start，另加 stop 那一半的錯誤（同 `POST /stop`）。過程推 `bot_status`。

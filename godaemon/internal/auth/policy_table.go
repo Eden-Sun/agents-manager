@@ -156,6 +156,7 @@ var botRoutePolicies = []routePolicy{
 	{"POST", "/api/bots/{id}/credential/rotate", policyUserOnly},
 	{"POST", "/api/bots/restart-idle", policyUserOrAgm},
 	{"PATCH", "/api/bots/{id}", policyUserOrAgm},
+	{"PUT", "/api/bots/{id}/claude-in-chrome", policyUserOnly},
 	{"DELETE", "/api/bots/{id}", policyUserOrAgm},
 	{"POST", "/api/bots/{id}/start", policyUserOrAgm},
 	{"POST", "/api/bots/{id}/restart", policyUserOrAgm},

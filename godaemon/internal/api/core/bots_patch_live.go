@@ -14,7 +14,7 @@ func liveFields(kind string, b *botPatch) []string {
 	extras := func(skip ...string) bool {
 		hit := func(name string, present bool) bool { return present && !slices.Contains(skip, name) }
 		return hit("model", b.model != nil) || hit("effort", b.effortIn != nil) || hit("fast", in.Fast != nil) ||
-			b.persona != nil || in.Args != nil || b.identity != nil || b.env != nil || in.AutoApprove != nil || in.InjectHooks != nil
+			b.persona != nil || in.Args != nil || b.identity != nil || b.env != nil || b.chrome != nil || in.AutoApprove != nil || in.InjectHooks != nil
 	}
 	switch kinds.Harness(kind) {
 	case "codex":

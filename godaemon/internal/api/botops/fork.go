@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -246,7 +247,7 @@ func forkedEntry(src config.BotCfg, id, name string) config.BotCfg {
 		m := runaux.CanonicalModel(src.Kind, *src.Model)
 		src.Model = &m
 	}
-	src.Args, src.Env = slices.Clone(src.Args), maps.Clone(src.Env)
+	src.Args, src.Env = claudechrome.Strip(src.Args), maps.Clone(src.Env)
 	src.ID, src.Name = &id, name
 	src.ManagerUse, src.Autostart = true, false
 	src.Role, src.Track, src.RuntimeOverride, src.ForkFrom = nil, nil, nil, nil

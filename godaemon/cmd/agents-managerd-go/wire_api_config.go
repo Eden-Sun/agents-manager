@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
@@ -478,7 +479,13 @@ func (a apiConfigWriter) PatchBot(ctx context.Context, botID string, patch apico
 			bot.Persona = filteredStrPtr(*patch.Persona)
 		}
 		if patch.Args != nil {
+			if patch.KeepChrome && !claudechrome.Unchanged(bot.Args, *patch.Args) {
+				return apicore.ErrChromeUserOnly
+			}
 			bot.Args = slices.Clone(*patch.Args)
+		}
+		if patch.ClaudeChrome != nil {
+			bot.Args = claudechrome.Set(bot.Args, *patch.ClaudeChrome)
 		}
 		if patch.Autostart != nil {
 			bot.Autostart = *patch.Autostart

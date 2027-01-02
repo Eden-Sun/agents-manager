@@ -304,6 +304,7 @@ POST /relay/spawn/begin access=self child=served group=core
 POST /relay/spawn/claim access=self child=to_rust group=core
 POST /relay/spawn/finish access=self child=served group=core
 PUT /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
+PUT /api/bots/{id}/claude-in-chrome access=user child=refused group=core bot=user_only
 PUT /api/bots/{id}/meeting/slides access=user+bot child=refused group=ai-text bot=any_bot
 PUT /api/bots/{id}/meeting/upcoming access=user+bot child=refused group=ai-text bot=any_bot
 PUT /api/bots/{id}/meeting/upcoming/{meeting} access=user child=refused group=ai-text bot=user_only

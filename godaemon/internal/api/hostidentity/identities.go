@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -112,6 +113,9 @@ func (rt *Runtime) createIdentity(ctx context.Context, r *http.Request, p auth.P
 	var b newIdentity
 	if err := axumjson.Body(r, &b); err != nil {
 		return nil, err
+	}
+	if p.Kind != auth.User && claudechrome.Mentions(b.Args, b.Env) {
+		return nil, forbidden("claude_chrome_user_only")
 	}
 	if err := checkNewIdentity(b); err != nil {
 		return nil, err

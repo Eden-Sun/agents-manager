@@ -3106,6 +3106,13 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 - **Codex 與 Gemini（agy）commit `Co-Authored-By` 注入**：Claude Code 內建會在 `git commit` 附 `Co-Authored-By`，Codex 與 agy 預設不會。為維持一致且不讓 Claude 共用 prompt cache 失效（不動 `child_agent_rules`）：Codex 頂層 bot 由 `persona_text`（`setup.CodexCommitAttribution`）、子 agent 由 `herdr_shim`（`am_codex_instructions_profile`）在 `developer_instructions` 附上 `Co-Authored-By: Codex (<model>) <noreply@openai.com>`（未指定模型時 `OpenAI Codex`）；agy 頂層與子 agent（本機 `hook_cmd`＋`agy_hook`、遠端 `agy_remote`）由 `SessionStart` hook 回傳 `injectSteps` 的 `systemMessage`，依 payload 的 `modelName` 附上 `Co-Authored-By: Gemini (<modelName>) <noreply@google.com>`（缺值或 `auto` 時 `Gemini`）。非 AG Man pane 不注入。
   每一份都讀到才照舊關掉。對話裡那則 system 訊息會寫明「這次不關 CLI 自己的指示檔」。修好檔案後重啟 bot 才會帶上。
 
+### 6.5i-1 單顆 bot 開放 Claude in Chrome（使用者 2027-01-02）
+
+- 每顆 `claude` bot 一個開關，預設關，只有使用者能改（`PUT /api/bots/{id}/claude-in-chrome`，API §10.2b）；`muse-claude`、其他種類、子 agent、分享用 bot 不支援。存在既有的 `args`（`--chrome`），沒有 schema 變更；`args` 本來就算進 launch revision，所以改了就顯示要重啟，daemon 不自動重啟。
+- 判斷與改寫集中在 `internal/claudechrome`。開著時，注入文字最後一段的 bot 名字（`agent_name_note`）後面多一行：使用者允許這顆 bot 在 agent-browser 之外使用 Claude in Chrome，只准待在任務需要的網站。共用規則本文（`child_agent_rules.md`）不變，其他 bot 的注入文字逐字相同。
+- 遠端主機相同：旗標隨啟動參數帶過去，用的是那台主機上使用者登入中的 Chrome，那台要自己裝好擴充功能。
+- 範圍限於 daemon 的寫入口：bot 在自己的 pane 用 herdr 開子 agent 時自帶的 CLI 旗標，daemon 不經手。
+
 ### 6.5j 主力晶片的 prompt cache 倒數（使用者 2026-10-04）
 
 閒置太久回來，claude／codex 的 prompt cache 已經冷了，下一回合要整份重寫（量過：claude 1 小時 TTL、每次 API 呼叫重設，閒置 < 60 分 0–1% 冷、

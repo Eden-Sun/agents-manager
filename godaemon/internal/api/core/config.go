@@ -15,6 +15,7 @@ var (
 	ErrDuplicateProject = errors.New("duplicate")
 	ErrNoProject        = errors.New("no-project")
 	ErrNoBot            = errors.New("no-bot")
+	ErrChromeUserOnly   = errors.New("claude-chrome-user-only")
 )
 
 type ProjectionRefused struct {

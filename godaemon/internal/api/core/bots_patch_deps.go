@@ -41,6 +41,8 @@ type BotPatch struct {
 	Fast            *bool
 	Persona         **string
 	Args            *[]string
+	KeepChrome      bool
+	ClaudeChrome    *bool
 	Autostart       *bool
 	Name            *string
 	InjectHooks     *bool
