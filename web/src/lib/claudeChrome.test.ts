@@ -7,6 +7,7 @@ test('the switch adds and removes only --chrome', () => {
   assert.deepEqual(withChrome(['--chrome', '-x'], false), ['-x'])
   assert.equal(chromeOn(['--chrome', '-x']), true)
   assert.equal(chromeOn(['--chrome', '--no-chrome']), false)
+  assert.equal(chromeOn(['--chrome', '--chrome=false']), false)
   assert.equal(chromeOn([]), false)
 })
 

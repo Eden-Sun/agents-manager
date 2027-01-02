@@ -1,4 +1,4 @@
-import { withChrome } from '../lib/claudeChrome'
+import { chromeOn, withChrome, withoutChrome } from '../lib/claudeChrome'
 import { mockActiveRelayRequests } from './mockRelayRequests'
 import { mockOpenAiBalance } from './mockOpenAiBalance'
 import { mockGeminiBalance, mockPutGeminiAnchor } from './mockGeminiBalance'
@@ -141,6 +141,7 @@ interface MockRun {
   runtime_model: string | null
   runtime_effort: string | null
   runtime_fast: boolean
+  runtime_chrome?: boolean
   runtime_identity: string | null
   started_at: string
   ended_at: string | null
@@ -1611,7 +1612,7 @@ export class MockTransport implements Transport {
       const botId = seg[1]
       const action = seg[2]
       if (method === 'PATCH' && !action) return this.patchBot(botId, b)
-      if (method === 'PUT' && action === 'claude-in-chrome') return this.patchBot(botId, { args: withChrome(JSON.parse(this.bot(botId).args_json) as string[], b.enabled === true) })
+      if (method === 'PUT' && action === 'claude-in-chrome') return this.setClaudeChrome(botId, b)
       if (method === 'DELETE' && !action) return this.deleteBot(botId)
       if (method === 'GET' && action === 'messages') return this.messagesOf(botId, q)
       if (method === 'POST' && action === 'keep-warm' && seg[3] === 'skip' && seg.length === 4) return this.setKeepWarmSkip(botId, b)
@@ -3066,6 +3067,7 @@ export class MockTransport implements Transport {
                 (run.runtime_model !== turbo.effective_model ||
                   run.runtime_effort !== b.effort ||
                   run.runtime_fast !== (b.fast === 1) ||
+                  (run.runtime_chrome ?? false) !== chromeOn(JSON.parse(b.args_json) as string[]) ||
                   (run.runtime_identity !== null && (run.runtime_identity || null) !== b.identity)),
               agent_name: `${p.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'b'}-${b.id.slice(-6).toLowerCase()}`,
               run,
@@ -3346,7 +3348,7 @@ export class MockTransport implements Transport {
       effort: src.effort,
       fast: src.fast === 1,
       persona: src.persona,
-      args: JSON.parse(src.args_json) as unknown,
+      args: withoutChrome(JSON.parse(src.args_json) as string[]),
       identity: src.identity,
       env: JSON.parse(src.env_json) as unknown,
       auto_approve: src.auto_approve === 1,
@@ -3378,6 +3380,20 @@ export class MockTransport implements Transport {
         'bad request',
       )
     }
+  }
+
+  private setClaudeChrome(id: string, b: Rec) {
+    const bot = this.bot(id)
+    if (typeof b.enabled !== 'boolean') throw new ApiError(400, { error: 'bad_request', message: 'missing field `enabled`' }, 'bad request')
+    const refuse = (reason: string, message: string) => new ApiError(409, { error: 'conflict', reason, message }, 'conflict')
+    if (bot.kind !== 'claude') throw refuse('unsupported_kind', 'Claude in Chrome 只支援 claude bot')
+    if (bot.managed_by !== 'user') throw refuse('child_bot', '子 agent 不能單獨開啟 Claude in Chrome')
+    if (b.enabled && bot.share_profile) throw refuse('shared_bot', '分享給外部的 bot 不能使用你登入的 Chrome')
+    const args = withChrome(JSON.parse(bot.args_json) as string[], b.enabled)
+    bot.args_json = JSON.stringify(args)
+    this.emit('bot_changed', { bot_id: id })
+    const run = this.activeRun(id)
+    return { needs_restart: run !== undefined && (run.runtime_chrome ?? false) !== chromeOn(args) }
   }
 
   private patchBot(id: string, b: Rec) {
@@ -3734,6 +3750,7 @@ export class MockTransport implements Transport {
       runtime_model: bot.model,
       runtime_effort: bot.effort,
       runtime_fast: bot.fast === 1,
+      runtime_chrome: chromeOn(JSON.parse(bot.args_json) as string[]),
       runtime_identity: bot.identity ?? '',
       agent_status_since: now(),
       started_at: now(),

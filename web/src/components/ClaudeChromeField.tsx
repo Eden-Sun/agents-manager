@@ -17,7 +17,7 @@ export function ClaudeChromeField({ botId, onSaved }: { botId: string; onSaved: 
           type="checkbox"
           role="switch"
           checked={chromeOn(bot.args)}
-          disabled={busy}
+          aria-disabled={busy || undefined}
           aria-describedby={hintId}
           onChange={(e) => void setClaudeChrome(botId, e.target.checked).then((needsRestart) => {
             if (needsRestart !== null) onSaved(needsRestart)
