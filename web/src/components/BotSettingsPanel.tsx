@@ -32,6 +32,7 @@ import type { RuntimeSettings } from '../api/types'
 import { computeBotPatch, effectiveForm, pruneSaved, settledKeys, type BotFormKey, type BotFormValues } from './botSettingsForm'
 import { BOT_NAME_HINT, isValidBotName } from '../lib/botName'
 import { t, useT } from '../lib/i18n'
+import { ClaudeChromeField } from './ClaudeChromeField'
 import './botSettings.css'
 
 function LeaveGuard({ dirty, onBlocked }: { dirty: boolean; onBlocked: () => void }) {
@@ -584,6 +585,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
           </>
         ) : null}
         {bot.kind === 'codex' ? <BaseSnapshotControls botId={botId} name={bot.name} /> : null}
+        <ClaudeChromeField botId={botId} onSaved={(needsRestart) => setBanner(needsRestart ? 'restart' : 'saved')} />
         <MeetingSwitcherItem botId={botId} onDone={closeSettings} />
         <BotShareSection botId={botId} />
 

@@ -4,6 +4,7 @@ export default {
   '限顧問': 'Advisors only',
   'Context 與保溫': 'Context and keep-warm',
 
+  '用的是那台機器上你自己登入的 Chrome；這顆 bot 可以操作你已登入的每一個網站。重啟 Bot 後生效。': 'Uses your own signed-in Chrome on that machine; the bot can act on every site you are logged in to. Takes effect after a restart.',
   '未分配': 'Unassigned',
 
   'pane 選單': 'Pane menu',

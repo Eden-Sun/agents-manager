@@ -1,3 +1,4 @@
+import { withChrome } from '../lib/claudeChrome'
 import { mockActiveRelayRequests } from './mockRelayRequests'
 import { mockOpenAiBalance } from './mockOpenAiBalance'
 import { mockGeminiBalance, mockPutGeminiAnchor } from './mockGeminiBalance'
@@ -1610,6 +1611,7 @@ export class MockTransport implements Transport {
       const botId = seg[1]
       const action = seg[2]
       if (method === 'PATCH' && !action) return this.patchBot(botId, b)
+      if (method === 'PUT' && action === 'claude-in-chrome') return this.patchBot(botId, { args: withChrome(JSON.parse(this.bot(botId).args_json) as string[], b.enabled === true) })
       if (method === 'DELETE' && !action) return this.deleteBot(botId)
       if (method === 'GET' && action === 'messages') return this.messagesOf(botId, q)
       if (method === 'POST' && action === 'keep-warm' && seg[3] === 'skip' && seg.length === 4) return this.setKeepWarmSkip(botId, b)

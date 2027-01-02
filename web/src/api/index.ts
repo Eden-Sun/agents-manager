@@ -543,6 +543,11 @@ export async function createBot(projectId: string, input: NewBotInput): Promise<
   return { id: str(pick(o, 'bot_id')), name: str(pick(o, 'name')), remapped_model: toModelRemap(o.remapped) }
 }
 
+export async function setClaudeChrome(botId: string, enabled: boolean): Promise<{ needs_restart: boolean }> {
+  const raw = await transport.request('PUT', `/bots/${encodeURIComponent(botId)}/claude-in-chrome`, { enabled })
+  return { needs_restart: isRec(raw) && raw.needs_restart === true }
+}
+
 export async function patchBot(botId: string, input: PatchBotInput): Promise<PatchBotResult> {
   const raw = await transport.request('PATCH', `/bots/${encodeURIComponent(botId)}`, input)
   const o = isRec(raw) ? raw : {}

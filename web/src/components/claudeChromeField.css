@@ -1,0 +1,35 @@
+.bs-chrome {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.bs-chrome-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 28px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bs-chrome-toggle input {
+  flex: none;
+}
+
+.bs-chrome-warn {
+  margin: 0;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@media (width <= 640px) {
+  .bs-chrome-toggle {
+    min-height: 44px;
+  }
+}

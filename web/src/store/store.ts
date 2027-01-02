@@ -1,3 +1,4 @@
+import { withChrome } from '../lib/claudeChrome'
 import { pollGateOpen } from '../hooks/usePollWhileVisible'
 import { turboPatch } from '../lib/turbo'
 import { activeWorkersTick } from '../lib/activeWorkersTick'
@@ -537,6 +538,7 @@ export interface StoreState {
   forkBot: (botId: string) => Promise<string | null>
   promoteBot: (botId: string) => Promise<string | null>
   patchBot: (botId: string, input: PatchBotInput) => Promise<PatchBotOutcome | null>
+  setClaudeChrome: (botId: string, enabled: boolean) => Promise<boolean | null>
   patchProject: (projectId: string, input: PatchProjectInput) => Promise<boolean>
   restartBot: (botId: string, resumeNative?: boolean) => Promise<boolean>
   restartIdleBots: () => Promise<void>
@@ -2110,6 +2112,18 @@ export const useStore = create<StoreState>((set, get) => {
       }
     })
     return out
+  },
+
+  async setClaudeChrome(botId, enabled) {
+    let needsRestart: boolean | null = null
+    await guarded(set, get, `chrome:${botId}`, async () => {
+      const res = await api.setClaudeChrome(botId, enabled)
+      needsRestart = res.needs_restart
+      set((s) => ({
+        bots: s.bots.map((b) => (b.id === botId ? { ...b, args: withChrome(b.args, enabled), needs_restart: res.needs_restart } : b)),
+      }))
+    })
+    return needsRestart
   },
 
   async restartBot(botId, resumeNative = true) {
