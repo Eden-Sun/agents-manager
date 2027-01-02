@@ -1,4 +1,4 @@
-export const PRICES_AS_OF = '2026-12-18'
+export const PRICES_AS_OF = '2027-01-02'
 
 export interface ModelPrice {
   in: number
@@ -18,13 +18,14 @@ const FAMILY_PRICES: Record<string, ModelPrice> = {
   argon: { in: 4, out: 20 },
   luna: { in: 0.1, out: 0.5 },
   sol: { in: 2, out: 10 },
-  astra: { in: 10, out: 50 },
+  astra: { in: 8, out: 40 },
+  terra: { in: 1, out: 5 },
 }
 
 const PREFIX_FAMILIES: Record<string, readonly string[]> = {
   claude: ['haiku', 'sonnet', 'opus', 'fable'],
   gemini: ['flash', 'hydrogen', 'helium', 'neon', 'carbon', 'argon'],
-  gpt: ['luna', 'sol', 'astra'],
+  gpt: ['luna', 'sol', 'astra', 'terra'],
 }
 
 export function modelPrice(id: string | null | undefined): ModelPrice | null {

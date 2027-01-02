@@ -26,7 +26,9 @@ test('modelPrice: agy ids with effort suffix, helium and orchestrator', () => {
 test('modelPrice: codex families incl. gpt-6.x; unmatched ids have no price', () => {
   assert.deepEqual(modelPrice('gpt-6-luna'), { in: 0.1, out: 0.5 })
   assert.deepEqual(modelPrice('gpt-6.2-sol'), { in: 2, out: 10 })
-  assert.deepEqual(modelPrice('gpt-6.2-astra'), { in: 10, out: 50 })
+  assert.deepEqual(modelPrice('gpt-6.2-astra'), { in: 8, out: 40 })
+  assert.deepEqual(modelPrice('gpt-6.3-astra'), { in: 8, out: 40 })
+  assert.deepEqual(modelPrice('gpt-6.1-terra'), { in: 1, out: 5 })
   for (const id of ['grok-4.7', 'muse-ember-1.1-api', 'muse-wonder-1.0', 'gemini-4-custom-high', 'unknown', '', null, 'sol', 'flash']) {
     assert.equal(modelPrice(id), null, String(id))
   }
