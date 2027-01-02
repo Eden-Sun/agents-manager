@@ -1,6 +1,9 @@
 package quota
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 func LimitHitExpired(hit *LimitHit, now time.Time) bool {
 	if hit == nil || hit.Until == nil {
@@ -29,6 +32,44 @@ func GrokReadingClearsHit(hit *LimitHit, fresh *Quota, now time.Time) bool {
 		}
 	}
 	return w != nil && !w.Critical()
+}
+
+func AgyReadingClearsHit(hit *LimitHit, fresh *Quota, now time.Time) bool {
+	if hit == nil || fresh == nil || fresh.Source != "agy-usage" || fresh.ErrorReason != nil || ReadingIsStale(fresh, false, now) {
+		return false
+	}
+	if strings.Contains(strings.ToLower(hit.Message), "prepaid balance is insufficient") {
+		return false
+	}
+	var w *Window
+	if hit.Bucket != nil {
+		switch *hit.Bucket {
+		case AgyGeminiBucket:
+			if fresh.ArgonWeekly != nil && fresh.ArgonWeekly.Critical() {
+				return false
+			}
+			w = fresh.FiveHour
+		case AgyGeminiWeeklyBucket:
+			if fresh.ArgonWeekly != nil && fresh.ArgonWeekly.Critical() {
+				return false
+			}
+			w = fresh.SevenDay
+		case AgyClaudeGPTBucket:
+			w = fresh.ClaudeGPTFiveHour
+		case AgyClaudeGPTWeeklyBucket:
+			w = fresh.ClaudeGPTWeekly
+		}
+	}
+	if w == nil || w.Critical() {
+		return false
+	}
+	stamp := fresh.UpdatedAt
+	if w.ObservedAt != nil {
+		stamp = *w.ObservedAt
+	}
+	reading, ok1 := ParseUTC(stamp)
+	at, ok2 := ParseUTC(hit.At)
+	return ok1 && ok2 && reading.After(at) && now.Sub(reading) <= StaleAfter
 }
 
 func bothWindowsOpenedAfter(hit *LimitHit, fresh *Quota) bool {
@@ -79,7 +120,7 @@ func recalibrateLimitHitAt(hit LimitHit, fresh *Quota, now time.Time, grokPct bo
 			return nil
 		}
 	}
-	if grokPct && GrokReadingClearsHit(&hit, fresh, now) {
+	if grokPct && (GrokReadingClearsHit(&hit, fresh, now) || AgyReadingClearsHit(&hit, fresh, now)) {
 		return nil
 	}
 	if hit.Bucket == nil {

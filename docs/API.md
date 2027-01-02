@@ -2542,9 +2542,9 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
 - `week_ratio`／`claude_gpt_week_ratio`：`{"value":6.5,"low":6.2,"high":6.8,"at":"…"}`，一份 7d 額度約等於幾條用滿的 5h 窗。前者是 `five_hour`＋`seven_day`，後者是 agy 的 Claude／GPT 池。daemon 依實際用量推算（SPEC §14.1），開機一次、之後每 10 分鐘重算；三個數字都是一位小數，`low` 往下、`high` 往上取，`at` 是結果上次變動的時間。估不出來、或這筆讀數少了其中一個窗時**不出現這個 key**。結果變了才推一次 `quota_updated`；`POST /api/quota/probe` 的回應不帶。
 - `reset_offer_snoozed_until`：這個額度的重置券提示被暫停到何時（`PUT /api/quota/reset-credit/snooze`）；沒有暫停就不帶。
 - `reset_credits`（只有 codex）：`account/rateLimits/read` 的 `rateLimitResetCredits`——`available` = 可用張數，`credits[]` 逐張列出 `available`／`redeeming` 的券（`{id,title,status,granted_at,expires_at}`，時間為 RFC3339，依到期由早到晚、沒到期日的排最後；舊資料缺少這欄或值為 `null` 時回傳空陣列），`title`/`expires_at` 取**最早到期**那張（不依供應商清單順序）。daemon 只讀不用；`title` 原樣保留供應商文字（例如 `Full reset`），不補上固定的 5h／weekly 說明。app-server 換了方案（`planType` 兩邊都知道且不同）時，缺欄的讀數不沿用舊方案的重置券（#1508）；同方案暫缺欄仍沿用。
-- `limit_hit`：CLI 印的上限橫幅 `{"message","until": "…"|null,"at","bucket": "five_hour"|"seven_day"|"fable"|"gemini"|"claude_gpt"|null}`（agy 的兩池是 `gemini`／`claude_gpt`，只擋跑同一池模型的 bot）。速率視窗可以顯示 0% 已用但 credits 用完，這一格是唯一說「現在收不了工作」的地方，所以**黏著**：
-  不帶這欄的輪詢沿用舊值，直到 `until` 過了、或 codex 下一回合真的答完。帶 `bucket`（`five_hour`／`seven_day`／`fable`；claude 橫幅、agy 個人額度橫幅與 grok 撞額度畫面會帶）的撞限，
-  遇到那一桶的新讀數會校正：窗是撞限之後才開的就清掉，否則 `until` 取與該窗 `resets_at` 較早者。Codex 另以撞限當下或之後的權威 app-server 讀數解除舊撞限：方案名改變、指定桶不存在或不再 critical；未指定桶時，5h／7d 都沒有 critical 窗便解除。方案未變且仍有對應 critical 窗則保留撞限；撞限之前的讀數不能解除較新的撞限。舊佇列憑據回填也套用此校正。寫進該 bot 身份的 key。UI 標「被擋」並壓灰量表。
+- `limit_hit`：CLI 印的上限橫幅 `{"message","until": "…"|null,"at","bucket": "five_hour"|"seven_day"|"fable"|"gemini"|"gemini_weekly"|"claude_gpt"|"claude_gpt_weekly"|null}`（agy 的兩池是 `gemini*`／`claude_gpt*`，只擋跑同一池模型的 bot）。速率視窗可以顯示 0% 已用但 credits 用完，這一格是唯一說「現在收不了工作」的地方，所以**黏著**：
+  不帶這欄的輪詢沿用舊值，直到 `until` 過了、或 codex 下一回合真的答完。帶 `bucket`（`five_hour`／`seven_day`／`fable`／`gemini*`／`claude_gpt*`；claude 橫幅、agy 個人額度橫幅與 grok 撞額度畫面會帶）的撞限，
+  遇到那一桶的新讀數會校正：窗是撞限之後才開的就清掉，否則 `until` 取與該窗 `resets_at` 較早者。Grok（`grok-usage`）與 agy（`agy-usage`）另在撞限之後取得新鮮、無錯誤且對應窗非 critical 的讀數時清掉撞限（agy 排除預付餘額不足與 `argon_weekly` 仍為 critical 的 Gemini 撞限，並對重撞做同池窗長內退避）。Codex 另以撞限當下或之後的權威 app-server 讀數解除舊撞限：方案名改變、指定桶不存在或不再 critical；未指定桶時，5h／7d 都沒有 critical 窗便解除。方案未變且仍有對應 critical 窗則保留撞限；撞限之前的讀數不能解除較新的撞限。舊佇列憑據回填也套用此校正。寫進該 bot 身份的 key。UI 標「被擋」並壓灰量表。
 - `low` / `critical`：daemon 算好的門檻（`godaemon/internal/quota`：剩餘 30%、5%）。**前端只讀旗標，不寫死百分比。**
   `low` 看速度（使用者 2026-10-14）：剩餘 < 30% **而且**少於「離重置的時間佔窗長的比例」才算（5h 窗以 5 小時、7d／Fable 以 7 天計；不知道重置時間或讀數已跨過重置時只看 30%）。`critical` 不看速度。
   `low` → 顯示剩餘數字；`critical` → 側欄 bot 列提示。

@@ -16,9 +16,9 @@ type GrokPctClear struct {
 
 func grokBucketLen(bucket string) (time.Duration, bool) {
 	switch bucket {
-	case "five_hour":
+	case "five_hour", AgyGeminiBucket, AgyClaudeGPTBucket:
 		return FiveHourLen, true
-	case "seven_day":
+	case "seven_day", AgyGeminiWeeklyBucket, AgyClaudeGPTWeeklyBucket:
 		return SevenDayLen, true
 	}
 	return 0, false
@@ -43,6 +43,17 @@ func grokPctClearsRoom(marks map[string]*GrokPctClear, now time.Time) bool {
 	return len(marks) < GrokPctClearsMax
 }
 
+func pctClearLogKey(mark string) string {
+	_, rest, ok := strings.Cut(mark, "\x00")
+	if !ok {
+		return mark
+	}
+	if k, _, hasPool := strings.Cut(rest, "\x00"); hasPool {
+		return k
+	}
+	return rest
+}
+
 func GrokPctClearAllowed(marks map[string]*GrokPctClear, mark string, hit *LimitHit, now time.Time) bool {
 	if m := marks[mark]; m != nil && grokPctClearExpired(m, now) {
 		delete(marks, mark)
@@ -59,8 +70,8 @@ func GrokPctClearAllowed(marks map[string]*GrokPctClear, mark string, hit *Limit
 			m.Rehits++
 			s := hit.At
 			m.CountedAt = &s
-			slog.Warn("grok limit hit again after a /usage percentage cleared it; percentage no longer clears it within the window",
-				"key", mark[strings.LastIndex(mark, "\x00")+1:], "bucket", m.Bucket, "rehits", m.Rehits)
+			slog.Warn("limit hit again after a /usage percentage cleared it; percentage no longer clears it within the window",
+				"key", pctClearLogKey(mark), "bucket", m.Bucket, "rehits", m.Rehits)
 		}
 		return false
 	}

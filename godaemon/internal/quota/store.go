@@ -83,13 +83,29 @@ func (s *Store) clearedKey(key string) string {
 	return s.dataDir + "\x00" + key
 }
 
+func (s *Store) pctClearMark(key string, bucket *string) string {
+	base := s.clearedKey(key)
+	if bucket != nil {
+		switch *bucket {
+		case AgyGeminiBucket, AgyGeminiWeeklyBucket:
+			return base + "\x00gemini"
+		case AgyClaudeGPTBucket, AgyClaudeGPTWeeklyBucket:
+			return base + "\x00claude_gpt"
+		}
+	}
+	return base
+}
+
 func (s *Store) forgetGrokPctClearLocked(key string) {
-	delete(s.grokClears, s.clearedKey(key))
+	base := s.clearedKey(key)
+	delete(s.grokClears, base)
+	delete(s.grokClears, base+"\x00gemini")
+	delete(s.grokClears, base+"\x00claude_gpt")
 }
 
 func (s *Store) recalibrateForKeyLocked(key string, hit LimitHit, fresh *Quota, grokPct bool, now time.Time) *LimitHit {
-	if grokPct && GrokReadingClearsHit(&hit, fresh, now) {
-		mark := s.clearedKey(key)
+	if grokPct && (GrokReadingClearsHit(&hit, fresh, now) || AgyReadingClearsHit(&hit, fresh, now)) {
+		mark := s.pctClearMark(key, hit.Bucket)
 		if GrokPctClearAllowed(s.grokClears, mark, &hit, now) {
 			NoteGrokPctClear(s.grokClears, mark, &hit, now)
 			return nil

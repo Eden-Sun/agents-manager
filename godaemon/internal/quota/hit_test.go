@@ -175,3 +175,152 @@ func TestAWeeklyAgyHitSurvivesARestartThroughTheCache(t *testing.T) {
 	}
 	equal(t, got.LimitHit.Until, q.LimitHit.Until, "重啟後恢復時間不變")
 }
+
+func TestAFreshLowAgyReadingClearsTheMatchingBucketHit(t *testing.T) {
+	now := utc(t, "2027-01-02T05:00:00Z")
+	hitAt := "2027-01-01T16:33:00Z"
+	until := "2027-01-03T00:44:26Z"
+	hit := LimitHit{
+		Message: "Individual quota reached. Resets in 32h11m.",
+		Until:   strp(until),
+		At:      hitAt,
+		Bucket:  strp(AgyGeminiWeeklyBucket),
+	}
+	reading := Quota{
+		FiveHour:          &Window{UsedPct: 2.1, ResetsAt: strp("2027-01-02T08:00:00Z")},
+		SevenDay:          &Window{UsedPct: 0.0, ResetsAt: strp(until)},
+		ClaudeGPTFiveHour: &Window{UsedPct: 10.0, ResetsAt: strp("2027-01-02T08:00:00Z")},
+		ClaudeGPTWeekly:   &Window{UsedPct: 15.0, ResetsAt: strp(until)},
+		UpdatedAt:         "2027-01-02T04:55:00Z",
+		Source:            "agy-usage",
+		Host:              LocalHost,
+	}
+
+	check(t, AgyReadingClearsHit(&hit, &reading, now), "fresh low weekly reading clears gemini_weekly hit")
+	check(t, recalibrateLimitHitAt(hit, &reading, now, true) == nil, "recalibrate drops the hit on fresh low agy reading")
+
+	for _, tc := range []struct {
+		name   string
+		bucket string
+	}{
+		{"gemini_5h", AgyGeminiBucket},
+		{"gemini_weekly", AgyGeminiWeeklyBucket},
+		{"claude_gpt_5h", AgyClaudeGPTBucket},
+		{"claude_gpt_weekly", AgyClaudeGPTWeeklyBucket},
+	} {
+		h := hit
+		h.Bucket = strp(tc.bucket)
+		check(t, AgyReadingClearsHit(&h, &reading, now), tc.name+": fresh low reading clears")
+	}
+
+	older := reading.Clone()
+	older.UpdatedAt = "2027-01-01T16:30:00Z"
+	check(t, !AgyReadingClearsHit(&hit, &older, utc(t, "2027-01-01T16:35:00Z")), "reading older than hit does not clear")
+
+	equalTime := reading.Clone()
+	equalTime.UpdatedAt = hitAt
+	check(t, !AgyReadingClearsHit(&hit, &equalTime, utc(t, "2027-01-01T16:35:00Z")), "reading equal to hit time does not clear")
+
+	stillFull := reading.Clone()
+	stillFull.SevenDay = &Window{UsedPct: 100.0, ResetsAt: strp(until)}
+	check(t, !AgyReadingClearsHit(&hit, &stillFull, now), "reading still at 100 does not clear")
+
+	critical := reading.Clone()
+	critical.SevenDay = &Window{UsedPct: 97.4, ResetsAt: strp(until)}
+	check(t, !AgyReadingClearsHit(&hit, &critical, now), "critical reading does not clear")
+
+	check(t, !AgyReadingClearsHit(&hit, &reading, utc(t, "2027-01-02T05:30:00Z")), "stale reading (>30m) does not clear")
+
+	failed := reading.Clone()
+	failed.ErrorReason = strp("probe_failed")
+	check(t, !AgyReadingClearsHit(&hit, &failed, now), "reading with error_reason does not clear")
+
+	missingWin := reading.Clone()
+	missingWin.SevenDay = nil
+	check(t, !AgyReadingClearsHit(&hit, &missingWin, now), "missing matching window does not clear")
+
+	wrongSource := reading.Clone()
+	wrongSource.Source = "agy-limit-hit"
+	check(t, !AgyReadingClearsHit(&hit, &wrongSource, now), "non-agy-usage source does not clear")
+
+	inheritedOld := reading.Clone()
+	inheritedOld.SevenDay.ObservedAt = strp("2027-01-01T16:00:00Z")
+	check(t, !AgyReadingClearsHit(&hit, &inheritedOld, now), "inherited window observed before hit does not clear")
+
+	bucketless := hit
+	bucketless.Bucket = nil
+	check(t, !AgyReadingClearsHit(&bucketless, &reading, now), "bucketless hit does not clear")
+
+	prepaid := hit
+	prepaid.Bucket = strp(AgyGeminiBucket)
+	prepaid.Message = "Your organization's prepaid balance is insufficient. Contact your administrator to add funds."
+	check(t, !AgyReadingClearsHit(&prepaid, &reading, now), "prepaid balance hit does not clear on low 5h window")
+
+	argonFull := reading.Clone()
+	argonFull.ArgonWeekly = &Window{UsedPct: 100.0, ResetsAt: strp(until)}
+	check(t, !AgyReadingClearsHit(&hit, &argonFull, now), "gemini_weekly hit does not clear while ArgonWeekly is critical")
+	gem5h := hit
+	gem5h.Bucket = strp(AgyGeminiBucket)
+	check(t, !AgyReadingClearsHit(&gem5h, &argonFull, now), "gemini 5h hit does not clear while ArgonWeekly is critical")
+	gptWeekly := hit
+	gptWeekly.Bucket = strp(AgyClaudeGPTWeeklyBucket)
+	check(t, AgyReadingClearsHit(&gptWeekly, &argonFull, now), "claude_gpt_weekly hit still clears while ArgonWeekly is critical")
+}
+
+func TestAgyStoreClearsHitOnFreshLowReadingAndBacksOffPerPool(t *testing.T) {
+	e := newTestEnv(t)
+	s := e.s
+	key := QuotaKey(LocalHost, "agy")
+	resets := stampIn(4 * 24 * time.Hour)
+	hitAt := clock().Add(-2 * time.Hour)
+
+	hitQ := plainQuota(winAt(10, clock().Add(3*time.Hour)), winAt(100, clock().Add(4*24*time.Hour)), nil)
+	hitQ.Source = "agy-limit-hit"
+	hitQ.LimitHit = &LimitHit{
+		Message: "Individual quota reached.",
+		Until:   strp(resets),
+		At:      stampAt(hitAt),
+		Bucket:  strp(AgyGeminiWeeklyBucket),
+	}
+	s.Set(LocalHost, "agy", hitQ)
+	check(t, e.get(t, key).LimitHit != nil, "hit recorded")
+
+	stillFull := plainQuota(winAt(0, clock().Add(3*time.Hour)), winAt(100, clock().Add(4*24*time.Hour)), nil)
+	stillFull.Source = "agy-usage"
+	stillFull.SevenDay.ResetsAt = strp(resets)
+	s.Set(LocalHost, "agy", stillFull)
+	check(t, e.get(t, key).LimitHit != nil, "100% reading keeps hit")
+
+	low := stillFull.Clone()
+	low.SevenDay.UsedPct = 0.0
+	low.ClaudeGPTWeekly = winAt(0, clock().Add(4*24*time.Hour))
+	low.UpdatedAt = NowString()
+	s.Set(LocalHost, "agy", low)
+	check(t, e.get(t, key).LimitHit == nil, "fresh 0% reading clears hit")
+
+	time.Sleep(5 * time.Millisecond)
+	rehit := hitQ.Clone()
+	rehit.LimitHit.At = NowString()
+	s.Set(LocalHost, "agy", rehit)
+	time.Sleep(5 * time.Millisecond)
+	low2 := low.Clone()
+	low2.UpdatedAt = NowString()
+	s.Set(LocalHost, "agy", low2)
+	check(t, e.get(t, key).LimitHit != nil, "re-hit in same pool within window is not cleared again by percentage")
+
+	time.Sleep(5 * time.Millisecond)
+	gptHit := hitQ.Clone()
+	gptHit.LimitHit = &LimitHit{
+		Message: "Individual quota reached.",
+		Until:   strp(resets),
+		At:      NowString(),
+		Bucket:  strp(AgyClaudeGPTWeeklyBucket),
+	}
+	s.Set(LocalHost, "agy", gptHit)
+	time.Sleep(5 * time.Millisecond)
+	low3 := low.Clone()
+	low3.UpdatedAt = NowString()
+	low3.ClaudeGPTWeekly.ObservedAt = strp(low3.UpdatedAt)
+	s.Set(LocalHost, "agy", low3)
+	check(t, e.get(t, key).LimitHit == nil, "first hit in claude_gpt pool is not blocked by gemini pool back-off")
+}
