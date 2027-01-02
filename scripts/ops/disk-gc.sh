@@ -128,8 +128,6 @@ else
     for claim_n in $claim_nums; do
       claim_body=$(cd "$AGM_REPO" && wt_run_bounded 20 "$GH_BIN" issue view "$claim_n" --json comments --jq '[.comments[].body] | join("\n")' 2>/dev/null) || { CLAIM_UNKNOWN=1; continue; }
       [ -n "$claim_body" ] || continue
-      claim_last=$(printf '%s\n' "$claim_body" | grep 'agm:issue-' | tail -n 1 || true)
-      case "$claim_last" in *agm:issue-release*) continue ;; *agm:issue-claim*|*agm:issue-progress*) ;; *) continue ;; esac
       claim_wts=$(printf '%s\n' "$claim_body" | grep 'agm:issue-claim' | grep -o '"worktree"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"worktree"[[:space:]]*:[[:space:]]*"//; s/"$//')
       while IFS= read -r claim_wt; do
         [ -n "$claim_wt" ] && CLAIM_WTS="${CLAIM_WTS}$(basename "$claim_wt")

@@ -144,6 +144,21 @@ exists "從 repo 外啟動：後認領者的 worktree 不刪" "$REPO/.claude/wor
 gone   "從 repo 外啟動：沒認領的 worktree 照刪" "$REPO/.claude/worktrees/free1"
 teardown
 
+setup
+mk_wt winner1; age_wt "$REPO/.claude/worktrees/winner1"
+cat > "$BIN/gh-race" <<STUB
+#!/bin/bash
+case "\$*" in
+  *issue\ list*) echo 42 ;;
+  *issue\ view*) printf '<!-- agm:issue-claim {"bot":"a","worktree":".claude/worktrees/winner1"} -->\n<!-- agm:issue-claim {"bot":"b","worktree":".claude/worktrees/loser1"} -->\n<!-- agm:issue-release {"bot":"b"} -->\n' ;;
+esac
+STUB
+chmod 755 "$BIN/gh-race"
+equals "exit 0" "$(PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$REPO" DF_BIN="$BIN/df" AGM_BIN="$BIN/agm" DISK_GC_GH_BIN="$BIN/gh-race" DISK_GC_LOG="$LOG" bash "$AGM_DIR/bin/disk-gc.sh" >/dev/null 2>&1; echo $?)" "0"
+exists "輸掉認領競賽的 release 不解除持有者的保護" "$REPO/.claude/worktrees/winner1"
+check  "release 之後 log 記下 claim" "open issue claim" "$LOG"
+teardown
+
 for failing in list view; do
   setup
   mk_wt ghfail; age_wt "$REPO/.claude/worktrees/ghfail"
