@@ -124,7 +124,7 @@ else
   CLAIM_UNKNOWN=0
   GH_BIN="${DISK_GC_GH_BIN:-gh}"
   if command -v "$GH_BIN" >/dev/null 2>&1; then
-    claim_nums=$(wt_run_bounded 20 "$GH_BIN" issue list --label wip --state open --json number --jq '.[].number' 2>/dev/null) || { CLAIM_UNKNOWN=1; claim_nums=""; }
+    claim_nums=$(wt_run_bounded 20 "$GH_BIN" issue list --label wip --state open --limit 1000 --json number --jq '.[].number' 2>/dev/null) || { CLAIM_UNKNOWN=1; claim_nums=""; }
     for claim_n in $claim_nums; do
       claim_body=$(wt_run_bounded 20 "$GH_BIN" issue view "$claim_n" --json comments --jq '[.comments[].body] | join("\n")' 2>/dev/null) || { CLAIM_UNKNOWN=1; continue; }
       [ -n "$claim_body" ] || continue

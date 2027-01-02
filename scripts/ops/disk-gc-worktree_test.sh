@@ -108,6 +108,23 @@ exists "touch 之後 claim 的 worktree 仍不刪" "$REPO/.claude/worktrees/touc
 check  "touch 之後 log 記下 claim" "open issue claim" "$LOG"
 teardown
 
+setup
+mk_wt many31; age_wt "$REPO/.claude/worktrees/many31"
+cat > "$BIN/gh-many" <<STUB
+#!/bin/bash
+limit=30
+prev=
+for a in "\$@"; do [ "\$prev" = --limit ] && limit=\$a; prev=\$a; done
+case "\$*" in
+  *issue\ list*) seq 1 31 | head -n "\$limit" ;;
+  *issue\ view\ 31\ *) printf '<!-- agm:issue-claim {"worktree":".claude/worktrees/many31"} -->\n' ;;
+esac
+STUB
+chmod 755 "$BIN/gh-many"
+equals "exit 0" "$(PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$REPO" DF_BIN="$BIN/df" AGM_BIN="$BIN/agm" DISK_GC_GH_BIN="$BIN/gh-many" DISK_GC_LOG="$LOG" bash "$AGM_DIR/bin/disk-gc.sh" >/dev/null 2>&1; echo $?)" "0"
+exists "第 31 張 wip 票的 claim worktree 不刪" "$REPO/.claude/worktrees/many31"
+teardown
+
 for failing in list view; do
   setup
   mk_wt ghfail; age_wt "$REPO/.claude/worktrees/ghfail"
