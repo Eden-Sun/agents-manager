@@ -315,6 +315,16 @@ func TestClaudeStartPassesTheFullPersonaByFileWithoutTruncation(t *testing.T) {
 	}
 }
 
+func TestCodexWithAStagedProfileLeavesTheServiceTierOutOfTheArgv(t *testing.T) {
+	e := newLaunchEnv(t, "")
+	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-tier"
+	bot := e.kindBot("codex-tier", "codex", "identity=NULL, model='gpt-5.5', fast=1")
+	e.mustStart(bot)
+	if args := e.lastArgs(); argMatches(args, func(a string) bool { return strings.Contains(a, "service_tier") || a == "fast_mode" }) {
+		t.Fatalf("the profile carries the tier: %q", args)
+	}
+}
+
 func TestCodexStartPassesTheFullPersonaByProfileWithoutTruncation(t *testing.T) {
 	e := newLaunchEnv(t, "")
 	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-persona"

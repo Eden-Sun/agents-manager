@@ -55,6 +55,24 @@ func isLower(c byte) bool { return c >= 'a' && c <= 'z' }
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func ModelArgs(bot db.Bot) []string {
+	out := ModelArgsNoTier(bot)
+	if bot.Kind != "codex" {
+		return out
+	}
+	if bot.Fast != 0 {
+		return append(out, "-c", `service_tier="`+codexTier(bot)+`"`)
+	}
+	return append(out, "--disable", "fast_mode")
+}
+
+func codexTier(bot db.Bot) string {
+	if bot.Fast != 0 {
+		return "priority"
+	}
+	return "default"
+}
+
+func ModelArgsNoTier(bot db.Bot) []string {
 	out := []string{}
 	if m := trimmedOpt(bot.Model); m != "" {
 		m = runaux.CanonicalModel(bot.Kind, m)
@@ -82,13 +100,6 @@ func ModelArgs(bot db.Bot) []string {
 		case "codex":
 			out = append(out, "-c", `model_reasoning_effort="`+strings.ToLower(e)+`"`)
 		}
-	}
-	if bot.Kind == "codex" {
-		tier := ""
-		if bot.Fast != 0 {
-			tier = "priority"
-		}
-		out = append(out, "-c", `service_tier="`+tier+`"`)
 	}
 	return out
 }

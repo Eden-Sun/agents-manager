@@ -636,6 +636,9 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	}
 	model, effort := runaux.ModelEffortFromArgv(bot.Kind, args)
 	fast := int64(0)
+	if bot.Kind == "codex" && bot.Fast != 0 {
+		fast = 1
+	}
 	for _, a := range args {
 		if strings.Contains(a, `service_tier="priority"`) {
 			fast = 1

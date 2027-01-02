@@ -11,16 +11,17 @@ import (
 )
 
 var codexLegacyConfigKeys = map[string]bool{
-	"allow_login_shell":              true,
-	"developer_instructions":         true,
-	"features.instant_interrupt":     true,
-	"model_auto_compact_token_limit": true,
-	"model_reasoning_effort":         true,
-	"notify":                         true,
-	"project_doc_max_bytes":          true,
-	"sandbox_mode":                   true,
-	"service_tier":                   true,
-	"tui.show_tooltips":              true,
+	"allow_login_shell":                  true,
+	"developer_instructions":             true,
+	"features.instant_interrupt":         true,
+	"model_auto_compact_token_limit":     true,
+	"model_reasoning_effort":             true,
+	"notify":                             true,
+	"project_doc_max_bytes":              true,
+	"sandbox_mode":                       true,
+	"service_tier":                       true,
+	"suppress_unstable_features_warning": true,
+	"tui.show_tooltips":                  true,
 }
 
 func codexConfigKeys(t *testing.T, args []string) []string {

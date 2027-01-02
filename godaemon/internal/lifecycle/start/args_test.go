@@ -262,7 +262,7 @@ func TestProviderResumeArgumentsAreExact(t *testing.T) {
 }
 
 func TestTheInstantInterruptArgsFollowTheFlagAndSkipRestrictedBots(t *testing.T) {
-	eq(t, codexInstantInterruptArgs(true, false), []string{"-c", "features.instant_interrupt=true"})
+	eq(t, codexInstantInterruptArgs(true, false), []string{"-c", "features.instant_interrupt=true", "-c", "suppress_unstable_features_warning=true"})
 	for _, c := range [][2]bool{{true, true}, {false, false}, {false, true}} {
 		if got := codexInstantInterruptArgs(c[0], c[1]); len(got) != 0 {
 			t.Fatal(c, got)

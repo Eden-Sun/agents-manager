@@ -58,6 +58,18 @@ func profileError(path, detail string) *ProfileError {
 const developerInstructions = "developer_instructions"
 
 func patchCodexProfile(path, previous, instructions string) (string, *ProfileError) {
+	return patchRootString(path, previous, developerInstructions, instructions)
+}
+
+func codexProfile(path, previous, instructions, tier string) (string, *ProfileError) {
+	updated, err := patchCodexProfile(path, previous, instructions)
+	if err != nil {
+		return "", err
+	}
+	return patchRootString(path, updated, "service_tier", tier)
+}
+
+func patchRootString(path, previous, key, value string) (string, *ProfileError) {
 	bom, body := "", previous
 	if rest, ok := strings.CutPrefix(previous, utf8BOM); ok {
 		bom, body = utf8BOM, rest
@@ -71,23 +83,23 @@ func patchCodexProfile(path, previous, instructions string) (string, *ProfileErr
 		}
 		return "", profileError(path, fmt.Sprintf("第 %d 行無法解析；請修好這個檔或刪掉它，就會重新產生", line))
 	}
-	current, present := decoded[developerInstructions]
-	token := tomlEditString(instructions)
+	current, present := decoded[key]
+	token := tomlEditString(value)
 	if !present {
 		newline := "\n"
 		if strings.Contains(previous, "\r\n") {
 			newline = "\r\n"
 		}
-		return bom + developerInstructions + " = " + token + newline + body, nil
+		return bom + key + " = " + token + newline + body, nil
 	}
-	value, isString := current.(string)
+	old, isString := current.(string)
 	if !isString {
-		return "", profileError(path, "developer_instructions 必須是字串；請修好這個檔或刪掉它，就會重新產生")
+		return "", profileError(path, key+" 必須是字串；請修好這個檔或刪掉它，就會重新產生")
 	}
-	if value == instructions {
+	if old == value {
 		return previous, nil
 	}
-	start, end, ok := rootValueSpan(body, developerInstructions)
+	start, end, ok := rootValueSpan(body, key)
 	if !ok {
 		return "", profileError(path, "無法安全定位指示欄位，請檢查檔案後重試")
 	}
