@@ -244,7 +244,7 @@ func TestProjectSetsCodexTier(t *testing.T) {
 	project := localProject()
 	project.Path = filepath.Join(h.dir, "tier-project")
 	path := filepath.Join(project.Path, ".codex", "config.toml")
-	if tier, effort := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project); tier || effort {
+	if tier, effort := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project, ""); tier || effort {
 		t.Fatal("no project config")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -252,7 +252,7 @@ func TestProjectSetsCodexTier(t *testing.T) {
 	}
 	for text, want := range map[string]bool{"model = \"x\"\n": false, "service_tier = \"fast\"\n": true, "model_reasoning_effort = \"low\"\n": true, "[broken": true} {
 		write(t, path, text, 0o600)
-		if tier, effort := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project); (tier || effort) != want {
+		if tier, effort := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project, ""); (tier || effort) != want {
 			t.Error(text, tier, effort)
 		}
 	}

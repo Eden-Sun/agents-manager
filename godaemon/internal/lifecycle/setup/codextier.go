@@ -14,7 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 )
 
-func (d Deps) ProjectCodexOverrides(ctx context.Context, bot db.Bot, project db.Project) (tier, effort bool) {
+func (d Deps) ProjectCodexOverrides(ctx context.Context, bot db.Bot, project db.Project, codexHome string) (tier, effort bool) {
 	starts := []string{project.Path}
 	if cwd := trimmedOpt(bot.Cwd); cwd != "" && cwd != project.Path {
 		starts = append(starts, cwd)
@@ -29,6 +29,9 @@ func (d Deps) ProjectCodexOverrides(ctx context.Context, bot db.Bot, project db.
 	}
 	slices.Sort(dirs)
 	for _, dir := range slices.Compact(dirs) {
+		if filepath.Join(dir, ".codex") == filepath.Clean(codexHome) {
+			continue
+		}
 		text, ok := d.readCodexProjectConfig(ctx, project.Host, strings.TrimRight(dir, "/")+"/.codex/config.toml")
 		if !ok {
 			return true, true
@@ -48,19 +51,26 @@ func (d Deps) codexProjectLayers(ctx context.Context, host, start string) ([]str
 	if host != localHost {
 		return d.remoteCodexProjectLayers(ctx, host, start)
 	}
-	dir := filepath.Clean(start)
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = resolved
+	written := filepath.Clean(start)
+	layers, ok := d.localCodexChain(ctx, written)
+	resolved, err := filepath.EvalSymlinks(written)
+	if !ok || err != nil || resolved == written {
+		return layers, ok
 	}
+	more, ok := d.localCodexChain(ctx, resolved)
+	return append(layers, more...), ok
+}
+
+func (d Deps) localCodexChain(ctx context.Context, dir string) ([]string, bool) {
 	var chain []string
 	for at := dir; ; at = filepath.Dir(at) {
 		chain = append(chain, at)
-		_, err := d.FS.Stat(ctx, filepath.Join(at, ".git"))
-		if err == nil {
-			return chain, true
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		found, err := d.codexRootMarker(ctx, filepath.Join(at, ".git"))
+		if err != nil {
 			return nil, false
+		}
+		if found {
+			return chain, true
 		}
 		if filepath.Dir(at) == at {
 			return []string{dir}, true
@@ -68,10 +78,24 @@ func (d Deps) codexProjectLayers(ctx context.Context, host, start string) ([]str
 	}
 }
 
+func (d Deps) codexRootMarker(ctx context.Context, path string) (bool, error) {
+	info, err := d.FS.Stat(ctx, path)
+	if err == nil && info.IsDir() {
+		_, err = d.FS.Stat(ctx, filepath.Join(path, "HEAD"))
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func remoteCodexLayersScript(start string) string {
-	return "set -eu\nd=" + hosts.SHQuote(start) + "\nif [ -d \"$d\" ]; then d=$(cd -P \"$d\" && pwd); fi\n" +
-		"c=$d\nchain=$d\nwhile [ ! -e \"$c/.git\" ]; do\n  p=$(dirname \"$c\")\n  if [ \"$p\" = \"$c\" ]; then chain=$d; break; fi\n" +
-		"  c=$p\n  chain=\"$chain\n$c\"\ndone\nprintf '%s\\nAM_LAYERS_END\\n' \"$chain\"\n"
+	return "set -eu\ns=" + hosts.SHQuote(start) + "\nwalk() {\n  c=$1\n  chain=$1\n" +
+		"  while [ ! -e \"$c/.git\" ] || { [ -d \"$c/.git\" ] && [ ! -e \"$c/.git/HEAD\" ]; }; do\n" +
+		"    p=$(dirname \"$c\")\n    if [ \"$p\" = \"$c\" ]; then chain=$1; break; fi\n" +
+		"    c=$p\n    chain=\"$chain\n$c\"\n  done\n  printf '%s\\n' \"$chain\"\n}\n" +
+		"walk \"$s\"\nif [ -d \"$s\" ]; then\n  r=$(cd -P \"$s\" && pwd)\n  if [ \"$r\" != \"$s\" ]; then walk \"$r\"; fi\nfi\n" +
+		"printf 'AM_LAYERS_END\\n'\n"
 }
 
 func (d Deps) remoteCodexProjectLayers(ctx context.Context, host, start string) ([]string, bool) {

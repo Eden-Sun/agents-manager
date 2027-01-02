@@ -142,7 +142,7 @@ func (f *fakeLaunch) InstallCodexProfile(_ context.Context, bot db.Bot, _ db.Pro
 	f.personaTexts["codex"] = text
 	return "am-bot-" + bot.ID, nil
 }
-func (f *fakeLaunch) ProjectCodexOverrides(context.Context, db.Bot, db.Project) (bool, bool) {
+func (f *fakeLaunch) ProjectCodexOverrides(context.Context, db.Bot, db.Project, string) (bool, bool) {
 	return f.projectTier, f.projectEffort
 }
 func (f *fakeLaunch) SetCodexProfileEffort(_ context.Context, bot db.Bot, _ db.Project, _ string) error {
