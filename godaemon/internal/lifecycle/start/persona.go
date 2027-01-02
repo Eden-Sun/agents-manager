@@ -26,14 +26,16 @@ type StagedPersona struct {
 	Name   string
 	Reason string
 
-	TierInArgv bool
+	TierInArgv   bool
+	EffortInArgv bool
+	CodexHome    string
 }
 
 type PersonaInstaller interface {
 	InstallPersona(ctx context.Context, bot db.Bot, project db.Project, shimDir *string, text string) (string, bool)
 	InstallGrokRules(ctx context.Context, bot db.Bot, project db.Project, shimDir *string, text string) (string, bool)
 	InstallCodexProfile(ctx context.Context, bot db.Bot, project db.Project, codexHome, text string) (string, error)
-	ProjectSetsCodexTier(ctx context.Context, bot db.Bot, project db.Project) bool
+	ProjectCodexOverrides(ctx context.Context, bot db.Bot, project db.Project) (tier, effort bool)
 	InstallAgyPersona(ctx context.Context, bot db.Bot, project db.Project, shimDir *string, text string) (string, bool)
 }
 
@@ -76,7 +78,8 @@ func StagePersona(ctx context.Context, inst PersonaInstaller, hosts Hosts, ids I
 		if err != nil {
 			return StagedPersona{Kind: PersonaFailedWithReason, Reason: err.Error()}
 		}
-		return StagedPersona{Kind: PersonaStaged, Name: name, TierInArgv: inst.ProjectSetsCodexTier(ctx, bot, project)}
+		tier, effort := inst.ProjectCodexOverrides(ctx, bot, project)
+		return StagedPersona{Kind: PersonaStaged, Name: name, CodexHome: home, TierInArgv: tier, EffortInArgv: effort}
 	case "agy":
 		inst.InstallAgyPersona(ctx, bot, project, shimDir, full())
 		return StagedPersona{Kind: PersonaNotNeeded}

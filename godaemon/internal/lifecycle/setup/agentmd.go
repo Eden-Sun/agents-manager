@@ -374,15 +374,35 @@ func remoteProfileWriteScript(path, content string) string {
 
 func (d Deps) InstallCodexProfile(ctx context.Context, bot db.Bot, project db.Project, codexHome, text string) (string, error) {
 	name := CodexProfileName(bot.ID)
+	err := d.editCodexProfile(ctx, project, codexHome, name, func(path, previous string) (string, *ProfileError) {
+		return codexProfile(path, previous, text, codexTier(bot))
+	})
+	if err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+func (d Deps) SetCodexProfileEffort(ctx context.Context, bot db.Bot, project db.Project, codexHome string) error {
+	effort := strings.ToLower(trimmedOpt(bot.Effort))
+	return d.editCodexProfile(ctx, project, codexHome, CodexProfileName(bot.ID), func(path, previous string) (string, *ProfileError) {
+		if effort == "" {
+			return removeRootString(path, previous, codexEffortKey)
+		}
+		return patchRootString(path, previous, codexEffortKey, effort)
+	})
+}
+
+func (d Deps) editCodexProfile(ctx context.Context, project db.Project, codexHome, name string, edit func(path, previous string) (string, *ProfileError)) error {
 	path := strings.TrimRight(codexHome, "/") + "/" + name + ".config.toml"
 	if project.Host == localHost {
 		previous, perr := d.localProfileSnapshot(ctx, path)
 		if perr != nil {
-			return "", perr
+			return perr
 		}
-		updated, perr := codexProfile(path, previous, text, codexTier(bot))
+		updated, perr := edit(path, previous)
 		if perr != nil {
-			return "", perr
+			return perr
 		}
 		if previous != updated {
 			err := d.FS.MkdirAll(ctx, filepath.Dir(path), 0o755)
@@ -390,36 +410,36 @@ func (d Deps) InstallCodexProfile(ctx context.Context, bot db.Bot, project db.Pr
 				err = d.FS.WriteFileAtomic(ctx, path, []byte(updated), 0o600)
 			}
 			if err != nil {
-				return "", profileError(path, "無法原子寫入，請確認目錄權限與可用空間後重試")
+				return profileError(path, "無法原子寫入，請確認目錄權限與可用空間後重試")
 			}
 		}
-		return name, nil
+		return nil
 	}
 	shown := project.Host + ":./" + name + ".config.toml（相對 CODEX_HOME）"
 	h, ok := d.Hosts.Lookup(ctx, project.Host)
 	if !ok {
-		return "", profileError(shown, "遠端主機不可用，請確認連線後重試")
+		return profileError(shown, "遠端主機不可用，請確認連線後重試")
 	}
 	reply, err := d.sshExec(ctx, h, remoteProfileReadScript(path))
 	if err != nil {
-		return "", profileError(shown, "遠端讀取或傳輸失敗，請確認連線後重試")
+		return profileError(shown, "遠端讀取或傳輸失敗，請確認連線後重試")
 	}
 	previous, perr := decodeRemoteProfile(shown, reply)
 	if perr != nil {
-		return "", perr
+		return perr
 	}
-	updated, perr := codexProfile(shown, previous, text, codexTier(bot))
+	updated, perr := edit(shown, previous)
 	if perr != nil {
-		return "", perr
+		return perr
 	}
 	if previous != updated {
 		reply, err := d.sshExec(ctx, h, remoteProfileWriteScript(path, updated))
 		if err != nil {
-			return "", profileError(shown, "遠端原子寫入失敗，請確認連線與目錄權限後重試")
+			return profileError(shown, "遠端原子寫入失敗，請確認連線與目錄權限後重試")
 		}
 		if reply != "AM_PROFILE_WRITTEN\n" {
-			return "", profileError(shown, "遠端寫入未確認，請檢查連線後重試")
+			return profileError(shown, "遠端寫入未確認，請檢查連線後重試")
 		}
 	}
-	return name, nil
+	return nil
 }

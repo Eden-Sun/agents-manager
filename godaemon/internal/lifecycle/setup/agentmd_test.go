@@ -217,12 +217,34 @@ func TestCodexProfileCarriesTheServiceTier(t *testing.T) {
 	}
 }
 
+func TestCodexProfileEffortIsSetReplacedAndRemoved(t *testing.T) {
+	h := newHarness(t, "")
+	bot := testBot("codex")
+	home := filepath.Join(h.dir, "codex-effort")
+	path := filepath.Join(home, CodexProfileName(bot.ID)+".config.toml")
+	write(t, path, initialProfile, 0o600)
+	for _, effort := range []string{"High", "low", ""} {
+		bot.Effort = ptr(effort)
+		if err := h.SetCodexProfileEffort(t.Context(), bot, localProject(), home); err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if _, err := toml.Decode(read(t, path), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := doc[codexEffortKey].(string); got != strings.ToLower(effort) {
+			t.Fatal(effort, doc)
+		}
+	}
+	same(t, "removed cleanly", read(t, path), initialProfile)
+}
+
 func TestProjectSetsCodexTier(t *testing.T) {
 	h := newHarness(t, "")
 	project := localProject()
 	project.Path = filepath.Join(h.dir, "tier-project")
 	path := filepath.Join(project.Path, ".codex", "config.toml")
-	if h.ProjectSetsCodexTier(t.Context(), testBot("codex"), project) {
+	if tier, effort := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project); tier || effort {
 		t.Fatal("no project config")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -230,7 +252,7 @@ func TestProjectSetsCodexTier(t *testing.T) {
 	}
 	for text, want := range map[string]bool{"model = \"x\"\n": false, "service_tier = \"fast\"\n": true, "[broken": true} {
 		write(t, path, text, 0o600)
-		if got := h.ProjectSetsCodexTier(t.Context(), testBot("codex"), project); got != want {
+		if got, _ := h.ProjectCodexOverrides(t.Context(), testBot("codex"), project); got != want {
 			t.Error(text, got)
 		}
 	}

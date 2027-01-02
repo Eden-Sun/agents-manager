@@ -106,6 +106,25 @@ func patchRootString(path, previous, key, value string) (string, *ProfileError) 
 	return bom + body[:start] + token + body[end:], nil
 }
 
+const codexEffortKey = "model_reasoning_effort"
+
+func removeRootString(path, previous, key string) (string, *ProfileError) {
+	body := strings.TrimPrefix(previous, utf8BOM)
+	var decoded map[string]any
+	if _, err := toml.Decode(body, &decoded); err != nil {
+		return "", profileError(path, "無法解析；請修好這個檔或刪掉它，就會重新產生")
+	}
+	if _, present := decoded[key]; !present {
+		return previous, nil
+	}
+	start, end, ok := rootValueSpan(body, key)
+	if !ok {
+		return "", profileError(path, "無法安全定位設定欄位，請檢查檔案後重試")
+	}
+	first := strings.LastIndexByte(body[:start], '\n') + 1
+	return previous[:len(previous)-len(body)] + body[:first] + body[lineEnd(body, end):], nil
+}
+
 func rootValueSpan(doc, key string) (int, int, bool) {
 	i := 0
 	for i < len(doc) {

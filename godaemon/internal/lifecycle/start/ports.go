@@ -80,6 +80,8 @@ type LaunchPlan struct {
 	Env        map[string]any
 	Args       []string
 	PolicyRev  *string
+
+	ProfileEffort string
 }
 
 type Launcher interface {

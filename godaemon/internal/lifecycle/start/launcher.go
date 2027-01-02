@@ -201,9 +201,9 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 	if err != nil {
 		return LaunchPlan{}, err
 	}
-	args, rev, err := l.S.StartLaunchArgs(ctx, l.Deps, l.Deps, l.Deps, req.Bot, req.Project, req.Host, env.Restricted, env.Env, identityArgs, env.Agent, env.AgentMD, staged)
+	args, rev, effort, err := l.S.StartLaunchArgs(ctx, l.Deps, l.Deps, l.Deps, req.Bot, req.Project, req.Host, env.Restricted, env.Env, identityArgs, env.Agent, env.AgentMD, staged)
 	if err != nil {
 		return LaunchPlan{}, err
 	}
-	return LaunchPlan{Agent: env.Agent, Restricted: env.Restricted, ShimDir: env.ShimDir, Env: env.Env, Args: args, PolicyRev: &rev}, nil
+	return LaunchPlan{Agent: env.Agent, Restricted: env.Restricted, ShimDir: env.ShimDir, Env: env.Env, Args: args, PolicyRev: &rev, ProfileEffort: effort}, nil
 }

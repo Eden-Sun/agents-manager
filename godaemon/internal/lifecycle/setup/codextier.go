@@ -10,7 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
-func (d Deps) ProjectSetsCodexTier(ctx context.Context, bot db.Bot, project db.Project) bool {
+func (d Deps) ProjectCodexOverrides(ctx context.Context, bot db.Bot, project db.Project) (tier, effort bool) {
 	dirs := []string{project.Path}
 	if cwd := trimmedOpt(bot.Cwd); cwd != "" && cwd != project.Path {
 		dirs = append(dirs, cwd)
@@ -18,17 +18,17 @@ func (d Deps) ProjectSetsCodexTier(ctx context.Context, bot db.Bot, project db.P
 	for _, dir := range dirs {
 		text, ok := d.readCodexProjectConfig(ctx, project.Host, strings.TrimRight(dir, "/")+"/.codex/config.toml")
 		if !ok {
-			return true
+			return true, true
 		}
 		var doc map[string]any
 		if _, err := toml.Decode(text, &doc); err != nil {
-			return true
+			return true, true
 		}
-		if _, set := doc["service_tier"]; set {
-			return true
-		}
+		_, setsTier := doc["service_tier"]
+		_, setsEffort := doc[codexEffortKey]
+		tier, effort = tier || setsTier, effort || setsEffort
 	}
-	return false
+	return tier, effort
 }
 
 func (d Deps) readCodexProjectConfig(ctx context.Context, host, path string) (string, bool) {

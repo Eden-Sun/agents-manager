@@ -635,6 +635,9 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		return "", "", "", err
 	}
 	model, effort := runaux.ModelEffortFromArgv(bot.Kind, args)
+	if effort == "" {
+		effort = plan.ProfileEffort
+	}
 	fast := int64(0)
 	if bot.Kind == "codex" && bot.Fast != 0 {
 		fast = 1

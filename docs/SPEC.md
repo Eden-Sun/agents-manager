@@ -1286,7 +1286,7 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
 - **UI 一律顯示 runtime**；設定 ≠ runtime 時多一顆「需重啟」chip（`POST /api/bots/{id}/restart`）。不准靜靜顯示還沒生效的值。
 - **codex 的 fast 兩個方向都送**：少送 `service_tier` 等於「聽 `~/.codex/config.toml`」，而那裡常寫著 `fast`。所以兩個方向都明寫：有指示 profile（`am-bot-<id>`）時寫進 profile 的
   `service_tier = "priority"`（勾）或 `"default"`（沒勾），argv 不帶（codex 0.180 的 `-c service_tier=…` 會出棄用警告）。沒有 profile 時（使用者自帶 `-p`、受限 bot、就地重啟的子 agent），
-  或專案／cwd 的 `.codex/config.toml` 自己設了 `service_tier`（讀不到也算；那層蓋過 profile），argv 照帶 `-c service_tier="priority"` 或 `"default"`（會出那條警告）。`priority` 是 `model/list` 唯一廣告的 tier，TUI 顯示為 `fast`。model／effort 不這樣做：它們的「不指定」在 UI 上就寫「使用 CLI 預設」。
+  或專案／cwd 的 `.codex/config.toml` 自己設了 `service_tier`（讀不到也算；那層蓋過 profile），argv 照帶 `-c service_tier="priority"` 或 `"default"`（會出那條警告）。effort 走同一套：有 profile 就寫 profile 的 `model_reasoning_effort`、argv 不帶（run 的 `runtime_effort` 照記）；沒有 profile、專案設了自己的 `model_reasoning_effort`、或寫檔失敗時 argv 帶 `-c`。`priority` 是 `model/list` 唯一廣告的 tier，TUI 顯示為 `fast`。model／effort 不這樣做：它們的「不指定」在 UI 上就寫「使用 CLI 預設」。
 
 **codex 即時套用**：
 - **0.164.0 起一行套用**（#1918，2026-10-23 在 0.164.0 的一次性 `CODEX_HOME` 實測）：`/model [<id>] [--reasoning=<level>] [--speed=<tier>]`，不算回合。成功印
@@ -1362,7 +1362,7 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
   `restart-idle` 只吃帶更新的 claude）。繞路是把 `bots.args` 暫時設成 `["resume","<上一個 native session>"]`、
   `/restart`、確認接上後再還原 `args`：codex 的 resume 是**子命令**，start 時 args 排最前面，形狀剛好是
   `codex resume <id>`（2026-09-13 對 GPT-astra 實作過）。
-- **Codex 母 bot profile 更新契約（#1975）**：更新 per-bot profile（`am-bot-<id>.config.toml`）時只改 `developer_instructions` 與 `service_tier`，保留所有其他設定、註解、排序與既有 hook trust，daemon 不生成或更動 `hooks.state` 或 `trusted_hash`。壞 TOML 等解析錯誤包含 path 與 line 資訊並指引修好或刪除即可由 daemon 重生，不印出檔案內容或 token，拒絕啟動以防吃進過期指示。本機與遠端讀取只有明確 NotFound 才新建，其餘讀取、傳輸與 parse 錯誤採 fail-closed 可重試策略，遠端採先讀再原子寫入。外部 CLI 同時修改同一份 profile 時無跨程序 CAS 保證。
+- **Codex 母 bot profile 更新契約（#1975）**：更新 per-bot profile（`am-bot-<id>.config.toml`）時只改 `developer_instructions`、`service_tier` 與 `model_reasoning_effort`（bot 沒設 effort 就移除這個鍵），保留所有其他設定、註解、排序與既有 hook trust，daemon 不生成或更動 `hooks.state` 或 `trusted_hash`。壞 TOML 等解析錯誤包含 path 與 line 資訊並指引修好或刪除即可由 daemon 重生，不印出檔案內容或 token，拒絕啟動以防吃進過期指示。本機與遠端讀取只有明確 NotFound 才新建，其餘讀取、傳輸與 parse 錯誤採 fail-closed 可重試策略，遠端採先讀再原子寫入。外部 CLI 同時修改同一份 profile 時無跨程序 CAS 保證。
 
 ## 5. 設定檔
 

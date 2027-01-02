@@ -60,7 +60,7 @@ func (d launchPlanDeps) MuseArgsRefusal(_ db.Bot, _ string, _ []string) string {
 func TestStartLaunchArgsRefusesBlockedIdentityModelArg(t *testing.T) {
 	s := &Service{}
 	bot := db.Bot{Kind: "muse"}
-	_, _, err := s.StartLaunchArgs(t.Context(), launchPlanDeps{msg: "refused"}, stubModelLister{}, stubEffortChecker{},
+	_, _, _, err := s.StartLaunchArgs(t.Context(), launchPlanDeps{msg: "refused"}, stubModelLister{}, stubEffortChecker{},
 		bot, db.Project{Host: "local"}, "local", nil, map[string]any{}, []string{"--model", "muse-wonder-1.0"}, "", setup.AgentMD{}, StagedPersona{})
 	if err == nil {
 		t.Fatal("a muse plan refusal for identity args must stop the launch args")
@@ -79,4 +79,8 @@ func TestSetupLauncherDepsMuseArgsRefusal(t *testing.T) {
 	if msg := d.MuseArgsRefusal(bot, "local", []string{"--model", "muse-ember-1.1"}); msg != "" {
 		t.Fatalf("allowed identity arg must pass: %q", msg)
 	}
+}
+
+func (launchPlanDeps) SetCodexProfileEffort(context.Context, db.Bot, db.Project, string) error {
+	return nil
 }

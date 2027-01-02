@@ -20,44 +20,46 @@ var (
 )
 
 type fakeLaunch struct {
-	agm           func(botID string) string
-	restricted    *string
-	restrictErr   error
-	noShim        bool
-	paneEnv       map[string]string
-	paneEnvErr    error
-	caged         int
-	md            setup.AgentMD
-	ownMD         func(cwd string) setup.AgentMD
-	mdErr         error
-	ownMDErr      error
-	skips         []string
-	alerts        [][]string
-	childFail     bool
-	childTexts    []string
-	digest        string
-	digestOK      bool
-	digestErr     error
-	digestCalls   int
-	personaTexts  map[string]string
-	personaFail   bool
-	codexHomes    []string
-	codexErr      error
-	projectTier   bool
-	herdrSkills   int
-	injected      []string
-	injectedErr   error
-	injectedEnv   map[string]string
-	restrictedArg []string
-	promptErr     error
-	overlay       RuntimeOverlay
-	overlayErr    error
-	models        map[string]any
-	modelsErr     error
-	modelsIDs     []*string
-	refreshes     []bool
-	modelKinds    []string
-	effortBots    []db.Bot
+	agm            func(botID string) string
+	restricted     *string
+	restrictErr    error
+	noShim         bool
+	paneEnv        map[string]string
+	paneEnvErr     error
+	caged          int
+	md             setup.AgentMD
+	ownMD          func(cwd string) setup.AgentMD
+	mdErr          error
+	ownMDErr       error
+	skips          []string
+	alerts         [][]string
+	childFail      bool
+	childTexts     []string
+	digest         string
+	digestOK       bool
+	digestErr      error
+	digestCalls    int
+	personaTexts   map[string]string
+	personaFail    bool
+	codexHomes     []string
+	codexErr       error
+	projectTier    bool
+	profileEfforts []string
+	effortErr      error
+	herdrSkills    int
+	injected       []string
+	injectedErr    error
+	injectedEnv    map[string]string
+	restrictedArg  []string
+	promptErr      error
+	overlay        RuntimeOverlay
+	overlayErr     error
+	models         map[string]any
+	modelsErr      error
+	modelsIDs      []*string
+	refreshes      []bool
+	modelKinds     []string
+	effortBots     []db.Bot
 }
 
 func newFakeLaunch() *fakeLaunch {
@@ -139,8 +141,14 @@ func (f *fakeLaunch) InstallCodexProfile(_ context.Context, bot db.Bot, _ db.Pro
 	f.personaTexts["codex"] = text
 	return "am-bot-" + bot.ID, nil
 }
-func (f *fakeLaunch) ProjectSetsCodexTier(context.Context, db.Bot, db.Project) bool {
-	return f.projectTier
+func (f *fakeLaunch) ProjectCodexOverrides(context.Context, db.Bot, db.Project) (bool, bool) {
+	return f.projectTier, false
+}
+func (f *fakeLaunch) SetCodexProfileEffort(_ context.Context, bot db.Bot, _ db.Project, _ string) error {
+	if bot.Effort != nil {
+		f.profileEfforts = append(f.profileEfforts, *bot.Effort)
+	}
+	return f.effortErr
 }
 func (f *fakeLaunch) InstallHerdrSkill(context.Context, db.Bot, db.Project, map[string]string) {
 	f.herdrSkills++
@@ -337,6 +345,25 @@ func TestCodexProjectTierKeepsTheTierInTheArgv(t *testing.T) {
 	e.mustStart(bot)
 	if args := e.lastArgs(); !pairIn(args, "-c", `service_tier="default"`) {
 		t.Fatalf("%q", args)
+	}
+}
+
+func TestCodexEffortGoesIntoTheProfileAndIsStillRecordedOnTheRun(t *testing.T) {
+	for name, failing := range map[string]bool{"profile": false, "write-failed": true} {
+		e := newLaunchEnv(t, "")
+		e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-effort"
+		if failing {
+			e.f.effortErr = errors.New("disk full")
+		}
+		bot := e.kindBot("codex-effort-"+name, "codex", "identity=NULL, model='gpt-5.5', effort='high'")
+		e.mustStart(bot)
+		inArgv := pairIn(e.lastArgs(), "-c", `model_reasoning_effort="high"`)
+		if inArgv != failing {
+			t.Fatalf("%s: %q", name, e.lastArgs())
+		}
+		if got := e.values("SELECT COALESCE(runtime_effort,'') FROM runs WHERE bot_id=?", bot.ID); len(got) != 1 || got[0] != "high" {
+			t.Fatalf("%s: runtime_effort %q", name, got)
+		}
 	}
 }
 

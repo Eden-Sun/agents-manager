@@ -55,11 +55,7 @@ func isLower(c byte) bool { return c >= 'a' && c <= 'z' }
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func ModelArgs(bot db.Bot) []string {
-	out := ModelArgsNoTier(bot)
-	if bot.Kind == "codex" {
-		out = append(out, "-c", `service_tier="`+codexTier(bot)+`"`)
-	}
-	return out
+	return ModelArgsCarried(bot, false, false)
 }
 
 func codexTier(bot db.Bot) string {
@@ -69,7 +65,7 @@ func codexTier(bot db.Bot) string {
 	return "default"
 }
 
-func ModelArgsNoTier(bot db.Bot) []string {
+func ModelArgsCarried(bot db.Bot, tierCarried, effortCarried bool) []string {
 	out := []string{}
 	if m := trimmedOpt(bot.Model); m != "" {
 		m = runaux.CanonicalModel(bot.Kind, m)
@@ -95,8 +91,13 @@ func ModelArgsNoTier(bot db.Bot) []string {
 		case "grok", muse.Kind:
 			out = append(out, "--reasoning-effort", strings.ToLower(e))
 		case "codex":
-			out = append(out, "-c", `model_reasoning_effort="`+strings.ToLower(e)+`"`)
+			if !effortCarried {
+				out = append(out, "-c", codexEffortKey+`="`+strings.ToLower(e)+`"`)
+			}
 		}
+	}
+	if bot.Kind == "codex" && !tierCarried {
+		out = append(out, "-c", `service_tier="`+codexTier(bot)+`"`)
 	}
 	return out
 }
