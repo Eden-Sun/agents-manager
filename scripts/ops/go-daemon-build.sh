@@ -92,6 +92,7 @@ prebuilt_prune() {
 
 prebuilt_save() {
     [ "${PREBUILT_ELIGIBLE}" = 1 ] || return 0
+    [ "${BUILD_WEB}" = 1 ] || return 0
     local now_sha cached tmp_bin tmp_sha sum
     now_sha="$("${GIT_BIN}" -C "${REPO}" rev-parse HEAD 2>/dev/null || true)"
     [ "${now_sha}" = "${PREBUILT_SHA}" ] || return 0
@@ -192,7 +193,7 @@ if [ "${GO_DAEMON_PREBUILT_DISABLE:-0}" != 1 ] && [ "${GO_DAEMON_FORCE_BUILD:-0}
                     [ -n "${p_os}" ] || p_os="${h_os}"
                     [ -n "${p_arch}" ] || p_arch="${h_arch}"
                 fi
-                PREBUILT_KEY="agents-managerd-go-${PREBUILT_SHA}-${p_os}-${p_arch}"
+                PREBUILT_KEY="agents-managerd-go-${PREBUILT_SHA}-${p_os}-${p_arch}-web"
                 PREBUILT_ELIGIBLE=1
                 cached="${PREBUILT_DIR}/${PREBUILT_KEY}"
                 if [ -f "${cached}" ] && [ -f "${cached}.sha256" ]; then

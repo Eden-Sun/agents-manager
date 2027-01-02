@@ -228,5 +228,15 @@ equals "cache 裡是 -dirty 的 binary：有呼叫 go" "yes" "$([ "$(go_calls)" 
 equals "cache 裡是 -dirty 的 binary：產物是乾淨的 SHA" "agents-managerd-go go1.27.4 ${SHA3}" "$("${OUT}" --version)"
 equals "cache 裡是 -dirty 的 binary：重建後換成乾淨的" "agents-managerd-go go1.27.4 ${SHA3}" "$("${CACHED3}" --version)"
 
+printf '// change 4\n' >> "${REPO}/godaemon/cmd/agents-managerd-go/main.go"
+git -C "${REPO}" commit -qam change-4
+SHA4="$(git -C "${REPO}" rev-parse HEAD)"
+touch "${REPO}/web/dist/index.html"
+rc=0
+PATH="${TMP}/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" \
+    bash "${REPO}/scripts/ops/go-daemon-build.sh" --require-clean --repo "${REPO}" --out "${OUT}" >"${TMP}/out14.txt" 2>"${TMP}/err14" || rc=$?
+equals "沒帶 --build-web 的乾淨建置成功" "0" "${rc}"
+equals "沒帶 --build-web 的建置不存進 cache" "" "$(cached_for "${SHA4}")"
+
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
