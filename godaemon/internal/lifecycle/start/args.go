@@ -360,7 +360,7 @@ func codexReviewerPinArgs(bot db.Bot, args []string, versionOutput string) []str
 
 func codexInstantInterruptArgs(flagOn, restricted bool) []string {
 	if flagOn && !restricted {
-		return []string{"-c", "features.instant_interrupt=true"}
+		return []string{"-c", "features.instant_interrupt=true", "-c", "suppress_unstable_features_warning=true"}
 	}
 	return nil
 }

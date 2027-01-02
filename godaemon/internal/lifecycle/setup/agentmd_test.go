@@ -194,6 +194,29 @@ func patch(t *testing.T, previous, instructions string) string {
 	return out
 }
 
+func profile(t *testing.T, previous, instructions, tier string) string {
+	t.Helper()
+	out, err := codexProfile("fixture.toml", previous, instructions, tier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestCodexProfileCarriesTheServiceTier(t *testing.T) {
+	for _, previous := range []string{"", initialProfile, "service_tier = \"fast\"\n"} {
+		for _, tier := range []string{"priority", "default"} {
+			var doc map[string]any
+			if _, err := toml.Decode(profile(t, previous, "new", tier), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if doc["service_tier"] != tier || doc["developer_instructions"] != "new" {
+				t.Fatal(doc)
+			}
+		}
+	}
+}
+
 func TestTOMLStringsMatchToml_edit(t *testing.T) {
 	var cases []struct{ Input, Token string }
 	data, err := os.ReadFile("testdata/toml_edit_strings.json")
@@ -253,7 +276,7 @@ func TestProfileLocalInstall(t *testing.T) {
 	if err != nil || name != "am-bot-b" {
 		t.Fatal(name, err)
 	}
-	same(t, "fresh", read(t, path), patch(t, "", "new"))
+	same(t, "fresh", read(t, path), profile(t, "", "new", "default"))
 	if modeOf(t, path) != 0o600 {
 		t.Fatal("mode")
 	}
@@ -264,7 +287,7 @@ func TestProfileLocalInstall(t *testing.T) {
 	if _, err := h.InstallCodexProfile(t.Context(), bot, localProject(), home, "new"); err != nil {
 		t.Fatal(err)
 	}
-	same(t, "preserved", read(t, path), patch(t, initialProfile, "new"))
+	same(t, "preserved", read(t, path), profile(t, initialProfile, "new", "default"))
 	before, _ := os.Stat(path)
 	if _, err := h.InstallCodexProfile(t.Context(), bot, localProject(), home, "new"); err != nil {
 		t.Fatal(err)

@@ -69,7 +69,11 @@ func (s *Service) StartLaunchArgs(ctx context.Context, deps LaunchArgsDeps, list
 	if err := requireCodexModel(modelBot); err != nil {
 		return nil, "", up(err)
 	}
-	args = append(args, setup.ModelArgs(modelBot)...)
+	if bot.Kind == "codex" && staged.Kind == PersonaStaged {
+		args = append(args, setup.ModelArgsNoTier(modelBot)...)
+	} else {
+		args = append(args, setup.ModelArgs(modelBot)...)
+	}
 	args = append(args, identityArgs...)
 	args = append(args, botArgs(bot)...)
 	args = append(args, overlay.Args...)

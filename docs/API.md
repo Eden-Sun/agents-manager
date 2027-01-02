@@ -2462,7 +2462,7 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
 
 | kind | model | effort | fast |
 |---|---|---|---|
-| `codex` | `-m <model>` | `-c model_reasoning_effort="<effort>"` | 一律帶：`-c service_tier="priority"`（勾）或 `-c service_tier=""`（沒勾），見 SPEC §4.4a |
+| `codex` | `-m <model>` | `-c model_reasoning_effort="<effort>"` | profile 裡的 `service_tier`；沒有 profile 時 `-c service_tier="priority"`（勾）或 `--disable fast_mode`（沒勾），見 SPEC §4.4a |
 | `grok` | `-m <model>` | `--reasoning-effort <effort>`（模型不支援的等級啟動時丟掉）。不補 `/effort`：該 slash 會把 `default_reasoning_effort` 寫進使用者的 config.toml | 不注入 |
 | `claude` | `--model <model>` | `--effort <effort>` | 不注入 |
 

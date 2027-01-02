@@ -380,7 +380,7 @@ func (d Deps) InstallCodexProfile(ctx context.Context, bot db.Bot, project db.Pr
 		if perr != nil {
 			return "", perr
 		}
-		updated, perr := patchCodexProfile(path, previous, text)
+		updated, perr := codexProfile(path, previous, text, codexTier(bot))
 		if perr != nil {
 			return "", perr
 		}
@@ -408,7 +408,7 @@ func (d Deps) InstallCodexProfile(ctx context.Context, bot db.Bot, project db.Pr
 	if perr != nil {
 		return "", perr
 	}
-	updated, perr := patchCodexProfile(shown, previous, text)
+	updated, perr := codexProfile(shown, previous, text, codexTier(bot))
 	if perr != nil {
 		return "", perr
 	}

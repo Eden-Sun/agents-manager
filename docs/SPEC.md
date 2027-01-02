@@ -1284,8 +1284,9 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
   （#712：以前大小寫不同就 `readback_model_mismatch`，連閒著只切 fast 都退回重啟，web 也多列一行假的「模型」落差）。使用者在 TUI 手打 `/fast`／`/model`，或當場套用中途失敗，都不會讓標題列的 fast 與「需重啟」chip 卡在啟動時的舊值。
 - **身份也記 runtime**：`runs.runtime_identity` 的空字串是已知的本機預設帳號，`NULL` 是收編 pane／舊列而不知道，前端只在有值時拿它與 `bot.identity` 比；身份不同時身份徽章顯示實際值，設定值放在 drift 說明。
 - **UI 一律顯示 runtime**；設定 ≠ runtime 時多一顆「需重啟」chip（`POST /api/bots/{id}/restart`）。不准靜靜顯示還沒生效的值。
-- **codex 的 fast 兩個方向都送**：少送 `service_tier` 等於「聽 `~/.codex/config.toml`」，而那裡常寫著 `fast`。所以一律帶 `-c service_tier="priority"`（勾）或
-  `-c service_tier=""`（沒勾）。`priority` 是 `model/list` 唯一廣告的 tier，TUI 顯示為 `fast`。model／effort 不這樣做：它們的「不指定」在 UI 上就寫「使用 CLI 預設」。
+- **codex 的 fast 兩個方向都送**：少送 `service_tier` 等於「聽 `~/.codex/config.toml`」，而那裡常寫著 `fast`。所以兩個方向都明寫：有指示 profile（`am-bot-<id>`）時寫進 profile 的
+  `service_tier = "priority"`（勾）或 `"default"`（沒勾），argv 不帶（codex 0.180 的 `-c service_tier=…` 會出棄用警告）。沒有 profile 時（使用者自帶 `-p`、受限 bot、就地重啟的子 agent）
+  勾的仍帶 `-c service_tier="priority"`（會出那條警告），沒勾帶 `--disable fast_mode`（那種 run 不能在執行中用 `/fast` 打開）。`priority` 是 `model/list` 唯一廣告的 tier，TUI 顯示為 `fast`。model／effort 不這樣做：它們的「不指定」在 UI 上就寫「使用 CLI 預設」。
 
 **codex 即時套用**：
 - **0.164.0 起一行套用**（#1918，2026-10-23 在 0.164.0 的一次性 `CODEX_HOME` 實測）：`/model [<id>] [--reasoning=<level>] [--speed=<tier>]`，不算回合。成功印
@@ -1313,7 +1314,7 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
     兩者不同：一行路徑不再改變使用者自己開的 codex 的預設。
   - **重啟後**：bot 的 model／effort 有值時，啟動與 resume／fork 都帶 `-m`／`-c model_reasoning_effort`（`godaemon/internal/lifecycle/setup`、`herdr_shim` 會在子命令後補一份），0.164.0 實測 `-m`／`-c` 優先於 thread 存下的設定（#1917，
     issue comment 6358720727），所以不會因為一行路徑不寫 `config.toml` 而跑錯設定。bots 的 model／effort 留空時，daemon 不帶 `-m`／`-c`；從 0.164.0 起 resume 會沿用 thread 存的設定，
-    包括 oneshot 或手動 `/model` 的結果；想固定的話，在網頁上設一個明確的值（#1917）。service tier 則每次啟動都明確帶（`-c service_tier="priority"` 或 `""`）。
+    包括 oneshot 或手動 `/model` 的結果；想固定的話，在網頁上設一個明確的值（#1917）。service tier 則每次啟動都明確指定（§4.4a）。
   - 回合中改 model／effort 仍是「Esc 打斷 → 套用 → continue」，其中的套用同樣依版本走一行或選單；回合進行中直接送帶參數的 `/model` 沒有實測，不做。回合中只改 fast 仍走 `/fast`（`ApplyFastDuringTurn`）。
 - **0.164.0 以前（或版本未知）**：`/model` **不吃參數**（帶參數會被當 prompt 送出）。空 `/model` + Enter → `Select Model and Effort` 編號選單 → 選模型 → `Select Reasoning Level` → 選強度，
   印 `• Model changed to …`。`Max`/`Ultra` 在 `More reasoning…` 底下。只改強度也要先選模型（沒指定時選 `(current)`）。
@@ -2109,7 +2110,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
      （`codexupdate.RunningVersionOr`，記憶體或 `runs.cli_version`；都沒有＝不賭）才放行（`queue.Gate` → `queue.CodexSteer`）。
      旗標關＝跟以前一樣 `send_now_unsupported_kind`（不看 run 記了什麼）；版本不夠／不明＝`send_now_codex_too_old`／`send_now_codex_version_unknown`；
      旗標開但 run 不是帶參數起的（0、NULL＝旗標打開前就起的、adopt 來的、升版前的舊列）＝`send_now_codex_restart_needed`，訊息請使用者重啟這顆 bot。
-     **啟動參數**：旗標開著時 daemon 啟動 codex 一律加 `-c features.instant_interrupt=true`（受限的分享 bot 除外），同一個判斷決定
+     **啟動參數**：旗標開著時 daemon 啟動 codex 一律加 `-c features.instant_interrupt=true -c suppress_unstable_features_warning=true`（受限的分享 bot 除外），同一個判斷決定
      `runs.codex_instant_interrupt` 記 1 或 0（argv 有帶才是 1）；非 codex 的 run 不記（NULL）。旗標關＝不加參數，codex 用它自己的預設。
      **採用的是 TUI `instant_interrupt`，不是 app-server `turn/steer`**：daemon 不開第二條 app-server 連線去碰 TUI 的 thread（沒有證據另一個
      app-server process 能控制目前 TUI 的 active turn，也不該硬橋）；daemon 只做一般的「打字＋Enter」，由 codex 自己把字 steer 進進行中的回合
