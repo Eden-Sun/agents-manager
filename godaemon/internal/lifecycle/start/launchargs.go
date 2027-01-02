@@ -73,11 +73,11 @@ func (s *Service) StartLaunchArgs(ctx context.Context, deps LaunchArgsDeps, list
 	}
 	profiled := bot.Kind == "codex" && staged.Kind == PersonaStaged
 	effortCarried := profiled && !staged.EffortInArgv
-	if effortCarried {
+	if profiled {
 		if err := deps.SetCodexProfileEffort(ctx, modelBot, project, staged.CodexHome); err != nil {
 			slog.Warn("could not write the codex effort into the profile; passing it on the command line", "bot", bot.Name, "error", err)
 			effortCarried = false
-		} else if modelBot.Effort != nil {
+		} else if effortCarried && modelBot.Effort != nil {
 			profileEffort = strings.ToLower(strings.TrimSpace(*modelBot.Effort))
 		}
 	}
