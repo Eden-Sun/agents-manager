@@ -267,6 +267,11 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		}
 		b.keepChrome = true
 	}
+	if in.Args != nil && isUser && claudechrome.On(*in.Args) {
+		if err := refuseSharedChrome(ctx, rt, id); err != nil {
+			return nil, err
+		}
+	}
 	if b.role != nil && *b.role != nil && !slices.Contains(patchRoles, **b.role) {
 		return nil, bad("invalid role")
 	}

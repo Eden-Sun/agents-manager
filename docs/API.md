@@ -2231,7 +2231,9 @@ body `{"enabled": bool}`（必填），只有使用者能呼叫。在 bot 的 `a
 - 回 `200 {"needs_restart": bool}`，成功推 `bot_changed`；下次啟動才生效，daemon 不自動重啟。
 - 409：`unsupported_kind`（只收 `claude`；`muse-claude` 與其他種類不支援）、`child_bot`（子 agent）、`shared_bot`（分享用 bot 不能開；關閉一律可以）。
 - 非使用者的 principal 不能從別的寫入口改到它：`PATCH /api/bots/{id}` 的 `args` 若改變 Chrome 旗標，或旗標之前的內容（AGM 角色原本可改自己與後代的 `args`；寫入 config 時再比對一次，與使用者同時操作也不會蓋回去）、`POST /api/projects/{id}/bots` 與 `POST /api/identities` 的 `args` 帶 `--chrome`／`--no-chrome` 或 `env` 帶 `CLAUDE_CODE_ENABLE_CFC`，都回 403 `claude_chrome_user_only`，什麼都不寫。
-- `fork` 出來的新 bot 一律不帶 Chrome 旗標；刪除後還原、child 轉成員是同一顆 bot，維持原值。
+- `args` 裡任何含 `CLAUDE_CODE_ENABLE_CFC` 的字串（例如 `--settings` 的 JSON）同樣擋；`--settings` 指向的檔案內容不檢查。
+- 分享用 bot：使用者自己用 `PATCH` 或建立時的 `args` 帶 `--chrome` 也回 409 `shared_bot`。
+- `fork` 出來的新 bot 一律不帶 Chrome 旗標；刪除後由使用者還原維持原值，由 AGM 角色還原則去掉旗標；child 轉成員維持原值。
 
 ### 10.3 `POST /api/bots/{id}/restart`
 有 Run 先 stop（ctrl+c ×2、逾時關 pane）再 start → `200 {"run_id","resumed","session_id","resume_outcome"}`（新 Run；`?resume=fresh` 只回 `{"run_id"}`）。沒有 Run 也可呼叫（= start）。錯誤同 start，另加 stop 那一半的錯誤（同 `POST /stop`）。過程推 `bot_status`。

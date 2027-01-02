@@ -350,6 +350,9 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 			if err := checkShareProfile(b.Kind, host, hostKnown); err != nil {
 				return nil, err
 			}
+			if claudechrome.On(b.Args) {
+				return nil, sharedChromeRefusal(map[string]any{})
+			}
 			if shareFolder != nil && shareFolder.Kind == "new" {
 				return nil, bad("trusted share bots use an existing folder (share_folder.kind must be `existing`)")
 			}

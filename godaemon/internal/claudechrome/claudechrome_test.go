@@ -40,6 +40,8 @@ func TestUnchangedSeesEveryWayToFlipOrHideTheFlag(t *testing.T) {
 		{on, []string{"--name", "--chrome"}, false},
 		{nil, []string{"--chrome=true"}, false},
 		{[]string{"--no-chrome"}, nil, false},
+		{nil, []string{"--settings", `{"env":{"CLAUDE_CODE_ENABLE_CFC":"1"}}`}, false},
+		{nil, []string{"--settings", "{}"}, true},
 	} {
 		if got := Unchanged(c.before, c.after); got != c.want {
 			t.Errorf("Unchanged(%v, %v) = %v", c.before, c.after, got)

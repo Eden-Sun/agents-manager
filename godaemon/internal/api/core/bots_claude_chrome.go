@@ -46,13 +46,25 @@ func claudeChromeRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[s
 		return nil, conflict("child_bot", map[string]any{"bot_id": id, "message": "子 agent 不能單獨開啟 Claude in Chrome"})
 	}
 	if in.Enabled {
-		shared, found, err := queryOne(ctx, rt.Store, sharedBotSQL, id)
-		if err != nil {
-			return nil, up(err)
-		}
-		if !found || shared.String != "0" {
-			return nil, conflict("shared_bot", map[string]any{"bot_id": id, "message": "分享給外部的 bot 不能使用你登入的 Chrome"})
+		if err := refuseSharedChrome(ctx, rt, id); err != nil {
+			return nil, err
 		}
 	}
 	return patchBot(ctx, rt, id, p, &botPatch{chrome: &in.Enabled})
+}
+
+func sharedChromeRefusal(extra map[string]any) error {
+	extra["message"] = "分享給外部的 bot 不能使用你登入的 Chrome"
+	return conflict("shared_bot", extra)
+}
+
+func refuseSharedChrome(ctx context.Context, rt *Runtime, id string) error {
+	shared, found, err := queryOne(ctx, rt.Store, sharedBotSQL, id)
+	if err != nil {
+		return up(err)
+	}
+	if !found || shared.String != "0" {
+		return sharedChromeRefusal(map[string]any{"bot_id": id})
+	}
+	return nil
 }

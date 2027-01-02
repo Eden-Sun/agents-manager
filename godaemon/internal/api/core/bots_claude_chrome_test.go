@@ -55,6 +55,10 @@ func TestClaudeInChromeIsRefusedOnOtherKindsChildrenAndSharedBots(t *testing.T) 
 	e.exec("INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('b1','trusted','/tmp/s1',?)", db.Now())
 	_, err = e.chromeAs(user, "b1", `{"enabled":true}`)
 	wantLc(t, err, ports.LcConflict, "shared_bot")
+	_, err = e.patchAs(user, "b1", `{"args":["--chrome"]}`)
+	wantLc(t, err, ports.LcConflict, "shared_bot")
+	_, err = e.call(user, postBot, "POST", "/api/projects/p1/bots", `{"name":"s1","kind":"claude","share_profile":"trusted","confirm_trusted":true,"args":["--chrome"]}`)
+	wantLc(t, err, ports.LcConflict, "shared_bot")
 	if _, err := e.chromeAs(user, "b1", `{"enabled":false}`); err != nil {
 		t.Fatalf("turning it off always works: %v", err)
 	}

@@ -15,6 +15,8 @@ func isFlag(a string) bool {
 	return a == onFlag || a == offFlag || strings.HasPrefix(a, onFlag+"=") || strings.HasPrefix(a, offFlag+"=")
 }
 
+func guarded(a string) bool { return isFlag(a) || strings.Contains(a, envKey) }
+
 func On(args []string) bool {
 	for _, a := range slices.Backward(args) {
 		if isFlag(a) {
@@ -38,12 +40,12 @@ func Set(args []string, on bool) []string {
 func Strip(args []string) []string { return slices.DeleteFunc(slices.Clone(args), isFlag) }
 
 func Unchanged(before, after []string) bool {
-	return slices.Equal(upToLastFlag(before), upToLastFlag(after))
+	return slices.Equal(upToLastGuarded(before), upToLastGuarded(after))
 }
 
-func upToLastFlag(args []string) []string {
+func upToLastGuarded(args []string) []string {
 	for i, a := range slices.Backward(args) {
-		if isFlag(a) {
+		if guarded(a) {
 			return args[:i+1]
 		}
 	}
@@ -52,5 +54,5 @@ func upToLastFlag(args []string) []string {
 
 func Mentions(args []string, env map[string]string) bool {
 	_, inEnv := env[envKey]
-	return inEnv || slices.ContainsFunc(args, isFlag)
+	return inEnv || slices.ContainsFunc(args, guarded)
 }

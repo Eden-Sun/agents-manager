@@ -3,8 +3,10 @@ package botops
 import (
 	"context"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"slices"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudechrome"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -60,7 +62,7 @@ func restoreBot(ctx context.Context, rt *Runtime, q request) (map[string]any, er
 	if bot.ManagedBy != "user" {
 		err = restoreChildRow(ctx, rt, bot)
 	} else {
-		committed, err = restoreConfigEntry(ctx, rt, bot)
+		committed, err = restoreConfigEntry(ctx, rt, bot, q.principal.Kind == auth.User)
 	}
 	if err != nil && !committed {
 		return nil, err
@@ -156,10 +158,13 @@ func restoreChildRow(ctx context.Context, rt *Runtime, bot *db.Bot) error {
 	return up(err)
 }
 
-func restoreConfigEntry(ctx context.Context, rt *Runtime, bot *db.Bot) (bool, error) {
+func restoreConfigEntry(ctx context.Context, rt *Runtime, bot *db.Bot, byUser bool) (bool, error) {
 	entry, err := rebuildEntry(bot)
 	if err != nil {
 		return false, err
+	}
+	if !byUser {
+		entry.Args = claudechrome.Strip(entry.Args)
 	}
 	err = rt.Config.UpdateAndProject(ctx, func(cfg *config.Config) error {
 		p := projectEntry(cfg, bot.ProjectID)
