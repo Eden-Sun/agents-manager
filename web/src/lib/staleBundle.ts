@@ -30,16 +30,26 @@ export function shouldCheck(now: number, lastCheckAt: number | null, gapMs = 30_
 let lastCheckAt: number | null = null
 let dismissedFor: string | null = null
 let shown: string | null = null
+let pending: string | null = null
 const listeners = new Set<() => void>()
 
-function setShown(version: string | null): void {
-  if (shown === version) return
-  shown = version
+function notify(): void {
   for (const l of listeners) l()
+}
+
+function update(nextShown: string | null, nextPending: string | null): void {
+  if (shown === nextShown && pending === nextPending) return
+  shown = nextShown
+  pending = nextPending
+  notify()
 }
 
 export function shownStaleBundle(): string | null {
   return shown
+}
+
+export function dismissedStaleBundle(): string | null {
+  return shown === null ? pending : null
 }
 
 export function subscribeStaleBundle(listener: () => void): () => void {
@@ -48,7 +58,7 @@ export function subscribeStaleBundle(listener: () => void): () => void {
 }
 
 export function announceStaleBundle(version: string): void {
-  if (version !== dismissedFor) setShown(version)
+  update(version !== dismissedFor ? version : shown, version)
 }
 
 export async function fetchServedScript(page: string): Promise<string | null> {
@@ -63,7 +73,7 @@ export async function fetchServedScript(page: string): Promise<string | null> {
 export function resetStaleBundleForTest(): void {
   lastCheckAt = null
   dismissedFor = null
-  setShown(null)
+  update(null, null)
 }
 
 export async function checkServedBundle(loaded: string | null): Promise<string | null> {
@@ -75,5 +85,5 @@ export async function checkServedBundle(loaded: string | null): Promise<string |
 
 export function dismissStaleBundle(version: string): void {
   dismissedFor = version
-  setShown(null)
+  update(null, version)
 }

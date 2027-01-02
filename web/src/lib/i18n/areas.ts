@@ -214,6 +214,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/TurboMarks.tsx',
     'components/SidebarMenuButton.tsx',
     'components/ThemeToggle.tsx',
+    'components/StaleBundleMenuItem.tsx',
     'components/UpdateAllBanner.tsx',
     'components/UpdateBadge.tsx',
     'components/UpdateChangelog.tsx',

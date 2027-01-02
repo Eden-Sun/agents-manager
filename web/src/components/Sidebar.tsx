@@ -84,6 +84,7 @@ import { OPEN_ENV_EVENT } from '../lib/envTabs'
 import { TurboEnvMark, TurboPill } from './TurboMarks'
 import { useOnboarding } from '../lib/useOnboarding'
 import { UpdateAllBanner } from './UpdateAllBanner'
+import { StaleBundleMenuItem } from './StaleBundleMenuItem'
 import { ApiModelFields } from './ModelPicker'
 import { createModelSubmitValue } from '../lib/modelSeries'
 import { InstallToolButton } from './Tools'
@@ -1374,6 +1375,7 @@ export function Sidebar() {
       </div>
 
       {}
+      <StaleBundleMenuItem />
       <UpdateAllBanner />
 
       {}

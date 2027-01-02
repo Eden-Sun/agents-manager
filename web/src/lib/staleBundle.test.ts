@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isStaleBundle, loadedBuildSha, loadedMainScript, mainScriptFromHtml, shouldCheck } from './staleBundle.ts'
+import {
+  announceStaleBundle,
+  dismissStaleBundle,
+  dismissedStaleBundle,
+  isStaleBundle,
+  loadedBuildSha,
+  loadedMainScript,
+  mainScriptFromHtml,
+  resetStaleBundleForTest,
+  shouldCheck,
+  shownStaleBundle,
+  subscribeStaleBundle,
+} from './staleBundle.ts'
 
 const BUILT = `<!doctype html><html><head>
 <link rel="stylesheet" href="/assets/index-OLD.css">
@@ -40,4 +52,28 @@ test('節流：30 秒內不重查，之後才查；第一次一定查', () => {
   assert.equal(shouldCheck(20_000, 1_000), false, '19 秒後不查')
   assert.equal(shouldCheck(31_000, 1_000), true, '30 秒後查')
   assert.equal(shouldCheck(5_000, 1_000, 10_000), false, '自訂間隔')
+})
+
+test('收起後記住待更新版本；更新的版本重開橫幅；reset 全清', () => {
+  resetStaleBundleForTest()
+  let notified = 0
+  const off = subscribeStaleBundle(() => {
+    notified += 1
+  })
+  announceStaleBundle('/assets/a.js')
+  assert.deepEqual([shownStaleBundle(), dismissedStaleBundle()], ['/assets/a.js', null])
+  announceStaleBundle('/assets/a.js')
+  assert.equal(notified, 1, '沒變不通知')
+
+  dismissStaleBundle('/assets/a.js')
+  assert.deepEqual([shownStaleBundle(), dismissedStaleBundle()], [null, '/assets/a.js'])
+  announceStaleBundle('/assets/a.js')
+  assert.deepEqual([shownStaleBundle(), dismissedStaleBundle()], [null, '/assets/a.js'], '同一版不重開')
+
+  announceStaleBundle('/assets/b.js')
+  assert.deepEqual([shownStaleBundle(), dismissedStaleBundle()], ['/assets/b.js', null])
+
+  resetStaleBundleForTest()
+  assert.deepEqual([shownStaleBundle(), dismissedStaleBundle()], [null, null])
+  off()
 })

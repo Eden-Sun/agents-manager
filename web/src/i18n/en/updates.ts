@@ -1,6 +1,7 @@
 import type { Dict } from '../../lib/i18n/types'
 
 export default {
+  'AG Man 有新版本': 'AG Man update ready',
   '環境準備': 'Setup',
   '語音與翻譯': 'Voice & Translation',
   '在本機開 shell 執行 {kind} 的官方安裝指令': 'Open a shell on this machine and run the official {kind} installer',
