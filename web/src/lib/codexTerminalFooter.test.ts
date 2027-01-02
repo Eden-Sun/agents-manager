@@ -78,8 +78,14 @@ test('reads the display-name footer of codex 0.180', () => {
     ['GPT-5.6 Luna low fast · /tmp/work', 'gpt-5.6-luna', 'low', true],
   ] as const
   for (const [line, model, effort, fast] of cases) {
-    const footer = splitCodexTerminalFooter(`› Ask Codex to do anything\n  ${line}\n  ? for shortcuts`).footer
-    assert.equal(footer?.modelLine, line)
+    for (const [bottom, warnings] of [
+      ['  ← for agents · ? for shortcuts', null],
+      ['  ← for agents · ? for shortcuts                    ⚠ 7 warnings · f2 to view', 7],
+      ['  ← for agents · ? for shortcuts    ⚠ 1 · f2', 1],
+    ] as const) {
+      const footer = splitCodexTerminalFooter(`› Ask Codex to do anything\n  ${line}\n${bottom}`).footer
+      assert.deepEqual(footer, { modelLine: line, warnings })
+    }
     const fields = parseCodexModelLine(line)
     assert.deepEqual([fields.model, fields.effort, fields.fast], [model, effort, fast])
   }

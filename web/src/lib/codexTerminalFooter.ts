@@ -13,11 +13,13 @@ export function splitCodexTerminalFooter(text: string): { body: string; footer: 
   for (let i = lines.length - 1; i >= 0; i--) {
     const row = lines[i].trim()
     if (!row) continue
-    const warning = /^(?:\? for shortcuts\s+)?⚠ (\d+) warnings? · f2 to view$/.exec(row)
-    if (warning) {
+    const warning = /⚠ (\d+)(?: warnings?)?(?: · f2(?: to view)?)?$/.exec(row)
+    const hint = (warning ? row.slice(0, warning.index) : row).trim()
+    const isHint = /^(?:← for agents · )?\? for shortcuts$/.test(hint)
+    if (warning && (isHint || !hint)) {
       warnings = Number(warning[1])
       found = true
-    } else if (row === '? for shortcuts') {
+    } else if (isHint) {
     } else if (/^[a-z0-9][\w.-]*-[\w.-]+(?:\s+[^·]+)?\s*·\s*[~/]/i.test(row)) {
       const tail = /\s{2,}⚠ (\d+) warnings? · f2 to view$/.exec(row)
       if (tail) warnings = Number(tail[1])
