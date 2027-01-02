@@ -19,13 +19,14 @@ const bot = {
 const toggle = () => document.querySelector<HTMLInputElement>('.bs-chrome input')!
 const banner = () => document.querySelector('.bs-banner')?.textContent ?? ''
 
-async function open(status: number, body: unknown): Promise<FakeRequest[]> {
+async function open(status: number, body: unknown, gate?: Promise<void>): Promise<FakeRequest[]> {
   const requests: FakeRequest[] = []
   globalThis.fetch = (async (input: string, init?: { method?: string; body?: string }) => {
     const path = String(input).replace(/^\/api/, '')
     if (path === '/session') return new Response(JSON.stringify({ token: 't' }), { status: 200 })
     if (!path.endsWith('/claude-in-chrome')) return new Response('{}', { status: 200 })
     requests.push({ method: init?.method ?? 'GET', path, body: init?.body ? JSON.parse(init.body) : undefined })
+    await gate
     return new Response(JSON.stringify(body), { status })
   }) as unknown as typeof fetch
   await act(() =>
@@ -55,4 +56,15 @@ test('a refused save leaves the switch off and shows no banner', async () => {
   await until(() => requests.length === 1 && !useStore.getState().busy['chrome:b1'], 'refused save settled')
   assert.equal(toggle().checked, false)
   assert.equal(banner(), '')
+})
+
+test('the switch stays focusable while saving', async () => {
+  let release = () => {}
+  const requests = await open(200, { needs_restart: false }, new Promise<void>((r) => { release = r }))
+  await click(toggle())
+  await until(() => requests.length === 1, 'save sent')
+  assert.equal(toggle().disabled, false)
+  assert.equal(toggle().getAttribute('aria-disabled'), 'true')
+  release()
+  await until(() => toggle().checked, 'switch on')
 })
