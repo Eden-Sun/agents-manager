@@ -125,6 +125,25 @@ equals "exit 0" "$(PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AG
 exists "第 31 張 wip 票的 claim worktree 不刪" "$REPO/.claude/worktrees/many31"
 teardown
 
+setup
+mk_wt outside1; age_wt "$REPO/.claude/worktrees/outside1"
+mk_wt holder1; age_wt "$REPO/.claude/worktrees/holder1"
+mk_wt free1; age_wt "$REPO/.claude/worktrees/free1"
+cat > "$BIN/gh-repo" <<STUB
+#!/bin/bash
+git rev-parse --git-dir >/dev/null 2>&1 || exit 1
+case "\$*" in
+  *issue\ list*) echo 42 ;;
+  *issue\ view*) printf '<!-- agm:issue-claim {"worktree":".claude/worktrees/holder1"} -->\n<!-- agm:issue-claim {"worktree":".claude/worktrees/outside1"} -->\n' ;;
+esac
+STUB
+chmod 755 "$BIN/gh-repo"
+equals "exit 0" "$(cd "$HOME" && PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$REPO" DF_BIN="$BIN/df" AGM_BIN="$BIN/agm" DISK_GC_GH_BIN="$BIN/gh-repo" DISK_GC_LOG="$LOG" bash "$AGM_DIR/bin/disk-gc.sh" >/dev/null 2>&1; echo $?)" "0"
+exists "從 repo 外啟動：先認領者的 worktree 不刪" "$REPO/.claude/worktrees/holder1"
+exists "從 repo 外啟動：後認領者的 worktree 不刪" "$REPO/.claude/worktrees/outside1"
+gone   "從 repo 外啟動：沒認領的 worktree 照刪" "$REPO/.claude/worktrees/free1"
+teardown
+
 for failing in list view; do
   setup
   mk_wt ghfail; age_wt "$REPO/.claude/worktrees/ghfail"

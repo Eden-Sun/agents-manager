@@ -830,6 +830,8 @@ temp directory; they never kill processes, close panes or touch the real outbox 
 
 ## disk-gc.sh (issue #835, Linux)
 
+Worktree claims are read with `gh` from `$AGM_REPO`: every worktree named in a claim marker on an open `wip` issue is kept, and a failed query skips all worktree removal. Without `gh` on `PATH` there is no claim check.
+
 Caps the Go build caches, removes merged worktrees and raises an alert when disk usage is high.
 `com.agm.disk-gc.timer` (`OnActiveSec=600s`, `OnUnitActiveSec=3600s`, hourly) runs `bin/disk-gc.sh`; systemd only, **no
 launchd plist** (the script picks `~/Library/Caches/go-build` on macOS, but that path is not verified on a Mac).

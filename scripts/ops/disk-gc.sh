@@ -124,15 +124,19 @@ else
   CLAIM_UNKNOWN=0
   GH_BIN="${DISK_GC_GH_BIN:-gh}"
   if command -v "$GH_BIN" >/dev/null 2>&1; then
-    claim_nums=$(wt_run_bounded 20 "$GH_BIN" issue list --label wip --state open --limit 1000 --json number --jq '.[].number' 2>/dev/null) || { CLAIM_UNKNOWN=1; claim_nums=""; }
+    claim_nums=$(cd "$AGM_REPO" && wt_run_bounded 20 "$GH_BIN" issue list --label wip --state open --limit 1000 --json number --jq '.[].number' 2>/dev/null) || { CLAIM_UNKNOWN=1; claim_nums=""; }
     for claim_n in $claim_nums; do
-      claim_body=$(wt_run_bounded 20 "$GH_BIN" issue view "$claim_n" --json comments --jq '[.comments[].body] | join("\n")' 2>/dev/null) || { CLAIM_UNKNOWN=1; continue; }
+      claim_body=$(cd "$AGM_REPO" && wt_run_bounded 20 "$GH_BIN" issue view "$claim_n" --json comments --jq '[.comments[].body] | join("\n")' 2>/dev/null) || { CLAIM_UNKNOWN=1; continue; }
       [ -n "$claim_body" ] || continue
       claim_last=$(printf '%s\n' "$claim_body" | grep 'agm:issue-' | tail -n 1 || true)
       case "$claim_last" in *agm:issue-release*) continue ;; *agm:issue-claim*|*agm:issue-progress*) ;; *) continue ;; esac
-      claim_wt=$(printf '%s\n' "$claim_body" | grep 'agm:issue-claim' | tail -n 1 | grep -o '"worktree"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed 's/.*"worktree"[[:space:]]*:[[:space:]]*"//; s/"$//')
-      [ -n "$claim_wt" ] && CLAIM_WTS="${CLAIM_WTS}$(basename "$claim_wt")
+      claim_wts=$(printf '%s\n' "$claim_body" | grep 'agm:issue-claim' | grep -o '"worktree"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"worktree"[[:space:]]*:[[:space:]]*"//; s/"$//')
+      while IFS= read -r claim_wt; do
+        [ -n "$claim_wt" ] && CLAIM_WTS="${CLAIM_WTS}$(basename "$claim_wt")
 "
+      done <<EOF_WT
+$claim_wts
+EOF_WT
     done
   fi
   now_ts=$(date +%s)
