@@ -69,3 +69,18 @@ test('#1755 模型列拆成欄位：模型、effort、fast、目錄、context、
   })
   assert.equal(parseCodexModelLine('GPT-6-Astra default · ~/x · 主題 · 含 · 分隔').title, '主題 · 含 · 分隔')
 })
+
+test('reads the display-name footer of codex 0.180', () => {
+  const cases = [
+    ['GPT-6.3 Astra xhigh · ~/project/agents-manager · thread title', 'gpt-6.3-astra', 'xhigh', false],
+    ['GPT-6.3 Astra xhigh fast · /tmp/work', 'gpt-6.3-astra', 'xhigh', true],
+    ['GPT-6.1 Terra max · /tmp/work', 'gpt-6.1-terra', 'max', false],
+    ['GPT-5.6 Luna low fast · /tmp/work', 'gpt-5.6-luna', 'low', true],
+  ] as const
+  for (const [line, model, effort, fast] of cases) {
+    const footer = splitCodexTerminalFooter(`› Ask Codex to do anything\n  ${line}\n  ? for shortcuts`).footer
+    assert.equal(footer?.modelLine, line)
+    const fields = parseCodexModelLine(line)
+    assert.deepEqual([fields.model, fields.effort, fields.fast], [model, effort, fast])
+  }
+})

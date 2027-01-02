@@ -50,8 +50,12 @@ export interface CodexModelLineFields {
 export function parseCodexModelLine(modelLine: string): CodexModelLineFields {
   const [head = '', ...rest] = trimClippedTail(modelLine).split(/\s+·\s+/)
   const words = head.trim().split(/\s+/)
-  const fast = words.slice(1).includes('fast')
-  const effort = words.slice(1).find((w) => w !== 'fast') ?? null
+  let n = 1
+  if (words[0]?.startsWith('GPT-')) while (/^[A-Z]/.test(words[n] ?? '')) n++
+  const model = n > 1 ? words.slice(0, n).join('-').toLowerCase() : (words[0] ?? '')
+  const flags = words.slice(n)
+  const fast = flags.includes('fast')
+  const effort = flags.find((w) => w !== 'fast') ?? null
   let cwd: string | null = null
   let contextUsedPct: number | null = null
   const limits: CodexModelLineFields['limits'] = []
@@ -65,5 +69,5 @@ export function parseCodexModelLine(modelLine: string): CodexModelLineFields {
     else if (left) limits.push({ label: left[1], leftPct: Number(left[2]) })
     else if (s) title.push(s)
   }
-  return { model: words[0] ?? '', effort, fast, cwd, contextUsedPct, limits, title: title.length ? title.join(' · ') : null }
+  return { model, effort, fast, cwd, contextUsedPct, limits, title: title.length ? title.join(' · ') : null }
 }
