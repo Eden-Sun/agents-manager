@@ -151,6 +151,11 @@ func contextPercent(line string) bool {
 	return rest != "" && isASCIIDigit(rest[0])
 }
 
+func startsWithPath(s string) bool {
+	s = strings.TrimSpace(s)
+	return strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~")
+}
+
 func ParseStatusLine(screen string) (CodexRuntime, bool) {
 	lines := composer.Lines(composer.CodexMainConversation(screen))
 	tail := lines[max(len(lines)-statusTailLines, 0):]
@@ -177,10 +182,7 @@ func ParseStatusLine(screen string) (CodexRuntime, bool) {
 		if !strings.Contains(line, "·") {
 			continue
 		}
-		if strings.Count(line, "·") < 2 && !contextPercent(line) && !strings.Contains(line, "% left") {
-			continue
-		}
-		head, _, ok := strings.Cut(line, "·")
+		head, after, ok := strings.Cut(line, "·")
 		if !ok {
 			continue
 		}
@@ -188,11 +190,15 @@ func ParseStatusLine(screen string) (CodexRuntime, bool) {
 		if len(parts) == 0 {
 			continue
 		}
-		model := asciiLower(parts[0])
+		name, rest := composer.CodexFooterModel(parts)
+		if strings.Count(line, "·") < 2 && !contextPercent(line) && !strings.Contains(line, "% left") &&
+			!(name != parts[0] && startsWithPath(after)) {
+			continue
+		}
+		model := asciiLower(name)
 		if !strings.Contains(model, "-") || !allASCII(model, isModelIDByte) {
 			continue
 		}
-		rest := parts[1:]
 		efforts := config.EffortsForKind("codex")
 		valid := true
 		for _, w := range rest {

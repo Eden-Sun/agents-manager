@@ -1281,7 +1281,8 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
   讀不出狀態列（三欄仍 NULL）時不每拍（10 秒）重讀：連續讀不出來的兩次讀取之間跳過 2^(n-1) 拍，封頂 64 拍（約 10 分鐘）；讀得出來就清掉退避（#1652）。
   **之後也持續校正**（`live.Runtime.CorrectRuntimeFromScreen`，跟更新偵測同一個 30 秒巡邏）：狀態列只認視窗底部（窄 pane 把 `Context N%` 折到下一行仍算同一列；再往上的引用不算）。跟記著的一樣就不再讀、不拿鎖；不一樣才拿 bot 鎖重讀後以它為準，有 `fast` 字樣＝開，整行讀得到卻沒有＝關（codex 關掉時省略那個字）；
   讀不到（選單開著、畫面被清）什麼都不動，不把讀不到當成 fast=false。0.157 起狀態列印顯示名（`GPT-6-Luna`）而不是 id：讀進來一律轉小寫，讀回驗證的模型比對也不分大小寫
-  （#712：以前大小寫不同就 `readback_model_mismatch`，連閒著只切 fast 都退回重啟，web 也多列一行假的「模型」落差）。使用者在 TUI 手打 `/fast`／`/model`，或當場套用中途失敗，都不會讓標題列的 fast 與「需重啟」chip 卡在啟動時的舊值。
+  （#712：以前大小寫不同就 `readback_model_mismatch`，連閒著只切 fast 都退回重啟，web 也多列一行假的「模型」落差）。0.180 的顯示名帶空格（`GPT-6.3 Astra xhigh fast`）：`GPT-` 後面接著的大寫開頭詞併進 id（`gpt-6.3-astra`，`composer.CodexFooterModel`，狀態列與 `codexstatus` 共用；強度與 `fast` 是小寫詞），這種寫法在還沒有對話標題的新 session（只有一個 `·`、後面是路徑）也認。
+  校正時若 run 的設定版本已過期，而畫面證明 model／effort／fast 的差異都已生效（其餘啟動設定沒變，子 agent 不算），就把 `runs.launch_rev` 蓋成現在的版本、清掉「需重啟」（畫面看不出的預設 model／effort 不清）。使用者在 TUI 手打 `/fast`／`/model`，或當場套用中途失敗，都不會讓標題列的 fast 與「需重啟」chip 卡在啟動時的舊值。
 - **身份也記 runtime**：`runs.runtime_identity` 的空字串是已知的本機預設帳號，`NULL` 是收編 pane／舊列而不知道，前端只在有值時拿它與 `bot.identity` 比；身份不同時身份徽章顯示實際值，設定值放在 drift 說明。
 - **UI 一律顯示 runtime**；設定 ≠ runtime 時多一顆「需重啟」chip（`POST /api/bots/{id}/restart`）。不准靜靜顯示還沒生效的值。
 - **codex 的 fast 兩個方向都送**：少送 `service_tier` 等於「聽 `~/.codex/config.toml`」，而那裡常寫著 `fast`。所以兩個方向都明寫：有指示 profile（`am-bot-<id>`）時寫進 profile 的
@@ -1290,7 +1291,7 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
 
 **codex 即時套用**：
 - **0.164.0 起一行套用**（#1918，2026-10-23 在 0.164.0 的一次性 `CODEX_HOME` 實測）：`/model [<id>] [--reasoning=<level>] [--speed=<tier>]`，不算回合。成功印
-  `• Model changed to <id> <effort> [fast] for this session only`，被拒印 `■ Model '…' is unavailable`／`■ Reasoning level '…' is unavailable for …`／`■ Speed '…' is unavailable for …`／
+  `• Model changed to <id> <effort> standard|fast for this session only`（0.180 實測），被拒印 `■ Model '…' is unavailable`／`■ Reasoning level '…' is unavailable for …`／`■ Speed '…' is unavailable for …`／
   `■ Unexpected argument '…'`（輸入框不留字、設定不變）。`--speed` 收 `standard`／`flex`／`priority`（`fast` 也收；daemon 用 `priority`，跟 `-c service_tier="priority"` 對齊），
   `standard` 清掉 fast。模型 id 要小寫 id（`GPT-6.1-Sol` 會被拒）；`--reasoning=default` 會被拒。
   - **版本閘**：`codexupdate.RunningVersionOr(run.id, runs.cli_version)`——記憶體（開機畫面 banner、或啟動時的 `--version`）優先，沒有就退回 DB 的 `runs.cli_version`（#748：`--resume` 起的 run 畫面沒有 banner，daemon 重啟後記憶體也是空的）。`None`、低於 0.164.0、讀不懂（含 `-alpha` 後綴）一律走下面的選單路徑——

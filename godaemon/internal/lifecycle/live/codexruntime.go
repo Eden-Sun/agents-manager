@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -321,6 +322,7 @@ func (r *Runtime) CorrectRuntimeFromScreen(ctx context.Context, runID, screen st
 	}
 	fastWrite := attempt != nil
 	changed := false
+	applied := bot.ManagedBy != "child" && screenShowsPendingSettings(*bot, *run, seen)
 	err = r.store.Write(ctx, func(q db.CoreConn) error {
 		if bot.ManagedBy == "child" && (model != "" || effortValue != "" || clearEffort || fastWrite) {
 			var fastArg any
@@ -359,7 +361,10 @@ func (r *Runtime) CorrectRuntimeFromScreen(ctx context.Context, runID, screen st
 		if n != 1 {
 			return errRuntimeNotWritten
 		}
-		return nil
+		if applied {
+			_, err = q.ExecContext(ctx, "UPDATE runs SET launch_rev = ?, live_rev = NULL WHERE id = ?", launchrev.Of(*bot), runID)
+		}
+		return err
 	})
 	if err != nil {
 		slog.Debug("codex runtime correction did not commit", "run", runID, "error", err)
@@ -369,7 +374,7 @@ func (r *Runtime) CorrectRuntimeFromScreen(ctx context.Context, runID, screen st
 	if attempt != nil {
 		attempt.committed = true
 	}
-	if changed && r.emit != nil {
+	if (changed || applied) && r.emit != nil {
 		r.emit.BotChanged(ctx, run.BotID)
 	}
 	if r.emit != nil {

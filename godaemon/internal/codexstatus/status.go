@@ -108,10 +108,10 @@ func isModelRow(row string) bool {
 	if len(words) == 0 {
 		return false
 	}
-	model := words[0]
+	model, words := composer.CodexFooterModel(words)
 	modelLike := isASCIIAlnum(model[0]) && allModelBytes(model)
 	rest = strings.TrimSpace(rest)
-	return modelLike && len(words)-1 <= 2 &&
+	return modelLike && len(words) <= 2 &&
 		(strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "~") || strings.Contains(rest, "Context") || strings.Contains(rest, "% left"))
 }
 
