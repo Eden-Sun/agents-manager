@@ -146,7 +146,7 @@ As of 2027-01, from each project's public documentation; nothing was installed o
 |---|---|---|---|---|---|---|
 | **Phone** | Web page, no native app | iOS and Android app (beta), web | Web page with a phone layout | iOS and Android app | iOS and Android app, web | iOS and Android app, web |
 | **Terminal needed day to day** | No | No | To start the server | No, after setup | To start it, or use the Desktop app | No |
-| **Agents** | Claude Code, Codex, Grok, Antigravity†, Muse Code†; Anthropic and OpenAI APIs as advisors | Any CLI agent | 14 listed, including Claude Code and Codex | Codex, Claude, Antigravity; Copilot (experimental) | Claude Code only | Claude, Codex, Grok; others in beta |
+| **Agents** | Claude Code, Codex, Grok, Antigravity†, Muse Code†; Anthropic and OpenAI APIs | Any CLI agent | 14 listed, including Claude Code and Codex | Codex, Claude, Antigravity; Copilot (experimental) | Claude Code only | Claude, Codex, Grok; others in beta |
 | **Several accounts of one vendor at once** | Yes, one per bot† | Partly: Codex terminals | Not documented | Not documented | Partly: a folder per account, set up by hand | Yes, including account pools |
 | **Model and effort per agent** | Yes, as far as each CLI allows | Yes, for the main agents | Yes; effort for some CLIs | Yes | Yes, Claude models | Yes |
 | **Agents give each other work and get results back** | Yes, across vendors and accounts† | Yes, across vendors; account per worker not documented | Yes, across vendors; accounts not documented | Yes, across vendors; accounts not documented | Partly: between Claude sessions | Yes, across vendors; account can be chosen |
@@ -205,24 +205,32 @@ AG Man is not an IDE: there is no code editor, diff viewer, or git worktree mana
 
 ## Supported agents
 
-| Kind | What it is |
-|---|---|
-| `claude` | Anthropic Claude Code CLI |
-| `codex` | OpenAI Codex CLI |
-| `grok` | xAI Grok CLI |
-| `agy` | Google Antigravity CLI |
-| `muse` | Meta Muse Code CLI |
-| `muse-claude` | Meta API executed through the Claude Code CLI |
-| `claude-api` | Anthropic API directly (no CLI; advisor role) |
-| `openai-api` | OpenAI API directly (no CLI; advisor role) |
+**Use the subscriptions you already pay for.** The Claude Code, Codex, Grok, Antigravity, and Muse Code bots run the official CLIs, signed in with your own Claude, ChatGPT, Grok, Antigravity, or Muse plan; they need no API key. If you would rather pay per use, `muse-claude`, `claude-api`, and `openai-api` use an API key instead.
 
-CLI bots run commands and edit files. API bots answer questions and give second opinions; a per-turn cost ceiling is required for Claude API bots and optional for OpenAI ones. Available models and effort levels come from each CLI or provider and can be switched from the web UI where supported. Multiple accounts per CLI are supported.
+| Kind | What it is | Runs on |
+|---|---|---|
+| `claude` | Anthropic Claude Code CLI | Your Claude plan |
+| `codex` | OpenAI Codex CLI | Your ChatGPT plan |
+| `grok` | xAI Grok CLI | Your Grok plan |
+| `agy` | Google Antigravity CLI | Your Antigravity plan |
+| `muse` | Meta Muse Code CLI | Your Muse plan |
+| `muse-claude` | Meta API executed through the Claude Code CLI | Meta API key |
+| `claude-api` | Claude models through the Anthropic API, no CLI to install | Anthropic API key |
+| `openai-api` | OpenAI models through the OpenAI API, no CLI to install | OpenAI API key |
+
+**API bots** (`claude-api`, `openai-api`) chat in the same web page and are billed by the provider for what they use. They can also run commands and edit files in the project: on the AG Man machine this needs Linux with `bwrap` (bubblewrap) and runs in a sandbox; on a connected remote host it runs with your SSH account's full permissions, without a sandbox. To use one:
+
+- `openai-api`: save the key in the key file shown in **Settings → OpenAI API** and turn the API on. A cost cap per turn is optional.
+- `claude-api`: paste the key in **Settings → Claude API** and turn the API on, then set `enabled = true` and a cost cap per turn (`max_turn_cost_microusd`, required) under `[claude_api.api_bot]` in `config.toml`.
+- Then add a bot of that kind to a project.
+
+Available models and effort levels come from each CLI or provider and can be switched from the web UI where supported. Multiple accounts per CLI are supported.
 
 ## Platforms and requirements
 
 - **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows 11 x64** (native with some limits, or WSL2 for every feature).
 - **[herdr](https://herdr.dev)** — installed automatically by Homebrew; for prebuilt binaries or source builds, install `herdr` from [herdr.dev](https://herdr.dev) first.
-- **At least one agent CLI or API key** from the table above.
+- **At least one agent** from the table above: a CLI signed in with your subscription, or an API key.
 - Building from source also requires a Go toolchain (`go`), [Bun](https://bun.sh), and Python 3.
 
 The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, `jq`, `gh`) if missing.

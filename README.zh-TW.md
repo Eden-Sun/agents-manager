@@ -146,7 +146,7 @@ sequenceDiagram
 |---|---|---|---|---|---|---|
 | **手機** | 網頁，沒有原生 app | iOS、Android app（beta）、網頁 | 網頁，含手機版面 | iOS、Android app | iOS、Android app、網頁 | iOS、Android app、網頁 |
 | **平常要用終端機** | 不用 | 不用 | 啟動伺服器時要 | 裝好後不用 | 啟動時要，或改用桌面程式 | 不用 |
-| **能用的 agent** | Claude Code、Codex、Grok、Antigravity†、Muse Code†；Anthropic、OpenAI API 當顧問 | 任何 CLI agent | 列出 14 種，含 Claude Code、Codex | Codex、Claude、Antigravity；Copilot（實驗） | 只有 Claude Code | Claude、Codex、Grok；其他為 beta |
+| **能用的 agent** | Claude Code、Codex、Grok、Antigravity†、Muse Code†；Anthropic、OpenAI API | 任何 CLI agent | 列出 14 種，含 Claude Code、Codex | Codex、Claude、Antigravity；Copilot（實驗） | 只有 Claude Code | Claude、Codex、Grok；其他為 beta |
 | **同一家的多個帳號並用** | 可以，每個 bot 各用一個† | 部分：Codex 終端機 | 文件未提 | 文件未提 | 部分：每個帳號一個資料夾，要自己設定 | 可以，還有帳號池 |
 | **每個 agent 自選模型與強度** | 可以，依各 CLI 支援 | 可以，限主要 agent | 可以；部分 CLI 可設強度 | 可以 | 可以，限 Claude 模型 | 可以 |
 | **agent 互相派工並收回結果** | 可以，跨廠商、跨帳號† | 可以，跨廠商；各自指定帳號文件未提 | 可以，跨廠商；帳號文件未提 | 可以，跨廠商；帳號文件未提 | 部分：Claude 對話之間 | 可以，跨廠商；可指定帳號 |
@@ -205,24 +205,32 @@ AG Man 不是 IDE：不提供程式碼編輯器、diff 檢視或 git worktree �
 
 ## 支援的 agent
 
-| kind | 說明 |
-|---|---|
-| `claude` | Anthropic Claude Code CLI |
-| `codex` | OpenAI Codex CLI |
-| `grok` | xAI Grok CLI |
-| `agy` | Google Antigravity CLI |
-| `muse` | Meta Muse Code CLI |
-| `muse-claude` | 透過 Claude Code CLI 執行 Meta API |
-| `claude-api` | 直連 Anthropic API（不需 CLI；擔任顧問） |
-| `openai-api` | 直連 OpenAI API（不需 CLI；擔任顧問） |
+**直接用你已經付費的訂閱。** Claude Code、Codex、Grok、Antigravity、Muse Code 的 bot 跑的是官方 CLI，用你自己的 Claude、ChatGPT、Grok、Antigravity 或 Muse 方案登入，不需要 API key。想改成用多少付多少，也可以用 API key：`muse-claude`、`claude-api`、`openai-api`。
 
-CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見；每回合成本上限在 Claude API bot 必填，在 OpenAI bot 可不設。可用模型與 effort 等級來自各 CLI 或供應商，支援時可直接在網頁切換。每種 CLI 皆支援多帳號。
+| kind | 說明 | 使用 |
+|---|---|---|
+| `claude` | Anthropic Claude Code CLI | 你的 Claude 訂閱 |
+| `codex` | OpenAI Codex CLI | 你的 ChatGPT 訂閱 |
+| `grok` | xAI Grok CLI | 你的 Grok 訂閱 |
+| `agy` | Google Antigravity CLI | 你的 Antigravity 訂閱 |
+| `muse` | Meta Muse Code CLI | 你的 Muse 訂閱 |
+| `muse-claude` | 透過 Claude Code CLI 執行 Meta API | Meta API key |
+| `claude-api` | 直連 Anthropic API 使用 Claude 模型，不需安裝 CLI | Anthropic API key |
+| `openai-api` | 直連 OpenAI API 使用 OpenAI 模型，不需安裝 CLI | OpenAI API key |
+
+**API bot**（`claude-api`、`openai-api`）同樣在網頁上對話，費用由供應商依用量計算。它們也能在專案裡執行指令、編輯檔案：專案在 AG Man 這台機器上時，需要 Linux 和 `bwrap`（bubblewrap），在沙箱裡執行；在已連線的遠端主機上時，沒有沙箱，以你的 SSH 帳號的完整權限執行。使用方式：
+
+- `openai-api`：把 key 存進「環境設定 → OpenAI API」顯示的金鑰檔，再啟用 API。每回合成本上限可不設。
+- `claude-api`：在「環境設定 → Claude API」貼上 key 並啟用，再到 `config.toml` 的 `[claude_api.api_bot]` 設定 `enabled = true` 和每回合成本上限（`max_turn_cost_microusd`，必填）。
+- 接著在專案裡新增這種 bot。
+
+可用模型與 effort 等級來自各 CLI 或供應商，支援時可直接在網頁切換。每種 CLI 皆支援多帳號。
 
 ## 支援平台與需求
 
 - **macOS（arm64）**、**Linux（x86_64、arm64）**與 **Windows 11 x64**（可原生執行，部分功能不支援；需要完整功能請用 WSL2）。
 - **[herdr](https://herdr.dev)**——Homebrew 會自動安裝；若使用預編譯執行檔或從原始碼建置，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr`。
-- **至少一個上表支援的 agent CLI 或 API key**。
+- **至少一個上表支援的 agent**：用訂閱登入的 CLI，或 API key。
 - 從原始碼建置另需 Go 工具鏈（`go`）、[Bun](https://bun.sh) 與 Python 3。
 
 設定頁會自動檢查各主機環境，缺少選用輔助工具（`rtk`、`zsh`、`jq`、`gh`）時主動提示。

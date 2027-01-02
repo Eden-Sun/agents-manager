@@ -146,7 +146,7 @@ sequenceDiagram
 |---|---|---|---|---|---|---|
 | **スマートフォン** | Web ページ（ネイティブアプリなし） | iOS・Android アプリ（ベータ）、Web | スマートフォン用レイアウトのある Web ページ | iOS・Android アプリ | iOS・Android アプリ、Web | iOS・Android アプリ、Web |
 | **普段の端末操作** | 不要 | 不要 | サーバーの起動に必要 | セットアップ後は不要 | 起動に必要（デスクトップアプリでも可） | 不要 |
-| **使える agent** | Claude Code、Codex、Grok、Antigravity†、Muse Code†。Anthropic と OpenAI の API はアドバイザー | 任意の CLI agent | Claude Code、Codex を含む 14 種 | Codex、Claude、Antigravity、Copilot（実験的） | Claude Code のみ | Claude、Codex、Grok。ほかはベータ |
+| **使える agent** | Claude Code、Codex、Grok、Antigravity†、Muse Code†、Anthropic と OpenAI の API | 任意の CLI agent | Claude Code、Codex を含む 14 種 | Codex、Claude、Antigravity、Copilot（実験的） | Claude Code のみ | Claude、Codex、Grok。ほかはベータ |
 | **同じ会社の複数アカウントを同時に使う** | 可。bot ごとに 1 つ† | 一部：Codex の端末 | 記載なし | 記載なし | 一部：アカウントごとのフォルダーを手動で設定 | 可。アカウントプールもあり |
 | **agent ごとのモデルと effort** | 可。各 CLI の対応範囲 | 可。主要な agent | 可。effort は一部の CLI | 可 | 可。Claude モデル | 可 |
 | **agent 同士で作業を渡し、結果を受け取る** | 可。会社もアカウントもまたげる† | 可。会社をまたげる。作業者ごとのアカウント指定は記載なし | 可。会社をまたげる。アカウントは記載なし | 可。会社をまたげる。アカウントは記載なし | 一部：Claude のセッション間 | 可。会社をまたげる。アカウントも選べる |
@@ -205,24 +205,32 @@ AG Man は IDE ではありません。コードエディタ、diff レビュー
 
 ## 対応エージェント
 
-| kind | 概要 |
-|---|---|
-| `claude` | Anthropic Claude Code CLI |
-| `codex` | OpenAI Codex CLI |
-| `grok` | xAI Grok CLI |
-| `agy` | Google Antigravity CLI |
-| `muse` | Meta Muse Code CLI |
-| `muse-claude` | Claude Code CLI 経由で Meta API を実行 |
-| `claude-api` | Anthropic API 直結（CLI 不要・アドバイザー専用） |
-| `openai-api` | OpenAI API 直結（CLI 不要・アドバイザー専用） |
+**すでに契約しているサブスクリプションをそのまま使えます。** Claude Code、Codex、Grok、Antigravity、Muse Code の bot は公式 CLI を動かし、自分の Claude、ChatGPT、Grok、Antigravity、Muse のプランでログインします。API キーは不要です。使った分だけ支払いたい場合は、API キーを使う `muse-claude`、`claude-api`、`openai-api` も選べます。
 
-CLI bot はコマンド実行やファイル編集を行い、API bot は質問応答やセカンドオピニオンに特化しています。ターンごとのコスト上限は、Claude API bot では必須、OpenAI bot では任意です。利用可能なモデルや effort レベルは各 CLI／プロバイダーのもので、対応している場合は Web UI から切り替えられます。各 CLI で複数アカウントに対応します。
+| kind | 概要 | 利用するもの |
+|---|---|---|
+| `claude` | Anthropic Claude Code CLI | 自分の Claude プラン |
+| `codex` | OpenAI Codex CLI | 自分の ChatGPT プラン |
+| `grok` | xAI Grok CLI | 自分の Grok プラン |
+| `agy` | Google Antigravity CLI | 自分の Antigravity プラン |
+| `muse` | Meta Muse Code CLI | 自分の Muse プラン |
+| `muse-claude` | Claude Code CLI 経由で Meta API を実行 | Meta API キー |
+| `claude-api` | Anthropic API に直結して Claude モデルを利用（CLI 不要） | Anthropic API キー |
+| `openai-api` | OpenAI API に直結して OpenAI モデルを利用（CLI 不要） | OpenAI API キー |
+
+**API bot**（`claude-api`、`openai-api`）も同じ Web ページで会話でき、料金は使った分だけプロバイダーから請求されます。プロジェクト内でのコマンド実行やファイル編集もできます。AG Man のマシン上のプロジェクトでは Linux と `bwrap`（bubblewrap）が必要で、サンドボックス内で実行します。接続済みのリモートホストではサンドボックスはなく、あなたの SSH アカウントの全権限で実行します。使い方：
+
+- `openai-api`：「環境設定 → OpenAI API」に表示されるキーファイルにキーを保存し、API を有効にします。ターンごとのコスト上限は任意です。
+- `claude-api`：「環境設定 → Claude API」でキーを貼り付けて有効にし、`config.toml` の `[claude_api.api_bot]` に `enabled = true` とターンごとのコスト上限（`max_turn_cost_microusd`、必須）を設定します。
+- その後、プロジェクトにその種類の bot を追加します。
+
+利用可能なモデルや effort レベルは各 CLI／プロバイダーのもので、対応している場合は Web UI から切り替えられます。各 CLI で複数アカウントに対応します。
 
 ## 対応プラットフォームと要件
 
 - **macOS（arm64）**、**Linux（x86_64、arm64）**、**Windows 11 x64** に対応します（ネイティブ動作。一部機能は未対応で、すべての機能が必要な場合は WSL2 を使用）。
 - **[herdr](https://herdr.dev)** — Homebrew では自動インストールされます。事前ビルドバイナリやソースビルドの場合は、先に [herdr.dev](https://herdr.dev) から `herdr` を導入してください。
-- **上表のいずれか 1 つ以上の agent CLI または API キー**。
+- **上表の agent を 1 つ以上**：サブスクリプションでログインした CLI、または API キー。
 - ソースビルド時は Go ツールチェーン（`go`）、[Bun](https://bun.sh)、Python 3 も必要です。
 
 設定ページが各ホストを診断し、任意の補助ツール（`rtk`、`zsh`、`jq`、`gh`）が不足していれば案内します。
