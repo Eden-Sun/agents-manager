@@ -170,7 +170,7 @@ class CliCase(unittest.TestCase):
         for var in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
             os.environ[var] = "http://127.0.0.1:9"
             self.addCleanup(lambda v=var: os.environ.pop(v, None))
-        for var in ("AM_BOT_ID", "AM_BOT_TOKEN", "AM_HOOK_TOKEN", "AM_CHILD_SPAWN_ID", "AM_CHILD_TOKEN", "AM_SERVICE_ID", "AM_SERVICE_TOKEN_FILE"):
+        for var in ("AM_BOT_ID", "AM_BOT_TOKEN", "AM_HOOK_TOKEN", "AM_CHILD_SPAWN_ID", "AM_CHILD_TOKEN", "AM_SERVICE_ID", "AM_SERVICE_TOKEN_FILE", "AM_DAEMON_URL"):
             old = os.environ.pop(var, None)
             if old is not None:
                 self.addCleanup(lambda v=var, o=old: os.environ.__setitem__(v, o))
@@ -1453,6 +1453,14 @@ class IncidentsCommandTest(CliCase):
         self.assertEqual(self.bad("incidents")["error"], "unsupported")
 
 class ExpertBotCommandsTest(CliCase):
+    def test_models_and_quota_use_the_daemon_address_with_bot_proof(self):
+        FakeDaemon.routes["GET /api/models"] = (200, {"models": []})
+        FakeDaemon.routes["GET /api/quota"] = (200, {})
+        with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):
+            self.ok("models", "--kind", "codex")
+            self.ok("quota")
+        self.assertEqual([(r["bot_id"], r["bot_token"], r["token"]) for r in FakeDaemon.seen], [("bot-a", "bot-secret", None)] * 2)
+
     def test_lineage_subcommands_call_the_project_routes_with_bot_proof(self):
         session = {"line": "web", "session_id": "sess-2", "state": "checkpoint"}
         FakeDaemon.routes["GET /api/projects/p1/lineage"] = (200, {"project_id": "p1", "sessions": [session]})

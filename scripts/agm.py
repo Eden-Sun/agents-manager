@@ -3866,7 +3866,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout = args.timeout if args.timeout is not None else DEFAULT_TIMEOUT
             if args.cmd == "meeting" and not os.environ.get("AM_BOT_ID"):
                 raise AgmError("no_bot_token", "Meeting commands require bot credentials", 2)
-            if (args.cmd in ("meeting", "peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "interrupt", "restore", "delete", "set", "answer", "question") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
+            if (args.cmd in ("meeting", "peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd in ("models", "quota") and os.environ.get("AM_DAEMON_URL")) or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "interrupt", "restore", "delete", "set", "answer", "question") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
                 headers = bot_auth_headers({})
                 if not (headers.get("X-AM-Bot-Token") or (headers.get("X-AM-Child-Spawn-Id") and headers.get("X-AM-Child-Token"))):
                     raise AgmError("no_bot_token", "缺少 bot 憑證", 2)
