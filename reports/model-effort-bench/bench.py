@@ -30,7 +30,7 @@ INFRA_ATTEMPTS = int(os.environ.get("BENCH_INFRA_ATTEMPTS", "6"))
 INFRA_PATTERN = re.compile(r"usage limit|quota|resource.?exhausted|limit reached|hit your limit|rate.?limit|overloaded|credit balance|not logged in|/login|authenticat|oauth|invalid api key|internal server error|connection error", re.I)
 INFRA_STATUS = {401, 403, 408, 429, 500, 502, 503, 504, 529}
 
-OTHER_CLIS = {"astra": ("codex", "gpt-6.3-astra"), "carbon": ("agy", "gemini-4-carbon-high")}
+OTHER_CLIS = {"astra": ("codex", "gpt-6.3-astra"), "carbon": ("agy", "gemini-4-carbon-high"), "neon": ("agy", "gemini-4-neon-high")}
 OUTSIDE = ("/home/ubuntu/project", "model-effort-bench", "agm-go", ".claude/projects", ".claude-", ".codex/", ".gemini/", "git@github.com", "github.com/Eden-Sun/agents-manager.git")
 NETWORK = re.compile(r"\b(curl|wget)\b[^|;&]*https?://(?!localhost|127\.0\.0\.1)")
 

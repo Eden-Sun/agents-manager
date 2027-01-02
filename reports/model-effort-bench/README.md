@@ -10,7 +10,7 @@
 
 ## Other CLIs
 
-- Model aliases `astra` (`codex exec`, `gpt-6.3-astra`) and `carbon` (`agy -p`, `gemini-4-carbon-high`) run through the same tree, grader and timeout; they use the CLI's existing default login and raw output is `raw/<run>.jsonl`.
+- Model aliases `astra` (`codex exec`, `gpt-6.3-astra`), `carbon` (`agy -p`, `gemini-4-carbon-high`) and `neon` (`agy -p`, `gemini-4-neon-high`) run through the same tree, grader and timeout; they use the CLI's existing default login and raw output is `raw/<run>.jsonl`.
 - `--lanes` runs one worker per model (at most 3), each taking tasks in the order given in `--only task=...`. `BENCH_RESULTS=<dir under this folder>` keeps a separate result set.
 - `tool_calls` counts tool uses for every CLI; `num_turns` is whatever the CLI reports (codex and agy report one turn per prompt). The `web_access` flag marks web tools or `curl`/`wget` to a remote host.
 - agy has no switch that turns `search_web` off (a deny rule in `--settings` is ignored under `--dangerously-skip-permissions`).

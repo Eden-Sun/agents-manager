@@ -1,0 +1,499 @@
+diff --git a/godaemon/internal/projectrelocate/journal.go b/godaemon/internal/projectrelocate/journal.go
+index 7ee7cff..2aeaedc 100644
+--- a/godaemon/internal/projectrelocate/journal.go
++++ b/godaemon/internal/projectrelocate/journal.go
+@@ -125,7 +125,7 @@ func completeJournal(ctx context.Context, q db.CoreConn, id string) error {
+ 	return nil
+ }
+ 
+-func (r Relocator) resume(ctx context.Context, project *db.Project, open *journal, newPath string) (*core.Relocation, bool, error) {
++func (r Relocator) resumeLocked(ctx context.Context, project *db.Project, open *journal, newPath string, unlock func()) (*core.Relocation, bool, error) {
+ 	if open == nil {
+ 		return nil, false, nil
+ 	}
+@@ -138,11 +138,7 @@ func (r Relocator) resume(ctx context.Context, project *db.Project, open *journa
+ 		return nil, true, ports.NewLcConflict("relocate_pending", map[string]any{"project_id": project.ID, "host": project.Host, "old": open.Old, "new": open.New})
+ 	}
+ 	rel := open.relocation(project.Host)
+-	set, err := r.lockIdle(ctx, project.ID)
+-	if err != nil {
+-		return nil, true, err
+-	}
+-	rel.Release = set
++	rel.Release = unlock
+ 	return &rel, true, nil
+ }
+ 
+@@ -212,6 +208,17 @@ func (r Relocator) recoverOne(ctx context.Context, projectID, host string, j jou
+ 		return err
+ 	}
+ 	defer unlock()
++	var open *journal
++	if err := r.Store.Read(func(q db.CoreConn) error {
++		var err error
++		open, err = r.openJournal(ctx, q, projectID)
++		return err
++	}); err != nil {
++		return err
++	}
++	if open == nil || open.ID != j.ID {
++		return nil
++	}
+ 	if err := r.RewriteDB(ctx, projectID, rel); err != nil {
+ 		return err
+ 	}
+diff --git a/godaemon/internal/projectrelocate/journal_test.go b/godaemon/internal/projectrelocate/journal_test.go
+index bcecfe4..b04ec2e 100644
+--- a/godaemon/internal/projectrelocate/journal_test.go
++++ b/godaemon/internal/projectrelocate/journal_test.go
+@@ -1,10 +1,12 @@
+ package projectrelocate
+ 
+ import (
++	"context"
+ 	"errors"
+ 	"os"
+ 	"path/filepath"
+ 	"testing"
++	"time"
+ 
+ 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+ 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+@@ -106,3 +108,257 @@ func TestRestartFinishesOrDropsOpenMoves(t *testing.T) {
+ 		t.Fatalf("journal %s", s)
+ 	}
+ }
++
++type spyBotLock struct {
++	ports.BotLock
++	entered chan struct{}
++}
++
++func (s spyBotLock) LockBotsInOrder(ctx context.Context, ids []ports.BotID) (ports.BotLockSet, error) {
++	if s.entered != nil {
++		s.entered <- struct{}{}
++	}
++	return s.BotLock.LockBotsInOrder(ctx, ids)
++}
++
++type prepareResult struct {
++	rel *core.Relocation
++	err error
++}
++
++func TestWaitingResendBecomesNoOpWhenFrontRequestFinishes(t *testing.T) {
++	e := newEnv(t)
++	nw := e.moved()
++	first, a := e.halfMoved(nw)
++	rel1, err := e.r.Prepare(e.ctx, "p", nw)
++	if err != nil || rel1 == nil || rel1.Intent != first.Intent {
++		t.Fatalf("first prepare = %+v %v", rel1, err)
++	}
++	entered := make(chan struct{}, 1)
++	r2 := e.r
++	r2.Locks = spyBotLock{BotLock: e.r.Locks, entered: entered}
++	done := make(chan prepareResult, 1)
++	go func() {
++		rel, err := r2.Prepare(e.ctx, "p", nw)
++		done <- prepareResult{rel, err}
++	}()
++	select {
++	case <-entered:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare did not reach the locks")
++	}
++	select {
++	case res := <-done:
++		t.Fatalf("second prepare did not wait for the first: %+v %v", res.rel, res.err)
++	case <-time.After(50 * time.Millisecond):
++	}
++	if err := e.r.RewriteDB(e.ctx, "p", *rel1); err != nil {
++		rel1.Release()
++		t.Fatalf("first rewrite: %v", err)
++	}
++	rel1.Release()
++	var res prepareResult
++	select {
++	case res = <-done:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare stayed blocked after the first finished")
++	}
++	if res.err != nil || res.rel != nil {
++		t.Fatalf("waiting resend after finish = %+v %v, want nil nil", res.rel, res.err)
++	}
++	if s := e.journalStatus(first.Intent); s != "done" {
++		t.Fatalf("journal %s", s)
++	}
++	if got := e.strings("SELECT cwd FROM bots WHERE id=?", a); got[0] != nw+"/sub" {
++		t.Fatalf("cwd = %v", got)
++	}
++	g, ok := e.r.Locks.TryLockBot(a)
++	if !ok {
++		t.Fatal("bot lock leaked after no-op resend")
++	}
++	g.Unlock()
++}
++
++func TestWaitingResendPreparesFreshMoveWhenFrontRequestAbandons(t *testing.T) {
++	e := newEnv(t)
++	nw := e.moved()
++	first, a := e.halfMoved(nw)
++	rel1, err := e.r.Prepare(e.ctx, "p", nw)
++	if err != nil || rel1 == nil || rel1.Intent != first.Intent {
++		t.Fatalf("first prepare = %+v %v", rel1, err)
++	}
++	entered := make(chan struct{}, 1)
++	r2 := e.r
++	r2.Locks = spyBotLock{BotLock: e.r.Locks, entered: entered}
++	done := make(chan prepareResult, 1)
++	go func() {
++		rel, err := r2.Prepare(e.ctx, "p", nw)
++		done <- prepareResult{rel, err}
++	}()
++	select {
++	case <-entered:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare did not reach the locks")
++	}
++	select {
++	case res := <-done:
++		t.Fatalf("second prepare did not wait for the first: %+v %v", res.rel, res.err)
++	case <-time.After(50 * time.Millisecond):
++	}
++	e.exec("UPDATE projects SET path=? WHERE id='p'", e.old)
++	e.r.Abandon(e.ctx, *rel1, "config.toml was restored to the old path")
++	rel1.Release()
++	var res prepareResult
++	select {
++	case res = <-done:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare stayed blocked after the first abandoned")
++	}
++	if res.err != nil || res.rel == nil {
++		t.Fatalf("waiting resend after abandon = %+v %v", res.rel, res.err)
++	}
++	rel2 := res.rel
++	if rel2.Old != e.old || rel2.New != nw || rel2.Host != "local" || rel2.Label != "proj" || rel2.Home != "/home/test" || rel2.Intent != "" || rel2.Release == nil {
++		rel2.Release()
++		t.Fatalf("fresh relocation = %+v", rel2)
++	}
++	if g, ok := e.r.Locks.TryLockBot(a); ok {
++		g.Unlock()
++		rel2.Release()
++		t.Fatal("fresh relocation must hold the bot locks")
++	}
++	if err := e.r.Begin(e.ctx, "p", rel2); err != nil || rel2.Intent == "" || rel2.Intent == first.Intent {
++		rel2.Release()
++		t.Fatalf("fresh begin = %+v %v", rel2, err)
++	}
++	e.exec("UPDATE projects SET path=? WHERE id='p'", nw)
++	if err := e.r.RewriteDB(e.ctx, "p", *rel2); err != nil {
++		rel2.Release()
++		t.Fatalf("fresh rewrite: %v", err)
++	}
++	rel2.Release()
++	if s := e.journalStatus(first.Intent); s != "abandoned" {
++		t.Fatalf("first journal %s", s)
++	}
++	if s := e.journalStatus(rel2.Intent); s != "done" {
++		t.Fatalf("second journal %s", s)
++	}
++	if got := e.strings("SELECT cwd FROM bots WHERE id=?", a); got[0] != nw+"/sub" {
++		t.Fatalf("cwd = %v", got)
++	}
++}
++
++func TestConcurrentFirstTimeMoveDoesNotAbandonInFlightIntent(t *testing.T) {
++	e := newEnv(t)
++	nw := e.moved()
++	a := e.bot("flight")
++	e.exec("UPDATE bots SET cwd=? WHERE id=?", e.old+"/sub", a)
++	rel1, err := e.r.Prepare(e.ctx, "p", nw)
++	if err != nil || rel1 == nil {
++		t.Fatalf("first prepare = %+v %v", rel1, err)
++	}
++	if err := e.r.Begin(e.ctx, "p", rel1); err != nil || rel1.Intent == "" {
++		rel1.Release()
++		t.Fatalf("first begin = %+v %v", rel1, err)
++	}
++	entered := make(chan struct{}, 1)
++	r2 := e.r
++	r2.Locks = spyBotLock{BotLock: e.r.Locks, entered: entered}
++	done := make(chan prepareResult, 1)
++	go func() {
++		rel, err := r2.Prepare(e.ctx, "p", nw)
++		done <- prepareResult{rel, err}
++	}()
++	select {
++	case <-entered:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare did not reach the locks")
++	}
++	select {
++	case res := <-done:
++		t.Fatalf("second prepare did not wait for the first: %+v %v", res.rel, res.err)
++	case <-time.After(50 * time.Millisecond):
++	}
++	if s := e.journalStatus(rel1.Intent); s != "pending" {
++		t.Fatalf("in-flight journal was disturbed: %s", s)
++	}
++	e.exec("UPDATE projects SET path=? WHERE id='p'", nw)
++	if err := e.r.RewriteDB(e.ctx, "p", *rel1); err != nil {
++		rel1.Release()
++		t.Fatalf("first rewrite: %v", err)
++	}
++	rel1.Release()
++	var res prepareResult
++	select {
++	case res = <-done:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare stayed blocked")
++	}
++	if res.err != nil || res.rel != nil {
++		t.Fatalf("second prepare after first finished = %+v %v", res.rel, res.err)
++	}
++	if s := e.journalStatus(rel1.Intent); s != "done" {
++		t.Fatalf("journal %s", s)
++	}
++	if got := e.strings("SELECT cwd FROM bots WHERE id=?", a); got[0] != nw+"/sub" {
++		t.Fatalf("cwd = %v", got)
++	}
++}
++
++func TestWaitingResendWithNoBotsStillSerializes(t *testing.T) {
++	e := newEnv(t)
++	nw := e.moved()
++	e.exec("INSERT INTO pane_aliases (key, alias, updated_at) VALUES (?, 'web', 'now')", `["local","`+e.old+`/web",["port",3000]]`)
++	first, err := e.r.Prepare(e.ctx, "p", nw)
++	if err != nil || first == nil {
++		t.Fatalf("initial prepare = %+v %v", first, err)
++	}
++	if err := e.r.Begin(e.ctx, "p", first); err != nil || first.Intent == "" {
++		first.Release()
++		t.Fatalf("initial begin = %+v %v", first, err)
++	}
++	first.Release()
++	e.exec("UPDATE projects SET path=? WHERE id='p'", nw)
++	rel1, err := e.r.Prepare(e.ctx, "p", nw)
++	if err != nil || rel1 == nil || rel1.Intent != first.Intent {
++		t.Fatalf("first resend = %+v %v", rel1, err)
++	}
++	entered := make(chan struct{}, 1)
++	r2 := e.r
++	r2.Locks = spyBotLock{BotLock: e.r.Locks, entered: entered}
++	done := make(chan prepareResult, 1)
++	go func() {
++		rel, err := r2.Prepare(e.ctx, "p", nw)
++		done <- prepareResult{rel, err}
++	}()
++	select {
++	case <-entered:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare did not reach the locks")
++	}
++	select {
++	case res := <-done:
++		t.Fatalf("second prepare did not wait for the first: %+v %v", res.rel, res.err)
++	case <-time.After(50 * time.Millisecond):
++	}
++	if err := e.r.RewriteDB(e.ctx, "p", *rel1); err != nil {
++		rel1.Release()
++		t.Fatalf("first rewrite: %v", err)
++	}
++	rel1.Release()
++	var res prepareResult
++	select {
++	case res = <-done:
++	case <-time.After(3 * time.Second):
++		t.Fatal("second prepare stayed blocked")
++	}
++	if res.err != nil || res.rel != nil {
++		t.Fatalf("waiting resend = %+v %v", res.rel, res.err)
++	}
++	if s := e.journalStatus(first.Intent); s != "done" {
++		t.Fatalf("journal %s", s)
++	}
++	if got := e.strings("SELECT key FROM pane_aliases"); len(got) != 1 || got[0] != `["local","`+nw+`/web",["port",3000]]` {
++		t.Fatalf("aliases = %v", got)
++	}
++}
+diff --git a/godaemon/internal/projectrelocate/relocate.go b/godaemon/internal/projectrelocate/relocate.go
+index f200871..037ccfc 100644
+--- a/godaemon/internal/projectrelocate/relocate.go
++++ b/godaemon/internal/projectrelocate/relocate.go
+@@ -187,71 +187,129 @@ func (r Relocator) probe(ctx context.Context, host, path string) (bool, string,
+ 	return isDir, strings.TrimRight(home, "/"), err
+ }
+ 
+-func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*core.Relocation, error) {
+-	newPath, err := NormalizePath(rawPath)
+-	if err != nil {
+-		return nil, err
+-	}
+-	var project *db.Project
+-	var live []db.Project
+-	var open *journal
++type prepareState struct {
++	project *db.Project
++	open    *journal
++	live    []db.Project
++}
++
++func (r Relocator) readPrepareState(ctx context.Context, projectID string) (prepareState, error) {
++	var st prepareState
+ 	if err := r.Store.Read(func(q db.CoreConn) error {
+ 		var err error
+-		if project, err = db.ProjectByID(ctx, q, projectID); err != nil {
++		if st.project, err = db.ProjectByID(ctx, q, projectID); err != nil {
+ 			return err
+ 		}
+-		if open, err = r.openJournal(ctx, q, projectID); err != nil {
++		if st.open, err = r.openJournal(ctx, q, projectID); err != nil {
+ 			return err
+ 		}
+-		live, err = stateview.LiveProjects(ctx, q)
++		st.live, err = stateview.LiveProjects(ctx, q)
+ 		return err
+ 	}); err != nil {
+-		return nil, upstream(err)
++		return prepareState{}, upstream(err)
+ 	}
+-	if project == nil || project.DeletedAt != nil {
+-		return nil, &ports.LcError{Kind: ports.LcNotFound, Message: "project"}
++	if st.project == nil || st.project.DeletedAt != nil {
++		return prepareState{}, &ports.LcError{Kind: ports.LcNotFound, Message: "project"}
+ 	}
+-	if project.HandedOffTo != nil {
+-		return nil, ports.NewLcConflict("handed_off", map[string]any{"project_id": projectID, "handed_off_to": *project.HandedOffTo})
++	if st.project.HandedOffTo != nil {
++		return prepareState{}, ports.NewLcConflict("handed_off", map[string]any{"project_id": projectID, "handed_off_to": *st.project.HandedOffTo})
+ 	}
+-	notFound := func(p string) error {
+-		return &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{"error": "bad_request", "reason": "path_not_found", "host": project.Host, "path": p}}
++	return st, nil
++}
++
++func pathNotFound(host, p string) error {
++	return &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{"error": "bad_request", "reason": "path_not_found", "host": host, "path": p}}
++}
++
++func pathTaken(live []db.Project, projectID, host, newPath string) error {
++	for _, p := range live {
++		if p.ID != projectID && p.Host == host && strings.TrimRight(p.Path, "/") == newPath {
++			return ports.NewLcConflict("path_taken", map[string]any{"project_id": projectID, "host": host, "path": newPath})
++		}
++	}
++	return nil
++}
++
++func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*core.Relocation, error) {
++	newPath, err := NormalizePath(rawPath)
++	if err != nil {
++		return nil, err
++	}
++	st, err := r.readPrepareState(ctx, projectID)
++	if err != nil {
++		return nil, err
+ 	}
+-	if project.Host == localHost {
++	if st.project.Host == localHost {
+ 		c, err := filepath.EvalSymlinks(newPath)
+ 		if err != nil {
+-			return nil, notFound(newPath)
++			return nil, pathNotFound(st.project.Host, newPath)
+ 		}
+ 		abs, err := filepath.Abs(c)
+ 		if err != nil {
+-			return nil, notFound(newPath)
++			return nil, pathNotFound(st.project.Host, newPath)
+ 		}
+ 		newPath = strings.TrimRight(abs, "/")
+ 	}
+-	if rel, handled, err := r.resume(ctx, project, open, newPath); handled {
+-		return rel, err
++	var home string
++	probed := false
++	if st.open != nil {
++		if strings.TrimRight(st.project.Path, "/") == st.open.New && newPath != st.open.New {
++			return nil, ports.NewLcConflict("relocate_pending", map[string]any{"project_id": st.project.ID, "host": st.project.Host, "old": st.open.Old, "new": st.open.New})
++		}
++	} else {
++		old := strings.TrimRight(st.project.Path, "/")
++		if newPath == old {
++			return nil, nil
++		}
++		if err := pathTaken(st.live, projectID, st.project.Host, newPath); err != nil {
++			return nil, err
++		}
++		isDir, h, err := r.probe(ctx, st.project.Host, newPath)
++		if err != nil {
++			return nil, err
++		}
++		if !isDir {
++			return nil, pathNotFound(st.project.Host, newPath)
++		}
++		home, probed = h, true
+ 	}
+-	old := strings.TrimRight(project.Path, "/")
+-	if newPath == old {
+-		return nil, nil
++	unlock, err := r.lockIdle(ctx, projectID)
++	if err != nil {
++		return nil, err
+ 	}
+-	for _, p := range live {
+-		if p.ID != projectID && p.Host == project.Host && strings.TrimRight(p.Path, "/") == newPath {
+-			return nil, ports.NewLcConflict("path_taken", map[string]any{"project_id": projectID, "host": project.Host, "path": newPath})
++	keep := false
++	defer func() {
++		if !keep {
++			unlock()
+ 		}
+-	}
+-	isDir, home, err := r.probe(ctx, project.Host, newPath)
++	}()
++	st, err = r.readPrepareState(ctx, projectID)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if !isDir {
+-		return nil, notFound(newPath)
++	if rel, handled, err := r.resumeLocked(ctx, st.project, st.open, newPath, unlock); handled {
++		keep = rel != nil && err == nil
++		return rel, err
+ 	}
+-	unlock, err := r.lockIdle(ctx, projectID)
+-	if err != nil {
++	old := strings.TrimRight(st.project.Path, "/")
++	if newPath == old {
++		return nil, nil
++	}
++	if err := pathTaken(st.live, projectID, st.project.Host, newPath); err != nil {
+ 		return nil, err
+ 	}
+-	return &core.Relocation{Old: old, New: newPath, Host: project.Host, Label: project.Label, Home: home, Release: unlock}, nil
++	if !probed {
++		isDir, h, err := r.probe(ctx, st.project.Host, newPath)
++		if err != nil {
++			return nil, err
++		}
++		if !isDir {
++			return nil, pathNotFound(st.project.Host, newPath)
++		}
++		home = h
++	}
++	keep = true
++	return &core.Relocation{Old: old, New: newPath, Host: st.project.Host, Label: st.project.Label, Home: home, Release: unlock}, nil
+ }
+ 
+ func (r Relocator) lockIdle(ctx context.Context, projectID string) (func(), error) {
+@@ -263,6 +321,9 @@ func (r Relocator) lockIdle(ctx context.Context, projectID string) (func(), erro
+ 	for _, b := range bots {
+ 		ids = append(ids, b.ID)
+ 	}
++	if len(ids) == 0 {
++		ids = append(ids, "project:"+projectID)
++	}
+ 	set, err := r.Locks.LockBotsInOrder(ctx, ids)
+ 	if err != nil {
+ 		return nil, err
