@@ -15,7 +15,7 @@ export function splitCodexTerminalFooter(text: string): { body: string; footer: 
     if (!row) continue
     const warning = /⚠ (\d+)(?: warnings?)?(?: · f2(?: to view)?)?$/.exec(row)
     const hint = (warning ? row.slice(0, warning.index) : row).trim()
-    const isHint = /^(?:← for agents · )?\? for shortcuts$/.test(hint)
+    const isHint = /^(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts)(?:\s+∞ Persistent(?: ·)?)?$/.test(hint)
     if (warning && (isHint || !hint)) {
       warnings = Number(warning[1])
       found = true

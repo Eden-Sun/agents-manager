@@ -81,7 +81,9 @@ test('reads the display-name footer of codex 0.180', () => {
     for (const [bottom, warnings] of [
       ['  ← for agents · ? for shortcuts', null],
       ['  ← for agents · ? for shortcuts                    ⚠ 7 warnings · f2 to view', 7],
-      ['  ← for agents · ? for shortcuts    ⚠ 1 · f2', 1],
+      ['  ← for agents    ⚠ 1 · f2', 1],
+      ['  ← for agents', null],
+      ['  ← for agents · ? for shortcuts    ∞ Persistent · ⚠ 1 warning · f2 to view', 1],
     ] as const) {
       const footer = splitCodexTerminalFooter(`› Ask Codex to do anything\n  ${line}\n${bottom}`).footer
       assert.deepEqual(footer, { modelLine: line, warnings })
