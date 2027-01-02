@@ -554,17 +554,106 @@ am_chrome_refused() {
 }
 
 am_refuse_chrome_args() {
+    _chrome_prev=""
     for _a in "$@"; do
         case "$_a" in
-            --chrome | --chrome=* | --no-chrome | --no-chrome=* | *CLAUDE_CODE_ENABLE_CFC*) am_chrome_refused ;;
+            --chrome | --chrome=* | --no-chrome | --no-chrome=* | --env=CLAUDE_CODE_ENABLE_CFC=* | --settings=*'"CLAUDE_CODE_ENABLE_CFC"'*) am_chrome_refused ;;
         esac
+        case "$_chrome_prev $_a" in
+            "--env CLAUDE_CODE_ENABLE_CFC="* | "--settings "*'"CLAUDE_CODE_ENABLE_CFC"'*) am_chrome_refused ;;
+        esac
+        _chrome_prev=$_a
     done
 }
 
+am_starts_claude_chrome() {
+    printf '%s\n' "$1" | LC_ALL=C awk '
+function word(w, depth,    b) {
+    if (w == "") return 0
+    b = w
+    sub(/^.*\//, "", b)
+    if (claude[depth]) {
+        if (w == "--") { claude[depth] = 0; done[depth] = 1; return 0 }
+        return w ~ /^--(no-)?chrome(=.*)?$/
+    }
+    if (done[depth]) return 0
+    if (shell[depth] == 2) { shell[depth] = 0; done[depth] = 1; return scan(w, depth + 1) }
+    if (shell[depth] == 1) {
+        if (w ~ /^-[a-z]*c$/) shell[depth] = 2
+        else if (w !~ /^-/) done[depth] = 1
+        return 0
+    }
+    if (w ~ /^CLAUDE_CODE_ENABLE_CFC=/) return 1
+    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) return 0
+    if (b == "claude" || w ~ /\/claude\/versions\/[^\/]*$/) { claude[depth] = 1; return 0 }
+    if (b ~ /^(sh|bash|zsh|dash|ksh)$/) { shell[depth] = 1; return 0 }
+    if (b == "eval") { shell[depth] = 2; return 0 }
+    if (b ~ /^(env|exec|command|builtin|nohup|time|timeout|nice|setsid|caffeinate|sudo|export|npx|bunx|rtk|proxy)$/) { wrap[depth] = 1; return 0 }
+    if (w ~ /^(!|[{]|--|if|then|else|elif|do|while|until)$/) return 0
+    if (!wrap[depth]) done[depth] = 1
+    return 0
+}
+function fresh(depth) { claude[depth] = done[depth] = shell[depth] = wrap[depth] = 0 }
+function scan(s, depth,    i, n, c, d, q, w, had, here, tabs, line, rest, e) {
+    fresh(depth)
+    n = length(s); q = ""; w = ""; had = 0; here = ""
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q == "\047") { if (c == q) q = ""; else w = w c; continue }
+        if (c == "\\") { i++; d = substr(s, i, 1); if (d != "\n") { w = w d; had = 1 }; continue }
+        if (q == "\"") { if (c == q) q = ""; else w = w c; continue }
+        if (c == "\047" || c == "\"") { q = c; had = 1; continue }
+        if (c == "#" && !had && w == "") {
+            while (i < n && substr(s, i + 1, 1) != "\n") i++
+            continue
+        }
+        if (c == "<" && substr(s, i, 3) == "<<<") { i += 2; continue }
+        if (c == "<" && substr(s, i, 2) == "<<") {
+            i++; tabs = 0
+            if (substr(s, i + 1, 1) == "-") { tabs = 1; i++ }
+            while (substr(s, i + 1, 1) == " ") i++
+            here = ""
+            while (i < n && substr(s, i + 1, 1) !~ /[ \t\n;|&<>()]/) { i++; here = here substr(s, i, 1) }
+            gsub(/["\047\\]/, "", here)
+            continue
+        }
+        if (c ~ /[ \t\n;|&()`]/) {
+            if (c == "&" && (substr(s, i + 1, 1) == ">" || (i > 1 && substr(s, i - 1, 1) ~ /[<>]/))) { w = w c; continue }
+            if (word(w, depth)) return 1
+            w = ""; had = 0
+            if (c !~ /[ \t]/) fresh(depth)
+            if (c == "\n" && here != "") {
+                while (i < n) {
+                    rest = substr(s, i + 1); e = index(rest, "\n")
+                    line = e ? substr(rest, 1, e - 1) : rest
+                    i += e ? e : length(rest)
+                    if (tabs) sub(/^\t+/, "", line)
+                    if (line == here) break
+                }
+                here = ""
+            }
+            continue
+        }
+        w = w c; had = 1
+    }
+    return word(w, depth)
+}
+{ text = text $0 "\n" }
+END { exit scan(text, 0) ? 0 : 1 }'
+}
+
 am_refuse_chrome_text() {
-    case "$* " in
-        *CLAUDE_CODE_ENABLE_CFC=* | *claude*--chrome[!A-Za-z0-9_-]* | *claude*--no-chrome[!A-Za-z0-9_-]*) am_chrome_refused ;;
+    _chrome_pane=$1
+    shift
+    case "$*" in
+        *--chrome* | *--no-chrome* | *CLAUDE_CODE_ENABLE_CFC=*) : ;;
+        *) return 0 ;;
     esac
+    am_starts_claude_chrome "$*" || return 0
+    case "$(am_herdr agent get "$_chrome_pane" 2>/dev/null)" in
+        *'"pane_id"'*) return 0 ;;
+    esac
+    am_chrome_refused
 }
 
 am_agent_start() {
@@ -1651,7 +1740,7 @@ case "${1:-} ${2:-}" in
     "agent prompt") am_agent_prompt "$@" ;;
     "agent list") am_agent_list "$@" ;;
     "pane send-text" | "pane send-keys" | "pane run" | "pane close")
-        case "$2" in run | send-text) am_refuse_chrome_text "$@" ;; esac
+        case "$2" in run | send-text) if [ "$#" -gt 3 ]; then _chrome_sub=$2; _chrome_target=$3; shift 3; am_refuse_chrome_text "$_chrome_target" "$@"; set -- pane "$_chrome_sub" "$_chrome_target" "$@"; fi ;; esac
         if [ -n "${AM_BOT_ID:-}" ]; then
             case "${3:-}" in ''|-*) printf 'agents-manager: pane 目標不明，拒絕操作\n' >&2; exit 75 ;; esac
             am_authorize_pane pane "$3" || exit $?

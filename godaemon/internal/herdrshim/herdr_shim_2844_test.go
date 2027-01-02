@@ -60,7 +60,7 @@ func setupShim2844(t *testing.T) *shim2844 {
 		"case \"$*\" in\n" +
 		"  *\"agent start\"*) if [ \"${AM_FAKE_START_FAIL:-}\" = \"1\" ]; then echo start-failed >&2; exit 3; fi ;;\n" +
 		"  *\"pane get\"*) printf '{}\\n' ;;\n" +
-		"  *\"agent get\"*) printf '{\"pane_id\":\"p1\"}\\n' ;;\n" +
+		"  *\"agent get\"*) [ -z \"${AM_FAKE_NO_AGENT:-}\" ] || exit 1; printf '{\"pane_id\":\"p1\"}\\n' ;;\n" +
 		"esac\n" +
 		"exit 0\n"
 	if err := os.WriteFile(s.fakeHerdr, []byte(script), 0o700); err != nil {
