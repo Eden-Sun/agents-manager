@@ -93,7 +93,7 @@ sequenceDiagram
 
 - **モデルとサブスクリプションを自由に組み合わせる。** 各 agent（ここでは **bot** と呼びます）は、それぞれの CLI、アカウント、モデル、effort レベルを持ちます。自分で選べて、後から変更もできます（変更によっては bot が再起動します）。ログインはアカウントごとに別です。
 - **依頼と結果。** AG Man が依頼を届け、相手が作業中なら順番待ちにし、答えを持ち帰ります。双方のやり取りを読めます。
-- **対応する bot。** Claude Code、Codex、Antigravity、Muse Code の bot は、依頼することも答えることもできます。Grok bot は答えられます。Grok bot からの依頼も同じ仕組みですが、実際に使った例はまだありません。Claude と OpenAI の API bot は、アドバイザーとして答えます。
+- **対応する bot。** Claude Code、Codex、Antigravity、Muse Code の bot は、依頼することも答えることもできます。Grok bot は答えられます。Grok bot からの依頼も同じ仕組みですが、実際に使った例はまだありません。Claude と OpenAI の API bot は答えられますが、依頼はできません。
 - **補助の agent。** エキスパートモード以外では、bot が別の種類の CLI や別のアカウントで補助の agent を起動し、完了の知らせを受け取ることもできます。
 
 誰が誰に頼めるかは、プロジェクトのモードで決まります。bot 同士の依頼には Linux、macOS、または WSL2 が必要で、ネイティブの Windows ではまだできません。

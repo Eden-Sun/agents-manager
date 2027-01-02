@@ -93,7 +93,7 @@ sequenceDiagram
 
 - **模型和订阅自由混搭。** 每个 agent（这里叫 **bot**）都有自己的 CLI、账号、模型和思考强度，由你选，之后也能改（有些改动会重启 bot）。每个账号各自登录。
 - **请求与结果。** AG Man 负责送达请求，对方在忙就先排队，再把答案送回来。双方说了什么你都看得到。
-- **哪些 bot 可以。** Claude Code、Codex、Antigravity、Muse Code 的 bot 都能提问和回答。Grok bot 可以回答；由 Grok bot 提问的做法相同，但还没有实际用过。Claude 和 OpenAI 的 API bot 以顾问身份回答。
+- **哪些 bot 可以。** Claude Code、Codex、Antigravity、Muse Code 的 bot 都能提问和回答。Grok bot 可以回答；由 Grok bot 提问的做法相同，但还没有实际用过。Claude 和 OpenAI 的 API bot 可以回答，但不能提问。
 - **帮手。** 在专家模式以外，bot 也可以自己开一个帮手，用别的 CLI 或别的账号，做完会收到通知。
 
 谁可以找谁，由项目的模式决定。bot 互相交办需要 Linux、macOS 或 WSL2，Windows 原生版还做不到。

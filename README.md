@@ -93,7 +93,7 @@ sequenceDiagram
 
 - **Mix models and subscriptions.** Each agent, called a **bot** here, has its own CLI, account, model, and effort level. You choose them, and can change them later (some changes restart the bot). Each account keeps its own login.
 - **Requests and results.** AG Man delivers the request, puts it in line if the other bot is busy, and brings the answer back. You can read both sides.
-- **Which bots.** Claude Code, Codex, Antigravity, and Muse Code bots can ask and answer. Grok bots can answer; asking from a Grok bot is built the same way but has not been tried in practice. Claude and OpenAI API bots answer as advisors.
+- **Which bots.** Claude Code, Codex, Antigravity, and Muse Code bots can ask and answer. Grok bots can answer; asking from a Grok bot is built the same way but has not been tried in practice. Claude and OpenAI API bots can answer, but not ask.
 - **Helpers.** Outside Expert mode, a bot can also start a helper of another kind or on another account, and hear back when it is done.
 
 Who may ask whom depends on the project's mode. Bots need Linux, macOS, or WSL2 to ask each other; native Windows can't do this yet.
