@@ -562,8 +562,8 @@ am_refuse_chrome_args() {
 }
 
 am_refuse_chrome_text() {
-    case "$*" in
-        *CLAUDE_CODE_ENABLE_CFC* | *claude*--chrome* | *claude*--no-chrome*) am_chrome_refused ;;
+    case "$* " in
+        *CLAUDE_CODE_ENABLE_CFC=* | *claude*--chrome[!A-Za-z0-9_-]* | *claude*--no-chrome[!A-Za-z0-9_-]*) am_chrome_refused ;;
     esac
 }
 

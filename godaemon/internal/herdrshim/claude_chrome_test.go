@@ -23,6 +23,8 @@ func TestAChildCannotBeStartedWithClaudeInChrome(t *testing.T) {
 		{"pane", "run", "p1", "claude --chrome"},
 		{"pane", "run", "p1", "export CLAUDE_CODE_ENABLE_CFC=1"},
 		{"pane", "send-text", "p1", "claude --model x --chrome"},
+		{"pane", "run", "p1", "claude '--chrome'"},
+		{"pane", "run", "p1", "claude --chrome=true; ls"},
 	} {
 		for _, env := range [][]string{asBot, s.baseEnv()} {
 			out, calls, err := s.run(t, env, args...)
@@ -33,7 +35,8 @@ func TestAChildCannotBeStartedWithClaudeInChrome(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		with("--", "--append-system-prompt", "read about --chrome first"),
-		{"pane", "run", "p1", "lighthouse --chrome-flags=--headless"},
+		{"pane", "run", "p1", "cd /repo/.claude/worktrees/x && lighthouse --chrome-flags=--headless"},
+		{"pane", "run", "p1", "rg CLAUDE_CODE_ENABLE_CFC"},
 	} {
 		if out, calls, err := s.run(t, asBot, args...); err != nil || calls == "" {
 			t.Errorf("%q must still work: %v %s", args, err, out)
