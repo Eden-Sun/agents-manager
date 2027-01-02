@@ -86,8 +86,11 @@ def clean_env(model=None):
     }
     if model:
         cfg = accounts().get(model)
-        if cfg:
+        if cli_of(model) == "claude" and cfg:
             env["CLAUDE_CONFIG_DIR"] = cfg
+        elif cli_of(model) == "agy" and cfg:
+            env.update(HOME=cfg["home"], GOPATH=os.path.join(HOME, "go"), GOCACHE=os.path.join(HOME, ".cache/go-build"),
+                       XDG_CACHE_HOME=os.path.join(HOME, ".cache"), GIT_CONFIG_GLOBAL=os.path.join(HOME, ".gitconfig"))
     return env
 
 
@@ -380,7 +383,7 @@ def parse_agy(events, tree):
 
 def run_cli(tree, prompt, model, effort, raw_path, err_path, timeout):
     start = time.monotonic()
-    env = clean_env(model if cli_of(model) == "claude" else None)
+    env = clean_env(model)
     with open(raw_path, "wb") as out, open(err_path, "wb") as err:
         p = subprocess.Popen(cli_cmd(prompt, model, effort, tree), cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
         timed_out = False
@@ -421,6 +424,8 @@ def run_cell(task, model, effort, rep, attempt, timeout=RUN_TIMEOUT):
     err_path = os.path.join(RESULTS, "raw", run_id + ".stderr.txt")
     rec = {"run_id": run_id, "task": task["id"], "kind": task["kind"], "difficulty": task["difficulty"], "model_alias": model, "effort": effort,
            "rep": rep, "attempt": attempt, "cli": cli, "started_at": now(), "status": "ok", "flags": []}
+    if cli == "agy":
+        rec["account"] = (accounts().get(model) or {}).get("account", "ag0")
     try:
         base_sha = make_tree(task, tree)
         wait_for_load()

@@ -6,7 +6,7 @@
 - `bench.py run --reps 2 --jobs 3` runs every task x model x effort cell in random order, skipping cells already in `results/runs.jsonl`; `--only "task=a;model=fable;effort=low,max"` limits it.
 - `bench.py summary` prints one line per cell.
 - Results: `results/runs.jsonl` (one record per run), `raw/` (CLI JSON and stderr), `patches/` (the model's diff), `grade/` (build, vet and test output), `attempts.jsonl` (retried infrastructure errors), `progress.log`.
-- Work trees and the account map (`accounts.json`, model alias to CLAUDE_CONFIG_DIR) live in `~/.cache/model-effort-bench/`, outside the repo.
+- Work trees and the account map (`accounts.json`, model alias to CLAUDE_CONFIG_DIR, or for an agy alias an optional `{"account": "<label>", "home": "<HOME of that login>"}`; only the label is recorded, default `ag0`) live in `~/.cache/model-effort-bench/`, outside the repo.
 
 ## Other CLIs
 
