@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -14,7 +15,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 )
 
+var codexLayersBudget = 10 * time.Second
+
 func (d Deps) ProjectCodexOverrides(ctx context.Context, bot db.Bot, project db.Project, codexHome string) (tier, effort bool) {
+	ctx, cancel := context.WithTimeout(ctx, codexLayersBudget)
+	defer cancel()
 	starts := []string{project.Path}
 	if cwd := trimmedOpt(bot.Cwd); cwd != "" && cwd != project.Path {
 		starts = append(starts, cwd)
@@ -90,7 +95,7 @@ func (d Deps) codexRootMarker(ctx context.Context, path string) (bool, error) {
 }
 
 func remoteCodexLayersScript(start string) string {
-	return "set -eu\ns=" + hosts.SHQuote(start) + "\nwalk() {\n  c=$1\n  chain=$1\n" +
+	return "set -eu\nprintf 'AM_LAYERS_BEGIN\\n'\ns=" + hosts.SHQuote(start) + "\nwalk() {\n  c=$1\n  chain=$1\n" +
 		"  while [ ! -e \"$c/.git\" ] || { [ -d \"$c/.git\" ] && [ ! -e \"$c/.git/HEAD\" ]; }; do\n" +
 		"    p=$(dirname \"$c\")\n    if [ \"$p\" = \"$c\" ]; then chain=$1; break; fi\n" +
 		"    c=$p\n    chain=\"$chain\n$c\"\n  done\n  printf '%s\\n' \"$chain\"\n}\n" +
@@ -107,11 +112,18 @@ func (d Deps) remoteCodexProjectLayers(ctx context.Context, host, start string) 
 	if err != nil {
 		return nil, false
 	}
-	list, ok := strings.CutSuffix(reply, "\nAM_LAYERS_END\n")
-	if !ok || list == "" {
+	body, begun := strings.CutPrefix(reply, "AM_LAYERS_BEGIN\n")
+	list, ended := strings.CutSuffix(body, "\nAM_LAYERS_END\n")
+	if !begun || !ended {
 		return nil, false
 	}
-	return strings.Split(list, "\n"), true
+	layers := strings.Split(list, "\n")
+	for _, dir := range layers {
+		if !strings.HasPrefix(dir, "/") {
+			return nil, false
+		}
+	}
+	return layers, true
 }
 
 func (d Deps) readCodexProjectConfig(ctx context.Context, host, path string) (string, bool) {
