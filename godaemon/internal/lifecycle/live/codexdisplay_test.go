@@ -41,19 +41,25 @@ func TestAOneLineChangeReadBackFromADisplayNameFooterNeedsNoRestart(t *testing.T
 
 func TestAScreenThatShowsThePendingSettingsClearsTheRestartMark(t *testing.T) {
 	for name, c := range map[string]struct {
+		before string
 		change string
 		clears bool
 	}{
-		"effort only":       {"effort='xhigh'", true},
-		"persona too":       {"effort='xhigh', persona='new'", false},
-		"effort not shown":  {"effort='max'", false},
-		"effort to default": {"effort=NULL", false},
+		"effort only":             {"", "effort='xhigh'", true},
+		"persona too":             {"", "effort='xhigh', persona='new'", false},
+		"effort not shown":        {"", "effort='max'", false},
+		"effort to default":       {"", "effort=NULL", false},
+		"model with effort unset": {"model='gpt-6-sol', effort=NULL", "model='gpt-6.3-astra'", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rt, store, emit := newRuntime(t, runtimeSeed)
 			ctx := context.Background()
 			setBot(t, store, "user", "gpt-6.3-astra", "medium", 0)
 			setRun(t, store, "gpt-6.3-astra", "medium", 0)
+			if c.before != "" {
+				runtimeExec(t, store, "UPDATE bots SET "+c.before+" WHERE id='b'")
+				setRun(t, store, "gpt-6-sol", "medium", 0)
+			}
 			bot, err := fetchBot(ctx, store, "b")
 			if err != nil {
 				t.Fatal(err)

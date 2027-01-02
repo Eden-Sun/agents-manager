@@ -35,7 +35,7 @@ func screenShowsPendingSettings(bot db.Bot, run db.Run, seen CodexRuntime) bool 
 			continue
 		}
 		for _, effort := range efforts {
-			if !sameOptString(effort, bot.Effort) && ConfiguredEffort(want) == "" {
+			if ConfiguredEffort(want) == "" && !(sameOptString(model, bot.Model) && sameOptString(effort, bot.Effort)) {
 				continue
 			}
 			for _, fast := range []int64{0, 1} {
